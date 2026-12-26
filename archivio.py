@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS torrent(hash TEXT PRIMARY KEY, corto TEXT, raccolta T
 CREATE TABLE IF NOT EXISTS raccolte(slug TEXT PRIMARY KEY, titolo TEXT, minaccia TEXT, fonte_online INTEGER);
 CREATE TABLE IF NOT EXISTS scelte(hash TEXT PRIMARY KEY, stato TEXT NOT NULL, posto INTEGER, motivo TEXT,
   proposta REAL, dal REAL, completo REAL, fine REAL, mancano INTEGER, caricati INTEGER DEFAULT 0,
-  fermo REAL DEFAULT 0, chiede_lascio INTEGER DEFAULT 0, avvisato INTEGER DEFAULT 0);
+  fermo REAL DEFAULT 0, chiede_lascio INTEGER DEFAULT 0, avvisato INTEGER DEFAULT 0,
+  si_lascio INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS note(chiave TEXT PRIMARY KEY, valore TEXT);
 """
 
@@ -20,6 +21,8 @@ class Archivio:
         self.db = sqlite3.connect(percorso, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        if "si_lascio" not in [c["name"] for c in self.righe("PRAGMA table_info(scelte)")]:
+            self.scrivi("ALTER TABLE scelte ADD COLUMN si_lascio INTEGER DEFAULT 0")
 
     def righe(self, sql, *a):
         return [dict(r) for r in self.db.execute(sql, a)]

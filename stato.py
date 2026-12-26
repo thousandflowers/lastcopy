@@ -13,6 +13,10 @@ def _voce(t, **altro):
             "link": f"https://sciop.net/uploads/{t['corto']}", **altro}
 
 
+def _spazio(c):
+    return {k: getattr(c, k) for k in ("massimo_totale", "liberi_minimi", "massimo_per_torrent")}
+
+
 def costruisci(cv, ora):
     with cv.blocco:
         a, pronto = cv.a, cv.motore_pronto()
@@ -39,8 +43,12 @@ def costruisci(cv, ora):
             "spazio": {"libero_sul_disco": cv.libero(), "minimo_libero": cv.conf.liberi_minimi,
                        "occupato_o_promesso": sum(s["byte"] for s in impegnati), "massimo": cv.conf.massimo_totale},
             "caricati_in_tutto": a.una("SELECT COALESCE(SUM(caricati),0) n FROM scelte")["n"],
+            "impostazioni": {"valori": _spazio(cv.conf), "partenza": _spazio(cv.partenza),
+                             "cambiate": bool(cv.scelti_da_te), "capienza_disco": cv.disco()[1]},
+            "da_lasciare_per_spazio": [_voce(s, altri_custodi=cv.altri_custodi(s, ora), detto_si=bool(s["si_lascio"]))
+                                       for s in cv.da_lasciare(ora)],
             "custoditi": custoditi,
-            "in_attesa": [{**v, "stato": "in coda" if pronto else "in attesa della VPN"}
+            "in_attesa": [{**v, "stato": "in coda, parte quando c'è posto" if pronto else "in attesa della VPN"}
                           for v in semplici("approvato")],
             "prossimi": semplici("proposto"),
             "lasciati": semplici("lasciato"),

@@ -1,9 +1,11 @@
 """Le decisioni. Non conosce né la rete né la VPN: riceve dati, archivio e motore."""
+import json
 import logging
 import threading
 import time
+from dataclasses import replace
 
-from config import GIB
+from config import GB, ConfigErrata, controlla_spazio
 from motore import MotoreErrore
 
 ORA, GIORNO = 3600, 86400
@@ -21,8 +23,8 @@ MOTIVI_NO = "scelta non trovata o già cambiata"
 log = logging.getLogger("custode")
 
 
-def gib(b):
-    return f"{b / GIB:.1f}".replace(".", ",") + " GiB"
+def gb(b):
+    return f"{b / GB:.1f}".replace(".", ",") + " GB"
 
 
 def frase(c, storia, posto):
@@ -30,15 +32,22 @@ def frase(c, storia, posto):
     numeri = ", ".join("?" if s["seeder"] is None else str(s["seeder"]) for s in storia)
     attesa = {0: "nessuno in attesa", 1: "1 persona in attesa"}.get(c["attesa"], f"{c['attesa']} persone in attesa")
     return (f"Numero {posto}: ha {seeder} (ultime letture: {numeri}), {attesa} "
-            f"e occupa {gib(c['byte'])}, quindi ci sta.")
+            f"e occupa {gb(c['byte'])}, quindi ci sta.")
 
 
 class Cervello:
-    def __init__(self, archivio, motore, avvisa, spazio_libero, conf):
-        self.a, self.motore, self.conf = archivio, motore, conf
-        self._avvisa, self._libero = avvisa, spazio_libero
+    def __init__(self, archivio, motore, avvisa, spazio, conf):
+        """spazio() -> (byte liberi, byte totali) del disco, OSError se non è montato."""
+        self.a, self.motore, self.partenza = archivio, motore, conf
+        self._avvisa, self._spazio = avvisa, spazio
+        self.scelti_da_te = json.loads(archivio.nota("impostazioni") or "{}")
         self.blocco = threading.RLock()
         self._ultimo_giro = None
+
+    @property
+    def conf(self):
+        """custode.conf, con sopra i valori salvati dalla pagina."""
+        return replace(self.partenza, **self.scelti_da_te)
 
     # ---------- letture ----------
     def lettura_dovuta(self, ora):
@@ -64,55 +73,122 @@ class Cervello:
     # ---------- spazio ----------
     def libero(self):
         """Byte liberi, None se il disco non è montato."""
-        try:
-            return self._libero()
-        except OSError:
-            return None
+        return self.disco()[0]
 
-    def disponibile(self):
-        """Quanto posso ancora prendere, contando ciò che è già promesso ma non ancora sul disco."""
+    def disco(self):
+        try:
+            return self._spazio()
+        except OSError:
+            return None, None
+
+    def _entra(self, byte, conf, occupato, da_scaricare):
         libero = self.libero()
-        if libero is None:
-            return 0
-        impegnati = self.a.scelte("approvato", "custodito")
-        occupato = sum(s["byte"] for s in impegnati)
-        da_scaricare = sum(s["byte"] if s["mancano"] is None else s["mancano"] for s in impegnati)
-        return max(0, min(self.conf.massimo_totale - occupato, libero - da_scaricare - self.conf.liberi_minimi))
+        return (libero is not None and byte <= conf.massimo_per_torrent and occupato + byte <= conf.massimo_totale
+                and libero - da_scaricare - byte >= conf.liberi_minimi)
+
+    def _impegni(self, *stati):
+        """(byte occupati a download finito, byte ancora da scaricare)."""
+        ss = self.a.scelte(*stati)
+        return sum(s["byte"] for s in ss), sum(s["byte"] if s["mancano"] is None else s["mancano"] for s in ss)
+
+    def da_lasciare(self, ora, conf=None):
+        """Cosa lascerei per rientrare nello spazio. Prima i sì già dati, poi i più al sicuro."""
+        eccesso = self._impegni("custodito")[0] - (conf or self.conf).massimo_totale
+        if eccesso <= 0:
+            return []
+
+        def chiave(s):  # con SciOp spento vale l'ultimo numero conosciuto
+            v = self.a.una("SELECT seeder FROM voci WHERE hash=? AND seeder IS NOT NULL "
+                           "ORDER BY lettura DESC LIMIT 1", s["hash"])
+            return not s["si_lascio"], (1 if s["completo"] else 0) - (v["seeder"] if v else 0)
+        lista = []
+        for s in sorted(self.a.scelte("custodito"), key=chiave):
+            if eccesso > 0:
+                lista.append(s)
+                eccesso -= s["byte"]
+        for s in list(lista):  # tolgo chi, alla fine, non serve per rientrare
+            if not s["si_lascio"] and eccesso + s["byte"] <= 0:
+                lista.remove(s)
+                eccesso += s["byte"]
+        return lista
 
     # ---------- scelta ----------
     def ammessi(self):
         return [t for t in self.a.presenti() if t["raccolta"] in self.conf.approvate]
 
-    def candidati(self, ora):
+    def candidati(self, ora, conf=None, provvisori=False):
+        """provvisori=True salta le 24 ore di storia: serve solo per l'anteprima."""
+        conf = conf or self.conf
         decisi = {s["hash"] for s in self.a.scelte("approvato", "custodito", "rifiutato", "lasciato", "rinunciato")}
         buoni = []
         for t in self.ammessi():
-            if t["hash"] in decisi or t["seeder"] not in (1, 2, 3) or t["byte"] > self.conf.massimo_per_torrent:
+            if t["hash"] in decisi or t["seeder"] not in (1, 2, 3) or t["byte"] > conf.massimo_per_torrent:
                 continue
             storia = self.a.storia(t["hash"], ora - FINESTRA)
             basse = [s["ts"] for s in storia if s["seeder"] in (1, 2, 3)]
-            if len(basse) >= 3 and basse[-1] - basse[0] >= DISTANZA:
+            if provvisori or (len(basse) >= 3 and basse[-1] - basse[0] >= DISTANZA):
                 buoni.append({**t, "storia": storia})
-        return sorted(buoni, key=lambda t: (t["seeder"], -t["attesa"], t["byte"], t["hash"]))
+        # Prima chi ha un solo seeder, poi chi ha più persone in attesa.
+        return sorted(buoni, key=lambda t: (t["seeder"] != 1, -t["attesa"], t["seeder"], t["byte"], t["hash"]))
+
+    def _riempi(self, lista, conf):
+        """Prende in ordine; chi non entra lascia il posto ai più piccoli che seguono."""
+        occupato, da_scaricare = self._impegni("approvato", "custodito")
+        piano = []
+        for c in lista:
+            if self._entra(c["byte"], conf, occupato, da_scaricare):
+                occupato, da_scaricare = occupato + c["byte"], da_scaricare + c["byte"]
+                piano.append(c)
+        return piano
 
     def proponi(self, ora):
         """Rifà la lista delle proposte. Quelle già decise da te non si toccano."""
-        if not self.dati_freschi(ora):
-            return
-        resto, piano = self.disponibile(), []
-        for c in self.candidati(ora):
-            if c["byte"] <= resto:
-                resto -= c["byte"]
-                piano.append(c)
         prima = {s["hash"]: s for s in self.a.scelte("proposto")}
+        # Con dati vecchi non cerco nulla di nuovo: tolgo solo ciò che non entra più.
+        piano = self._riempi(self.candidati(ora) if self.dati_freschi(ora) else prima.values(), self.conf)
         with self.a.db:
             self.a.db.execute("DELETE FROM scelte WHERE stato='proposto'")
             for n, c in enumerate(piano, 1):
                 v = prima.get(c["hash"], {})
                 self.a.db.execute("INSERT INTO scelte(hash,stato,posto,motivo,proposta,avvisato) "
                                   "VALUES(?,'proposto',?,?,?,?)",
-                                  (c["hash"], n, frase(c, c["storia"], n), v.get("proposta", ora),
-                                   v.get("avvisato", 0)))
+                                  (c["hash"], n, frase(c, c["storia"], n) if "storia" in c else c["motivo"],
+                                   v.get("proposta", ora), v.get("avvisato", 0)))
+
+    # ---------- impostazioni ----------
+    def _valida(self, testi):
+        capienza = self.disco()[1]
+        if capienza is None:
+            raise ConfigErrata("il disco non risponde, riprova più tardi")
+        return controlla_spazio(testi, capienza)
+
+    def anteprima(self, testi, ora):
+        """L'effetto di tre valori nuovi, senza salvare niente."""
+        with self.blocco:
+            conf = replace(self.conf, **self._valida(testi))
+            e = self.a.una("SELECT MAX(ts)-MIN(ts) d FROM letture")["d"]
+            storia_corta = e is None or e < DISTANZA
+            piano = self._riempi(self.candidati(ora, conf, provvisori=storia_corta), conf)
+            libero, (occupato, da_scaricare) = self.libero(), self._impegni("approvato", "custodito")
+            presi = sum(c["byte"] for c in piano)
+            return {"piano": piano, "presi": presi, "libero_dopo": libero - da_scaricare - presi,
+                    "occupato": self._impegni("custodito")[0], "da_lasciare": self.da_lasciare(ora, conf),
+                    "sotto_minimo": libero < conf.liberi_minimi, "provvisoria": storia_corta,
+                    "vecchia": not self.dati_freschi(ora), "massimo": conf.massimo_totale,
+                    "possibili": occupato + max(0, libero - da_scaricare - conf.liberi_minimi)}
+
+    def salva_impostazioni(self, testi, ora):
+        """testi=None torna ai valori di partenza."""
+        with self.blocco:
+            nuovi = {} if testi is None else self._valida(testi)
+            self.a.annota("impostazioni", json.dumps(nuovi))
+            self.scelti_da_te = nuovi
+            self.proponi(ora)
+            self.giro(ora)
+            fatto = "Salvato" if nuovi else "Tornato ai valori di partenza"
+            if self.da_lasciare(ora):
+                return fatto + ". Occupo più del nuovo massimo: qui sotto vedi cosa lascerei, aspetto il tuo sì"
+            return fatto
 
     def senza_seeder(self):
         return [t for t in self.ammessi() if t["seeder"] == 0]
@@ -145,8 +221,14 @@ class Cervello:
                 self.proponi(ora)
                 return "Annullato" if ok else MOTIVI_NO
             if azione == "lascia":
-                s = next((s for s in self.a.scelte("custodito") if s["hash"] == hash_ and s["chiede_lascio"]), None)
-                return "Lasciato" if s and self._lascia(s, ora, "lasciato", da_solo=False) else MOTIVI_NO
+                chiesti = {s["hash"]: s for s in self.da_lasciare(ora)
+                           + [s for s in self.a.scelte("custodito") if s["chiede_lascio"]]}
+                if hash_ not in chiesti:
+                    return MOTIVI_NO
+                self.a.scrivi("UPDATE scelte SET si_lascio=1 WHERE hash=?", hash_)
+                if self._lascia(chiesti[hash_], ora, "lasciato", da_solo=False):
+                    return "Lasciato"
+                return "Segnato: lo lascio appena posso, al massimo uno al giorno e con la VPN attiva"
             return "Comando sconosciuto"
 
     def in_pausa(self):
@@ -164,9 +246,9 @@ class Cervello:
             passati = min(ora - self._ultimo_giro, 900) if self._ultimo_giro else 0
             self._ultimo_giro = ora
             libero, pronto = self.libero(), self.motore_pronto()
-            # Un GiB di margine per ripartire, così non accende e spegne di continuo.
+            # Un GB di margine per ripartire, così non accende e spegne di continuo.
             era_poco = self.a.nota("avviso:spazio") == "si"
-            poco = libero is None or libero < self.conf.liberi_minimi + (GIB if era_poco else 0)
+            poco = libero is None or libero < self.conf.liberi_minimi + (GB if era_poco else 0)
             if pronto:
                 try:
                     self.motore.ferma(download=poco, tutto=self.in_pausa())
@@ -201,18 +283,9 @@ class Cervello:
         adesso = {t["hash"]: t for t in self.ammessi()}
         for s in self.a.scelte("approvato"):
             t = adesso.get(s["hash"])
-            # disponibile() conta già questo torrent tra gli impegnati: basta che non sfori.
-            if not t or not t["seeder"] or t["byte"] > self.conf.massimo_per_torrent or not self._ci_sta():
-                continue
-            self.motore.aggiungi(s)
-            self.a.scrivi("UPDATE scelte SET stato='custodito', dal=? WHERE hash=?", ora, s["hash"])
-
-    def _ci_sta(self):
-        libero = self.libero()
-        impegnati = self.a.scelte("approvato", "custodito")
-        da_scaricare = sum(s["byte"] if s["mancano"] is None else s["mancano"] for s in impegnati)
-        return (libero is not None and sum(s["byte"] for s in impegnati) <= self.conf.massimo_totale
-                and libero - da_scaricare >= self.conf.liberi_minimi)
+            if t and t["seeder"] and self._entra(t["byte"], self.conf, *self._impegni("custodito")):
+                self.motore.aggiungi(s)
+                self.a.scrivi("UPDATE scelte SET stato='custodito', dal=? WHERE hash=?", ora, s["hash"])
 
     def altri_custodi(self, s, ora):
         """Copie complete oltre alla mia, dall'ultima lettura. None se non lo so."""
@@ -229,7 +302,13 @@ class Cervello:
                 and all(x["seeder"] is not None and x["seeder"] - 1 >= ALTRI_MINIMI for x in storia))
 
     def _valuta_lasci(self, ora):
+        per_spazio = {s["hash"] for s in self.da_lasciare(ora)}
         for s in self.a.scelte("custodito"):
+            if s["si_lascio"] and (s["hash"] in per_spazio or self.al_sicuro(s, ora)):
+                self._lascia(s, ora, "lasciato", da_solo=False)
+                continue
+            if s["si_lascio"]:  # il motivo non c'è più, quindi nemmeno il sì
+                self.a.scrivi("UPDATE scelte SET si_lascio=0 WHERE hash=?", s["hash"])
             if not s["completo"] and s["fermo"] >= FERMO_MASSIMO:
                 self._lascia(s, ora, "rinunciato")
             elif self.al_sicuro(s, ora):
@@ -267,7 +346,8 @@ class Cervello:
         if self.a.una("SELECT 1 x FROM scelte WHERE stato='proposto' AND avvisato=0"):
             if self._avvisa("Custode: c'è una scelta da guardare"):
                 self.a.scrivi("UPDATE scelte SET avvisato=1 WHERE stato='proposto'")
-        self._una_volta("lascio", bool(self.a.una("SELECT 1 x FROM scelte WHERE stato='custodito' AND chiede_lascio")),
+        self._una_volta("lascio", bool(self.da_lasciare(ora) or self.a.una(
+                            "SELECT 1 x FROM scelte WHERE stato='custodito' AND chiede_lascio")),
                         "Custode: c'è una scelta da guardare")
 
     def _una_volta(self, chiave, attivo, testo):

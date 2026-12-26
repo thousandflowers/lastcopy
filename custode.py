@@ -14,7 +14,7 @@ import urllib.request
 import sciop
 import stato
 from archivio import Archivio
-from cervello import Cervello, gib
+from cervello import Cervello, gb
 from config import ConfigErrata, leggi_conf, leggi_segreti
 from motore import SenzaVPN
 from web import crea_server
@@ -28,11 +28,11 @@ OGNI = 300
 log = logging.getLogger("custode")
 
 
-def spazio_libero():
+def spazio():
     if not os.path.ismount(DISCO):
         raise OSError("disco non montato")
     s = os.statvfs(DISCO)
-    return s.f_bavail * s.f_frsize
+    return s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize
 
 
 def ntfy(canale):
@@ -50,7 +50,7 @@ def ntfy(canale):
 def un_giro(cv):
     ora = time.time()
     try:
-        cv.conf = leggi_conf(f"{CONF}/custode.conf")
+        cv.partenza = leggi_conf(f"{CONF}/custode.conf")
         cv.a.annota("errore_config", "")
     except ConfigErrata as e:  # resto con l'ultima configurazione buona
         log.error("%s", e)
@@ -68,7 +68,7 @@ def un_giro(cv):
 def servizio():
     segreti = leggi_segreti(f"{CONF}/segreti.conf")
     # Per aggiungere la VPN: un'altra classe in motore.py al posto di SenzaVPN().
-    cv = Cervello(Archivio(f"{DATI}/custode.db"), SenzaVPN(), ntfy(segreti["canale_ntfy"]), spazio_libero,
+    cv = Cervello(Archivio(f"{DATI}/custode.db"), SenzaVPN(), ntfy(segreti["canale_ntfy"]), spazio,
                   leggi_conf(f"{CONF}/custode.conf"))
     server = crea_server(INDIRIZZO, cv, segreti["password"], RETE)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -82,15 +82,15 @@ def servizio():
 
 
 def rapporto():
-    cv = Cervello(Archivio(f"{DATI}/custode.db"), SenzaVPN(), lambda _: False, spazio_libero,
+    cv = Cervello(Archivio(f"{DATI}/custode.db"), SenzaVPN(), lambda _: False, spazio,
                   leggi_conf(f"{CONF}/custode.conf"))
     s = stato.costruisci(cv, time.time())
     print(f"Letture: {s['letture']}, ultima {s['ultima_lettura']}, VPN {s['vpn']}")
     for titolo, chiave in (("SCELTI", "prossimi"), ("TROPPO GRANDI, 1 SEEDER", "troppo_grandi"),
                            ("SENZA SEEDER", "senza_seeder")):
-        print(f"\n{titolo}: {len(s[chiave])}, {gib(sum(v['byte'] for v in s[chiave]))}")
+        print(f"\n{titolo}: {len(s[chiave])}, {gb(sum(v['byte'] for v in s[chiave]))}")
         for v in s[chiave]:
-            print(f"- {v['nome']} [{v['raccolta']}] {v.get('perche') or gib(v['byte'])}")
+            print(f"- {v['nome']} [{v['raccolta']}] {v.get('perche') or gb(v['byte'])}")
 
 
 if __name__ == "__main__":

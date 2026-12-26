@@ -2,7 +2,8 @@
 import configparser
 from dataclasses import dataclass
 
-GIB = 2**30
+GB = 10**9
+LIBERI_ALMENO = 10  # GB: sotto, il disco dei film rischia di riempirsi
 
 
 class ConfigErrata(ValueError):
@@ -27,6 +28,25 @@ class Conf:
         return self.upload_notte if self.notte_da <= ora_del_giorno < self.notte_a else self.upload_giorno
 
 
+def controlla_spazio(testi, capienza):
+    """I tre valori scritti nella pagina -> byte. ConfigErrata se sono impossibili."""
+    nomi = {"massimo_totale": "lo spazio di Custode", "liberi_minimi": "lo spazio da lasciare libero",
+            "massimo_per_torrent": "il massimo per torrent"}
+    v = {}
+    for k, nome in nomi.items():
+        t = str(testi.get(k, "")).strip()
+        if not (t.isascii() and t.isdigit() and len(t) <= 6 and int(t) > 0):
+            raise ConfigErrata(f"{nome} deve essere un numero intero di GB, maggiore di zero")
+        v[k] = int(t) * GB
+    if v["liberi_minimi"] < LIBERI_ALMENO * GB:
+        raise ConfigErrata(f"lascia liberi almeno {LIBERI_ALMENO} GB")
+    if v["massimo_per_torrent"] > v["massimo_totale"]:
+        raise ConfigErrata("un torrent non può essere più grande di tutto lo spazio di Custode")
+    if v["massimo_totale"] + v["liberi_minimi"] > capienza:
+        raise ConfigErrata(f"spazio di Custode più spazio libero superano il disco, che è di {capienza // GB} GB")
+    return v
+
+
 def leggi_conf(percorso):
     c = configparser.ConfigParser(interpolation=None)
     try:
@@ -47,7 +67,7 @@ def leggi_conf(percorso):
                 raise ValueError(f"{k} manca o non è valido")
         return Conf(approvate=frozenset(set(c["raccolte"]["approvate"].split()) - vietate),
                     automatico=modalita == "automatico", pausa=pausa != "no",
-                    **{k: int(v * GIB) for k, v in numeri.items()}, **orari)
+                    **{k: int(v * GB) for k, v in numeri.items()}, **orari)
     except (OSError, KeyError, ValueError, configparser.Error) as e:
         raise ConfigErrata(f"custode.conf: {e}") from e
 

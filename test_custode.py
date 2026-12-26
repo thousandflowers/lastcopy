@@ -15,7 +15,7 @@ import sciop
 import stato
 from archivio import Archivio
 from cervello import GIORNO, ORA, Cervello
-from config import GIB, ConfigErrata, leggi_conf
+from config import GB, ConfigErrata, leggi_conf
 from motore import MotoreErrore, SenzaVPN
 from web import crea_server
 
@@ -25,9 +25,13 @@ RACC = "chronicling-america"
 T0 = 1_800_000_000
 
 
-def up(h, seeder, gib=1, attesa=0, raccolta=RACC, **altro):
-    return {"hash": h, "corto": h, "raccolta": raccolta, "nome": "nome-" + h, "byte": int(gib * GIB),
+def up(h, seeder, gb=1, attesa=0, raccolta=RACC, **altro):
+    return {"hash": h, "corto": h, "raccolta": raccolta, "nome": "nome-" + h, "byte": int(gb * GB),
             "seeder": seeder, "attesa": attesa, "valido": True, **altro}
+
+
+def valori(totale=200, liberi=50, torrent=80):
+    return {"massimo_totale": str(totale), "liberi_minimi": str(liberi), "massimo_per_torrent": str(torrent)}
 
 
 class MotoreFinto:
@@ -62,7 +66,7 @@ class MotoreFinto:
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.libero = 500 * GIB
+        self.libero = 500 * GB
         self.avvisi = []
         self.m = MotoreFinto()
         self.cv = self.nuovo(self.m)
@@ -70,7 +74,7 @@ class Base(unittest.TestCase):
     def nuovo(self, motore, conf=CONF):
         a = Archivio(":memory:")
         self.addCleanup(a.db.close)
-        return Cervello(a, motore, lambda t: self.avvisi.append(t) or True, lambda: self.libero, conf)
+        return Cervello(a, motore, lambda t: self.avvisi.append(t) or True, lambda: (self.libero, 1000 * GB), conf)
 
     def letture(self, *giri, da=T0, cv=None):
         """Una lettura ogni 6 ore. Restituisce l'ora dell'ultima."""
@@ -92,42 +96,54 @@ class Base(unittest.TestCase):
 
 class SpazioFinito(Base):
     def test_rispetta_totale_e_singolo(self):
-        giro = [up("grande", 1, 15.1)] + [up(f"t{i}", 1, 14) for i in range(4)]
+        giro = [up("grande", 1, 81)] + [up(f"t{i}", 1, 70) for i in range(4)]
         self.letture(*[giro] * 5)
-        self.assertEqual(self.scelti(), ["t0", "t1"])  # 28 GiB, il terzo sforerebbe i 40
+        self.assertEqual(self.scelti(), ["t0", "t1"])  # 140 GB, il terzo sforerebbe i 200
         self.assertEqual([t["hash"] for t in self.cv.troppo_grandi()], ["grande"])
 
+    def test_avanza_spazio_e_lo_riempie_con_i_piccoli(self):
+        self.letture(*[[up("a", 1, 80, 9), up("b", 1, 80, 8), up("c", 1, 70, 7), up("d", 3, 30, 1)]] * 5)
+        self.assertEqual(self.scelti(), ["a", "b", "d"])
+
     def test_conta_cio_che_deve_ancora_arrivare(self):
-        self.libero = 210 * GIB
+        self.libero = 60 * GB
         ora = self.letture(*[[up("a", 1, 6), up("b", 2, 6)]] * 5)
         self.assertEqual(self.scelti(), ["a"])
         self.cv.comando("approva", "a", ora)
         self.cv.giro(ora)
-        self.assertEqual(self.cv.disponibile(), 4 * GIB)
+        self.cv.proponi(ora)
+        self.assertEqual((self.scelti("custodito"), self.scelti()), (["a"], []))
 
-    def test_sotto_200_ferma_solo_i_download_e_avvisa_una_volta(self):
+    def test_sotto_il_minimo_ferma_solo_i_download_e_avvisa_una_volta(self):
         ora = self.custodisci()
-        self.libero = 199 * GIB
+        self.libero = 49 * GB
         self.cv.giro(ora + 300)
         self.cv.giro(ora + 600)
         self.assertEqual(self.m.fermi, (True, False))
         self.assertEqual(sum("poco spazio" in t for t in self.avvisi), 1)
         self.assertEqual(self.m.tolti, [])
-        self.libero = 202 * GIB
+        self.libero = 52 * GB
         self.cv.giro(ora + 900)
         self.assertEqual(self.m.fermi, (False, False))
 
     def test_spazio_finito_dopo_approva_non_aggiunge(self):
         ora = self.letture(*[[up("a", 1, 5)]] * 5)
         self.cv.comando("approva", "a", ora)
-        self.libero = 204 * GIB
+        self.libero = 54 * GB
         self.cv.giro(ora)
         self.assertEqual(self.m.dentro, {})
+
+    def test_approvati_in_eccesso_entrano_quelli_che_ci_stanno(self):
+        ora = self.letture(*[[up("a", 1, 80), up("b", 1, 80)]] * 5)
+        for h in "ab":
+            self.cv.comando("approva", h, ora)
+        self.cv.salva_impostazioni(valori(100), ora)
+        self.assertEqual((self.scelti("custodito"), self.scelti("approvato")), (["a"], ["b"]))
 
     def test_disco_staccato(self):
         def via():
             raise OSError
-        self.cv._libero = via
+        self.cv._spazio = via
         self.letture(*[[up("a", 1)]] * 5)
         self.assertEqual(self.scelti(), [])
 
@@ -221,12 +237,12 @@ class SeederCheOscillano(Base):
         self.assertFalse(self.prova(1, 1, 1, 1, None))
 
     def test_ordine(self):
-        giro = [up("d", 2, 1, 9), up("c", 1, 3, 1), up("b", 1, 2, 1), up("a", 1, 9, 5)]
+        giro = [up("e", 2, 1, 1), up("d", 3, 1, 9), up("c", 1, 3, 1), up("b", 1, 2, 1), up("a", 1, 9, 5)]
         self.letture(*[giro] * 5)
-        self.assertEqual(self.scelti(), ["a", "b", "c", "d"])
+        self.assertEqual(self.scelti(), ["a", "b", "c", "d", "e"])
 
     def custodia(self, seeder_per_lettura, conf=CONF):
-        self.cv.conf = conf
+        self.cv.partenza = conf
         ora = self.custodisci()
         self.m.dentro["a"]["mancano"] = 0
         self.cv.giro(ora + 300)
@@ -296,7 +312,7 @@ class SparitoDaSciop(Base):
         self.assertEqual(self.m.dentro, {})
 
     def test_custodito_resta(self):
-        self.cv.conf = replace(CONF, automatico=True)
+        self.cv.partenza = replace(CONF, automatico=True)
         ora = self.custodisci()
         self.m.dentro["a"]["mancano"] = 0
         self.cv.giro(ora + 300)
@@ -317,7 +333,7 @@ class Regole(Base):
             testo = f.read()
         with tempfile.TemporaryDirectory() as d:
             for nuovo in (testo.replace("vietate =", "vietate = usfs-treesearch"),
-                          testo.replace("= proponi", "= forse"), testo.replace("= 15", "= tanto"), "ciao"):
+                          testo.replace("= proponi", "= forse"), testo.replace("= 80", "= tanto"), "ciao"):
                 with open(d + "/c", "w", encoding="utf-8") as f:
                     f.write(nuovo)
                 if "vietate = usfs" in nuovo:
@@ -342,6 +358,108 @@ class Regole(Base):
         self.cv.lettura_riuscita(ora + 6 * ORA, [up("segreto", 1)], [])
         self.cv.giro(ora + 6 * ORA)
         self.assertEqual(self.avvisi, ["Custode: c'è una scelta da guardare"])
+
+
+class Impostazioni(Base):
+    def test_partenza(self):
+        self.assertEqual((CONF.massimo_totale, CONF.liberi_minimi, CONF.massimo_per_torrent),
+                         (200 * GB, 50 * GB, 80 * GB))
+
+    def test_valori_impossibili(self):
+        cattivi = [valori(0), valori(-5), valori("1e3"), valori("nan"), valori("12.5"), valori(""), valori("٢٠٠"),
+                   valori("9" * 50), valori(951), valori(liberi=9), valori(liberi=900), valori(50, torrent=51), {}]
+        for v in cattivi:
+            with self.subTest(v):
+                self.assertRaises(ConfigErrata, self.cv.salva_impostazioni, v, T0)
+                self.assertRaises(ConfigErrata, self.cv.anteprima, v, T0)
+        self.assertEqual((self.cv.conf, self.cv.a.nota("impostazioni")), (CONF, None))
+
+    def test_restano_dopo_riavvio_e_si_torna_indietro(self):
+        with tempfile.TemporaryDirectory() as d:
+            def avvia():
+                a = Archivio(d + "/x.db")
+                self.addCleanup(a.db.close)
+                return Cervello(a, self.m, lambda t: True, lambda: (self.libero, 1000 * GB), CONF)
+            avvia().salva_impostazioni(valori(120, 60, 40), T0)
+            cv = avvia()
+            cv.partenza = CONF  # rileggere custode.conf non cancella le tue scelte
+            self.assertEqual((cv.conf.massimo_totale, cv.conf.liberi_minimi, cv.conf.massimo_per_torrent),
+                             (120 * GB, 60 * GB, 40 * GB))
+            cv.salva_impostazioni(None, T0)
+            self.assertEqual(avvia().conf, CONF)
+
+    def test_archivio_vecchio_tiene_le_letture(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = Archivio(d + "/x.db")
+            a.salva_lettura(T0, [up("a", 1)], [])
+            a.scrivi("ALTER TABLE scelte DROP COLUMN si_lascio")
+            a.db.close()
+            b = Archivio(d + "/x.db")
+            self.assertEqual(b.ultima_lettura()["ts"], T0)
+            b.scrivi("UPDATE scelte SET si_lascio=1")
+            b.db.close()
+
+    def test_valgono_subito_anche_con_dati_vecchi(self):
+        for dopo in (0, 3 * GIORNO):
+            with self.subTest(dopo):
+                self.cv = self.nuovo(self.m)
+                ora = self.letture(*[[up("a", 1, 70), up("b", 1, 30)]] * 5)
+                self.assertEqual(self.scelti(), ["b", "a"])
+                self.cv.salva_impostazioni(valori(torrent=40), ora + dopo)
+                self.assertEqual(self.scelti(), ["b"])
+
+    def test_anteprima_non_cambia_niente(self):
+        ora = self.letture([up("a", 1, 70), up("b", 1, 30)])
+        a = self.cv.anteprima(valori(80), ora)
+        self.assertEqual(([c["hash"] for c in a["piano"]], a["libero_dopo"], a["provvisoria"]),
+                         (["b"], 470 * GB, True))
+        self.assertEqual((self.cv.conf, self.scelti()), (CONF, []))
+
+    def custodisci_tre(self):
+        giro = [up("a", 1, 50), up("b", 2, 50), up("c", 3, 50)]
+        ora = self.letture(*[giro] * 5)
+        for h in "abc":
+            self.cv.comando("approva", h, ora)
+        self.cv.giro(ora)
+        self.assertEqual(sorted(self.m.dentro), ["a", "b", "c"])
+        return ora
+
+    def test_abbassare_non_cancella_e_aspetta_il_si(self):
+        for auto in (False, True):
+            with self.subTest(automatico=auto):
+                self.m = MotoreFinto()
+                self.cv = self.nuovo(self.m, replace(CONF, automatico=auto))
+                ora, meno = self.custodisci_tre(), valori(60, torrent=50)
+                self.assertEqual([s["hash"] for s in self.cv.anteprima(meno, ora)["da_lasciare"]], ["c", "b"])
+                self.assertIn("aspetto il tuo sì", self.cv.salva_impostazioni(meno, ora))
+                for i in range(1, 600):
+                    self.cv.giro(ora + i * 300)
+                self.assertEqual(self.m.tolti, [])
+                ora += 600 * 300
+                self.assertEqual(self.cv.comando("lascia", "a", ora), "scelta non trovata o già cambiata")
+                self.assertEqual(self.cv.comando("lascia", "c", ora), "Lasciato")
+                self.assertIn("uno al giorno", self.cv.comando("lascia", "b", ora))
+                self.cv.giro(ora + 300)
+                self.assertEqual(self.m.tolti, ["c"])
+                self.cv.giro(ora + GIORNO + 300)
+                self.assertEqual((self.m.tolti, self.scelti("custodito")), (["c", "b"], ["a"]))
+
+    def test_non_propone_di_lasciare_piu_del_necessario(self):
+        ora = self.letture(*[[up("piccolo", 3, 5), up("grande", 2, 70), up("a", 1, 60)]] * 5)
+        for h in ("piccolo", "grande", "a"):
+            self.cv.comando("approva", h, ora)
+        self.cv.giro(ora)
+        self.assertEqual([s["hash"] for s in self.cv.anteprima(valori(80), ora)["da_lasciare"]], ["grande"])
+
+    def test_rialzare_ritira_il_si(self):
+        ora = self.custodisci_tre()
+        self.m.su = False
+        self.cv.salva_impostazioni(valori(110), ora)
+        self.assertIn("Segnato", self.cv.comando("lascia", "c", ora))
+        self.cv.salva_impostazioni(None, ora)
+        self.m.su = True
+        self.cv.giro(ora + 300)
+        self.assertEqual((self.m.tolti, [s["si_lascio"] for s in self.cv.a.scelte("custodito")]), ([], [0, 0, 0]))
 
 
 class Pagina(Base):
@@ -385,6 +503,35 @@ class Pagina(Base):
         self.assertEqual(codice, 200)
         self.assertIn("in attesa della VPN", testo)
         self.assertEqual(self.scelti("approvato"), ["a"])
+
+    def test_salva_dalla_pagina(self):
+        v = {**valori(150, 60, 70), "azione": "salva"}
+        self.assertEqual(self.comando("sbagliata", **v)[0], 401)
+        self.assertEqual(self.comando(origine="http://cattivo", **v)[0], 403)
+        self.assertEqual(self.cv.conf, CONF)
+        codice, testo = self.comando(**v)
+        self.assertEqual((codice, self.cv.conf.massimo_totale), (200, 150 * GB))
+        self.assertIn("Torna ai valori di partenza", testo)
+        codice, testo = self.comando(azione="salva", **valori(99999))
+        self.assertEqual((codice, self.cv.conf.massimo_totale), (400, 150 * GB))
+        self.assertIn("Non salvato", testo)
+        self.assertEqual((self.comando(azione="ripristina")[0], self.cv.conf), (200, CONF))
+
+    def test_da_qui_la_vpn_non_si_tocca(self):
+        self.comando(azione="salva", vpn="attiva", configurato="1", automatico="1", modalita="automatico", **valori())
+        s = json.loads(self.chiedi("GET", "/stato.json")[1])
+        self.assertEqual((s["vpn"], s["modalita"], type(self.cv.motore)), ("non ancora scelta", "proponi", SenzaVPN))
+        self.comando(azione="approva", id="a")
+        self.assertEqual((self.scelti("approvato"), self.scelti("custodito")), (["a"], []))
+
+    def test_anteprima_dalla_pagina(self):
+        codice, testo = self.chiedi("GET", "/anteprima?" + urllib.parse.urlencode(valori()))
+        self.assertEqual(codice, 200)
+        self.assertIn("Resterebbero liberi 499,0 GB", testo)
+        self.assertNotIn("<script>", testo)
+        self.assertEqual(self.chiedi("GET", "/anteprima?massimo_totale=<b>".replace("<b>", "%3Cb%3E"))[0], 400)
+        self.assertEqual(self.chiedi("GET", "/impostazioni.js")[0], 200)
+        self.assertNotIn("GiB", self.chiedi("GET", "/")[1])
 
     def test_fuori_casa(self):
         s = crea_server(("127.0.0.1", 0), self.cv, "x", ["192.168.1.0/24"])

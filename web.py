@@ -2,6 +2,7 @@
 import base64
 import binascii
 import hmac
+import html
 import ipaddress
 import json
 import logging
@@ -11,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pagina
 import stato
+from config import ConfigErrata
 
 log = logging.getLogger("custode")
 CORPO_MASSIMO = 4096
@@ -28,6 +30,7 @@ def crea_server(indirizzo, cervello, password, reti):
             for k, v in {"Content-Type": tipo, "Content-Length": len(dati), "Cache-Control": "no-store",
                          "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
                          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+                         "script-src 'self'; connect-src 'self'; "
                          "form-action 'self'; frame-ancestors 'none'",
                          **{k.replace("_", "-"): v for k, v in testate.items()}}.items():
                 self.send_header(k, str(v))
@@ -58,7 +61,15 @@ def crea_server(indirizzo, cervello, password, reti):
         def do_GET(self):
             if not self._di_casa():
                 return
-            percorso = urllib.parse.urlsplit(self.path).path
+            percorso, _, domanda = self.path.partition("?")
+            if percorso == "/impostazioni.js":
+                return self._rispondi(200, pagina.SCRIPT, "text/javascript; charset=utf-8")
+            if percorso == "/anteprima":
+                try:
+                    dati = cervello.anteprima(dict(urllib.parse.parse_qsl(domanda[:CORPO_MASSIMO])), time.time())
+                except ConfigErrata as e:
+                    return self._rispondi(400, f"<p>Non va bene: {html.escape(str(e))}.</p>")
+                return self._rispondi(200, pagina.anteprima(dati))
             if percorso not in ("/", "/comando", "/stato.json"):
                 return self._rispondi(404, "Non c'è")
             s = stato.costruisci(cervello, time.time())
@@ -83,8 +94,15 @@ def crea_server(indirizzo, cervello, password, reti):
                 return self._rispondi(400, "Richiesta non valida")
             d = dict(urllib.parse.parse_qsl(self.rfile.read(lunghezza).decode("utf-8", "replace")))
             ora = time.time()
-            messaggio = cervello.comando(d.get("azione", ""), d.get("id", ""), ora)
-            self._rispondi(200, pagina.html(stato.costruisci(cervello, ora), messaggio))
+            codice, azione = 200, d.get("azione", "")
+            try:
+                if azione in ("salva", "ripristina"):
+                    messaggio = cervello.salva_impostazioni(d if azione == "salva" else None, ora)
+                else:
+                    messaggio = cervello.comando(azione, d.get("id", ""), ora)
+            except ConfigErrata as e:
+                codice, messaggio = 400, f"Non salvato: {e}"
+            self._rispondi(codice, pagina.html(stato.costruisci(cervello, ora), messaggio))
 
         def log_message(self, formato, *argomenti):
             log.debug(formato, *argomenti)
