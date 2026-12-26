@@ -4,6 +4,7 @@ import datetime
 from dataclasses import replace
 
 from cervello import ORA, OGNI_LETTURA
+from motore import MotoreErrore
 
 
 def _iso(ts):
@@ -14,9 +15,19 @@ def _spazio(c):
     return {k: getattr(c, k) for k in ("massimo_totale", "liberi_minimi", "massimo_per_torrent")}
 
 
+def avanzamento(cv):
+    """Solo i numeri che cambiano di continuo: la pagina li chiede ogni pochi secondi."""
+    try:
+        return {"libero": cv.libero(), "torrent": {h: {"mancano": t["mancano"], "velocita": t.get("velocita", 0)}
+                                                   for h, t in cv.motore.stato().items()}}
+    except (MotoreErrore, OSError):
+        return {"libero": cv.libero(), "torrent": {}}
+
+
 def costruisci(cv, ora):
     with cv.blocco:
         a, pronto = cv.a, cv.motore_pronto()
+        vivi = avanzamento(cv)["torrent"]
         adesso = {t["hash"]: t for t in a.presenti()}
 
         def _voce(t, **altro):
@@ -30,7 +41,9 @@ def costruisci(cv, ora):
         impegnati = a.scelte("approvato", "custodito")
         custoditi = [_voce(s, dal=_iso(s["dal"]), giorni=int((ora - s["dal"]) / 86400),
                            completo=bool(s["completo"]), altri_custodi=cv.altri_custodi(s, ora),
-                           mancano=s["byte"] if s["mancano"] is None else s["mancano"],
+                           mancano=vivi.get(s["hash"], {}).get(
+                               "mancano", s["byte"] if s["mancano"] is None else s["mancano"]),
+                           velocita=vivi.get(s["hash"], {}).get("velocita", 0),
                            detto_si=bool(s["si_lascio"]), caricati=s["caricati"], chiede_di_lasciare=bool(s["chiede_lascio"]))
                      for s in a.scelte("custodito")]
         semplici = lambda *stati: [_voce(s, perche=s["motivo"], quando=_iso(s["fine"] or s["dal"] or s["proposta"]))

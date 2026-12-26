@@ -70,6 +70,8 @@ def crea_server(indirizzo, cervello, password, reti):
             if percorso == "/stato.json":
                 s = stato.costruisci(cervello, time.time())
                 return self._rispondi(200, json.dumps(s, ensure_ascii=False, indent=1), JSON)
+            if percorso == "/avanzamento.json":
+                return self._rispondi(200, json.dumps(stato.avanzamento(cervello)), JSON)
             if percorso not in FILE:
                 return self._rispondi(404, "Non c'è")
             nome, tipo = FILE[percorso]

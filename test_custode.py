@@ -275,6 +275,15 @@ class SeederCheOscillano(Base):
         self.custodia([8] * 50 + [4] + [8] * 10, auto)
         self.assertEqual(self.m.tolti, [])
 
+    def test_avanzamento_dal_vivo(self):
+        ora = self.custodisci()
+        self.m.dentro["a"].update(mancano=GB // 4, velocita=5)
+        self.assertEqual(stato.avanzamento(self.cv)["torrent"], {"a": {"mancano": GB // 4, "velocita": 5}})
+        self.assertEqual(stato.costruisci(self.cv, ora)["custoditi"][0]["mancano"], GB // 4)
+        self.m.stato = lambda: (_ for _ in ()).throw(MotoreErrore("giù"))
+        self.assertEqual(stato.avanzamento(self.cv)["torrent"], {})
+        self.assertEqual(stato.costruisci(self.cv, ora)["custoditi"][0]["mancano"], GB)
+
     def test_ultime_tre_copie_mai_da_solo(self):
         ora = self.custodia([3])
         s = self.cv.a.scelte("custodito")[0]
@@ -403,7 +412,7 @@ class TransmissionVero(unittest.TestCase):
         self.assertEqual(self.chiesti[-1], ("torrent-remove", {"ids": ["a"], "delete-local-data": True}))
 
     def test_ferma_solo_quello_che_serve(self):
-        t = lambda h, manca, stato: {"hashString": h, "leftUntilDone": manca, "uploadedEver": 0, "status": stato}
+        t = lambda h, manca, stato: {"hashString": h, "leftUntilDone": manca, "uploadedEver": 0, "rateDownload": 7, "status": stato}
         self.torrent = [t("scarica", 5, 4), t("condivide", 0, 6)]
         self.m.ferma(download=True, tutto=False)
         self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["scarica"]}))

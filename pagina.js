@@ -21,6 +21,8 @@ const daScaricare = () => somma(S.in_attesa) + somma(S.custoditi, t => t.mancano
 /* il disco disegnato: quello libero adesso più quello che Custode ha già riempito */
 const scala = () => (libero() === null ? (st.tot + st.lib) * GB : libero() + somma(S.custoditi, t => t.byte - t.mancano)) || GB;
 const pieno = t => t.completo ? 100 : Math.min(99, Math.floor(100 * (1 - t.mancano / t.byte)));
+const quota = t => t.completo ? 1 : 1 - t.mancano / t.byte;
+const rapida = v => v < 1e6 ? `${Math.round(v / 1e3)} KB/s` : `${(v / 1e6).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MB/s`;
 const ordine = (a, b) => (a.seeder !== 1) - (b.seeder !== 1) || b.in_attesa - a.in_attesa || a.seeder - b.seeder || a.byte - b.byte || (a.id < b.id ? -1 : 1);
 
 /* Anteprima: gli stessi conti di _riempi in cervello.py. Dopo Salva vale la risposta del server. */
@@ -47,11 +49,11 @@ function voci() {
   const prova = cambiato(), via = new Set(prova ? daLasciare() : S.da_lasciare_per_spazio.map(t => t.id));
   const vere = new Set(S.prossimi.map(t => t.id));
   const nuova = t => S.provvisori ? 'forse' : vere.has(t.id) ? 'nuova' : 'poi';
-  const mie = S.custoditi.map(t => ({ ...t, mia: true, pieno: pieno(t), copie: Math.max(0, t.seeder - (t.completo ? 1 : 0)),
+  const mie = S.custoditi.map(t => ({ ...t, mia: true, pieno: pieno(t), quota: quota(t), copie: Math.max(0, t.seeder - (t.completo ? 1 : 0)),
     stato: t.detto_si ? 'esce' : via.has(t.id) ? 'ecc' : t.chiede_di_lasciare ? 'sicura' : t.completo ? 'mia' : 'arriva' }));
   const altre = [...S.in_attesa.map(t => ({ ...t, stato: 'detta' })),
     ...(prova || S.provvisori ? riempi() : S.prossimi).map(t => ({ ...t, stato: nuova(t) }))];
-  return [...mie.sort((a, b) => b.byte - a.byte), ...altre.sort(ordine).map(t => ({ ...t, mia: false, pieno: 0, copie: t.seeder }))];
+  return [...mie.sort((a, b) => b.byte - a.byte), ...altre.sort(ordine).map(t => ({ ...t, mia: false, pieno: 0, quota: 0, copie: t.seeder }))];
 }
 
 /* ---------- parole ---------- */
@@ -64,14 +66,18 @@ function primeScelte() {
 }
 function titolo(v) {
   const di = s => v.filter(t => t.stato === s), nuove = di('nuova').length + di('poi').length, ecc = di('ecc').length;
-  const sicura = di('sicura')[0], arriva = di('arriva')[0], coda = di('detta').length;
+  const sicura = di('sicura')[0], arrivano = di('arriva'), arriva = arrivano[0], coda = di('detta').length;
   if (S.pausa) return ['In pausa', 'Le letture continuano. Download e condivisione sono fermi.'];
   if (S.vpn === 'non attiva') return ['Download spento', 'Download e condivisione sono fermi. Ripartono da soli appena il servizio risponde.'];
   if (ecc && !cambiato()) return [pl(ecc, 'raccolta non ci sta', 'raccolte non ci stanno'), 'Scegli se lasciarle o ridare spazio a Custode. Intanto resta tutto sul disco.'];
   if (nuove) return [pl(nuove, 'raccolta da approvare', 'raccolte da approvare'), 'Prima quelle con una sola copia, poi le più cercate, finché ci stanno.'];
   if (sicura) return [`${sicura.nome} ha abbastanza copie`, 'Puoi lasciarla e fare posto a una più rara.'];
   if (S.provvisori && !coda && !S.custoditi.length) return [primeScelte(), 'Queste raccolte sono provvisorie: servono cinque letture in 24 ore.'];
-  if (arriva) return [`${arriva.nome} al ${arriva.pieno}%`, 'Quando è completa la condivido.'];
+  if (arriva) {
+    const fatti = somma(arrivano, t => t.byte - t.mancano), v = somma(arrivano, t => t.velocita);
+    return [arrivano.length === 1 ? `${arriva.nome} al ${arriva.pieno}%` : `Scarico ${arrivano.length} raccolte`,
+      `${G(fatti)} su ${G(somma(arrivano))}, ${v ? rapida(v) : 'cerco chi ha i file'}.`];
+  }
   if (coda) return ['Tutto approvato', attiva() ? 'I download partono entro 5 minuti, se c\'è posto.' : 'I download partono appena il servizio è acceso.'];
   if (S.custoditi.length) return [`${pl(S.custoditi.length, 'raccolta', 'raccolte')} in custodia`, 'Tutte complete e condivise.'];
   return ['Nessuna raccolta da approvare', 'Con questo spazio e i numeri di adesso non ce n\'è nessuna adatta.'];
@@ -102,7 +108,7 @@ const azioni = t => ({
   forse: () => '<span>Provvisoria</span>',
   detta: () => `<span class="fatto">${SPUNTA}${attiva() ? 'In coda' : 'In attesa'}</span>` + bottone('rip', t, 'Annulla', 'bq'),
   mia: () => `<span>${fermo() ? 'Ferma' : 'Condivisa'}</span>`,
-  arriva: () => `<span>${fermo() ? 'Ferma al' : 'Scaricata al'} ${t.pieno}%</span>`,
+  arriva: () => '<span class="scar"><span></span><i><i></i></i></span>',  // numeri e barra li mette vesti()
   sicura: () => lascia(t, 'Al sicuro'),
   ecc: () => cambiato() ? '<span>Non ci sta</span>' : lascia(t, 'Non ci sta'),
   esce: () => '<span>La lascio appena posso</span>',
@@ -143,7 +149,7 @@ function vesti(e, t, i) {
   e.querySelectorAll('.tac i:not(.tu)').forEach((x, n) => { x.className = n < t.copie ? 'si' : ''; });
   const tu = q('.tu');
   tu.className = 'tu' + (t.mia || t.stato === 'detta' ? ' c' : '');
-  tu.style.setProperty('--p', t.pieno / 100);
+  tu.style.setProperty('--p', t.quota);
   q('.cop>span:last-child').textContent = pl(t.copie, 'copia', 'copie') + (t.pieno === 100 ? ' + la tua' : '');
   q('.att').textContent = t.in_attesa;
   q('.gb').textContent = G(t.byte);
@@ -152,6 +158,11 @@ function vesti(e, t, i) {
     const fuoco = az.contains(D.activeElement);
     az._t = h; az.innerHTML = h;
     if (fuoco) az.querySelector('button')?.focus();
+  }
+  const scar = q('.scar');
+  if (scar) {
+    scar.firstChild.textContent = `${fermo() ? 'Ferma al ' : ''}${t.pieno}%${fermo() ? '' : t.velocita ? `, ${rapida(t.velocita)}` : ', in attesa'}`;
+    scar.style.setProperty('--p', t.quota);
   }
   const d = q('.det');
   d.hidden = !aperta;
@@ -190,11 +201,12 @@ function disegnaDisco(v, vivi) {
       e.innerHTML = '<i class="tr"></i><i class="ti"></i><i class="pi"></i><span></span>';
       segs.append(e); segm.set(t.id, e);
     }
-    e.className = `seg ${t.mia || t.stato === 'detta' ? 'preso' : ''} ${t.stato === 'ecc' || t.stato === 'esce' ? 'ecc' : ''} ${st.hov === t.id || st.sel === t.id ? 'vi' : ''}`;
-    e.style.cssText = `left:${x / tutto * 100}%;width:${t.byte / tutto * 100}%;--p:${t.pieno / 100}`;
+    e.className = `seg ${t.mia || t.stato === 'detta' ? 'preso' : ''} ${t.stato === 'ecc' || t.stato === 'esce' ? 'ecc' : ''} ${t.stato === 'arriva' ? 'arriva' : ''} ${st.hov === t.id || st.sel === t.id ? 'vi' : ''}`;
+    e.style.cssText = `left:${x / tutto * 100}%;width:${t.byte / tutto * 100}%;--p:${t.quota}`;
     e.setAttribute('aria-label', `${t.nome}, ${G(t.byte)}`);
-    e.lastChild.textContent = t.nome;
-    e.lastChild.className = t.byte / tutto * L < t.nome.length * 7.4 + 32 ? 'no' : '';
+    const nome = t.stato === 'arriva' ? `${t.nome} ${t.pieno}%` : t.nome;
+    e.lastChild.textContent = nome;
+    e.lastChild.className = t.byte / tutto * L < nome.length * 7.4 + 32 ? 'no' : '';
     x += t.byte;
     if (nuovo && muovi()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: MOTO });
   }
@@ -279,7 +291,7 @@ function disegna() {
   const [sx, sc] = S.pausa ? ['In pausa', ''] : { attiva: ['VPN attiva', 'ok'], 'senza VPN': ['Attivo, senza VPN', 'ok'], 'non attiva': ['Download spento', 'no'] }[S.vpn] || ['VPN da scegliere', ''];
   $('#stato').textContent = sx; $('#stato').className = 'stato ' + sc;
   $('#pausa').textContent = S.pausa ? 'Riprendi' : 'Pausa';
-  testo($('#h'), esc(h), true); testo($('#hs'), esc(hs), true);
+  testo($('#h'), esc(h), true); testo($('#hs'), esc(hs), !v.some(t => t.stato === 'arriva'));
   $('#tutte').classList.toggle('via', S.pausa || cambiato() || v.filter(t => t.stato === 'nuova').length < 2);
   const guaio = !S.risponde ? 'Lampone non risponde: questi dati potrebbero essere vecchi'
     : morto ? 'Il disco non risponde: per ora niente download e niente modifiche allo spazio' : S.errore ? `Problema: ${S.errore}` : '';
@@ -459,5 +471,16 @@ const senzaMoto = f => { const x = vivo; vivo = false; f(); vivo = x; D.body.cla
 new ResizeObserver(() => senzaMoto(disegna)).observe(bar);
 D.addEventListener('visibilitychange', () => { if (!D.hidden) rileggi(); });
 setInterval(() => { if (!D.hidden && !inVolo && !trascino && st.conf === null) rileggi(); }, 60000);
+/* Durante i download chiede solo i numeri che cambiano. */
+setInterval(async () => {
+  if (D.hidden || inVolo || trascino || !S?.custoditi.some(t => !t.completo)) return;
+  const mio = giro;
+  try {
+    const a = await (await fetch('/avanzamento.json')).json();
+    if (mio !== giro || inVolo || trascino) return;
+    S = { ...S, spazio: { ...S.spazio, libero_sul_disco: a.libero }, custoditi: S.custoditi.map(t => ({ ...t, ...a.torrent[t.id] })) };
+    disegna();
+  } catch { /* se lampone è spento lo dice rileggi() */ }
+}, 3000);
 zitto();
 Promise.all([rileggi(), D.fonts.ready]).then(() => { senzaMoto(disegna); requestAnimationFrame(() => { vivo = true; D.body.classList.add('vivo'); }); });

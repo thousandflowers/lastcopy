@@ -28,5 +28,5 @@ install -m 644 custode.service custode-scarica.service /etc/systemd/system/
 ufw allow proto tcp from 192.168.1.0/24 to 192.168.1.50 port 8100 comment 'custode pagina'
 systemctl daemon-reload
 systemctl enable custode custode-scarica
-systemctl restart custode-scarica
+systemctl start custode-scarica  # se scarica già, non lo interrompo
 systemctl restart custode
