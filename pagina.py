@@ -86,7 +86,7 @@ def html(s, messaggio=""):
         _gruppo("I prossimi, e perché",
                 [_voce(v, v["perche"], bottoni=_bottone("approva", "Approva", v["id"], True)
                        + _bottone("rifiuta", "Rifiuta", v["id"])) for v in s["prossimi"]], vuoto),
-        _gruppo("Approvati", [_voce(v, v["stato"].capitalize(), bottoni=_bottone("annulla", "Annulla", v["id"]))
+        _gruppo("Approvati", [_voce(v, v["stato"][0].upper() + v["stato"][1:], bottoni=_bottone("annulla", "Annulla", v["id"]))
                               for v in s["in_attesa"]], "") if s["in_attesa"] else "",
         _gruppo("Sto custodendo", [_custodito(v) for v in s["custoditi"]], "Ancora niente."),
         _gruppo("Lasciati, ormai al sicuro", [_voce(v, f"Lasciato il {_quando(v['quando'])}")

@@ -177,7 +177,7 @@ class VpnCaduta(Base):
             self.cv.giro(ora + i * 300)
         s = stato.costruisci(self.cv, ora)
         self.assertEqual((s["custoditi"], s["in_attesa"][0]["stato"]), ([], "in attesa della VPN"))
-        self.assertIn("In attesa della vpn", pagina.html(s).replace("VPN", "vpn"))
+        self.assertIn("<p>In attesa della VPN</p>", pagina.html(s))
         with self.assertRaises(MotoreErrore):
             SenzaVPN().aggiungi({})
 
