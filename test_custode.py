@@ -16,7 +16,7 @@ import stato
 from archivio import Archivio
 from cervello import GIORNO, ORA, Cervello
 from config import GB, ConfigErrata, leggi_conf
-from motore import MotoreErrore, SenzaVPN, Transmission
+from motore import MotoreErrore, SenzaVPN, Transmission, scarica_torrent
 from web import crea_server
 
 QUI = os.path.dirname(os.path.abspath(__file__))
@@ -368,6 +368,29 @@ class Regole(Base):
         self.cv.lettura_riuscita(ora + 6 * ORA, [up("segreto", 1)], [])
         self.cv.giro(ora + 6 * ORA)
         self.assertEqual(self.avvisi, ["Custode: c'è una scelta da guardare"])
+
+
+class FileTorrent(unittest.TestCase):
+    def test_indirizzo_v2_se_c_e(self):
+        chiesti = []
+
+        class G(BaseHTTPRequestHandler):
+            def do_GET(self):
+                chiesti.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                t = {"v1_infohash": "uno", "v2_infohash": "due" if "ibrido" in self.path else None, "file_name": "x y.torrent"}
+                self.wfile.write(json.dumps({"torrent": t}).encode() if "/api/" in self.path else b"d8:announce")
+
+            def log_message(self, *a):
+                pass
+        s = ThreadingHTTPServer(("127.0.0.1", 0), G)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        for corto, codice in (("ibrido", "due"), ("vecchio", "uno")):
+            self.assertEqual(scarica_torrent({"corto": corto}, f"http://127.0.0.1:{s.server_port}"), b"d8:announce")
+            self.assertEqual(chiesti[-1], f"/torrents/{codice}/x%20y.torrent")
 
 
 class TransmissionVero(unittest.TestCase):

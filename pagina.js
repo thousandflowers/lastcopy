@@ -330,9 +330,11 @@ function zitto() {
 /* ---------- server ---------- */
 const daServer = c => Object.values(CAMPI).map(n => Math.round(c[n] / GB)), partenza = () => daServer(S.impostazioni.partenza);
 function rimetti(v) { [st.tot, st.lib, st.max] = v; st.avviso = {}; }
+// Transmission conta qualche byte in più di SciOp: senza questo si partirebbe da -1%.
+const entro = l => l.map(t => ({ ...t, mancano: Math.min(t.mancano, t.byte) }));
 function prendi(s, forza) {
   const tieni = S && cambiato() && !forza;  // non butto via le modifiche che stai provando
-  S = { ...s, risponde: true };
+  S = { ...s, custoditi: entro(s.custoditi), risponde: true };
   st.sal = daServer(s.impostazioni.valori);
   if (!tieni) rimetti(st.sal);
 }
@@ -478,7 +480,7 @@ setInterval(async () => {
   try {
     const a = await (await fetch('/avanzamento.json')).json();
     if (mio !== giro || inVolo || trascino) return;
-    S = { ...S, spazio: { ...S.spazio, libero_sul_disco: a.libero }, custoditi: S.custoditi.map(t => ({ ...t, ...a.torrent[t.id] })) };
+    S = { ...S, spazio: { ...S.spazio, libero_sul_disco: a.libero }, custoditi: entro(S.custoditi.map(t => ({ ...t, ...a.torrent[t.id] }))) };
     disegna();
   } catch { /* se lampone è spento lo dice rileggi() */ }
 }, 3000);

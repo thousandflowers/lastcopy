@@ -50,11 +50,20 @@ class _Presa(http.client.HTTPConnection):
         self.sock.connect(self.percorso)
 
 
-def scarica_torrent(s):
-    url = f"https://sciop.net/torrents/{s['hash']}/{urllib.parse.quote(s['nome'])}.torrent"
+def _prendi(url):
     r = urllib.request.Request(url, headers={"User-Agent": "custode/1.0"})
     with urllib.request.urlopen(r, timeout=60) as risposta:
-        dati = risposta.read(TORRENT_MASSIMO + 1)
+        return risposta.read(TORRENT_MASSIMO + 1)
+
+
+def scarica_torrent(s, base="https://sciop.net"):
+    try:
+        t = json.loads(_prendi(f"{base}/api/v1/uploads/{urllib.parse.quote(s['corto'])}"))["torrent"]
+        # L'indirizzo usa il codice v2 quando c'è, anche se lo sciame si riconosce dal v1.
+        codice, nome = t.get("v2_infohash") or t["v1_infohash"], t["file_name"]
+        dati = _prendi(f"{base}/torrents/{urllib.parse.quote(codice)}/{urllib.parse.quote(nome)}")
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise MotoreErrore(f"SciOp: risposta inattesa, {type(e).__name__}") from e
     if len(dati) > TORRENT_MASSIMO or not dati.startswith(b"d"):
         raise MotoreErrore("file .torrent non valido")
     return dati
