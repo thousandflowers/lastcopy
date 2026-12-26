@@ -3,6 +3,7 @@ import base64
 import http.client
 import json
 import os
+import socketserver
 import tempfile
 import threading
 import unittest
@@ -15,7 +16,7 @@ import stato
 from archivio import Archivio
 from cervello import GIORNO, ORA, Cervello
 from config import GB, ConfigErrata, leggi_conf
-from motore import MotoreErrore, SenzaVPN
+from motore import MotoreErrore, SenzaVPN, Transmission
 from web import crea_server
 
 QUI = os.path.dirname(os.path.abspath(__file__))
@@ -35,6 +36,7 @@ def valori(totale=200, liberi=50, torrent=80):
 
 class MotoreFinto:
     configurato = True
+    vpn = True
 
     def __init__(self):
         self.su, self.dentro, self.tolti, self.fermi = True, {}, [], None
@@ -187,12 +189,12 @@ class VpnCaduta(Base):
     def test_senza_vpn_approva_non_fa_partire_niente(self):
         self.cv = self.nuovo(SenzaVPN(), replace(CONF, automatico=True))
         ora = self.letture(*[[up("a", 1)]] * 5)
-        self.assertEqual(self.cv.comando("approva", "a", ora), "Approvato: in attesa della VPN")
+        self.assertEqual(self.cv.comando("approva", "a", ora), "Approvato: parte quando il download è acceso")
         for i in range(10):
             self.cv.giro(ora + i * 300)
         s = stato.costruisci(self.cv, ora)
-        self.assertEqual((s["custoditi"], s["in_attesa"][0]["stato"]), ([], "in attesa della VPN"))
-        self.assertEqual(s["in_attesa"][0]["stato"], "in attesa della VPN")
+        self.assertEqual((s["custoditi"], s["in_attesa"][0]["stato"]), ([], "parte quando il download è acceso"))
+        self.assertEqual(s["in_attesa"][0]["stato"], "parte quando il download è acceso")
         with self.assertRaises(MotoreErrore):
             SenzaVPN().aggiungi({})
 
@@ -201,7 +203,7 @@ class VpnCaduta(Base):
         self.m.su = False
         for i in range(1, 9 * 24 * 12):  # 9 giorni giù
             self.cv.giro(ora + i * 300)
-        self.assertEqual(self.avvisi.count("Custode: la VPN non è attiva, è tutto fermo"), 1)
+        self.assertEqual(self.avvisi.count("Custode: il download non risponde, è tutto fermo"), 1)
         self.assertEqual((self.m.tolti, self.scelti("custodito")), ([], ["a"]))
         self.m.su = True
         self.cv.giro(ora + 9 * GIORNO)  # il tempo senza VPN non conta come download fermo
@@ -357,6 +359,62 @@ class Regole(Base):
         self.cv.lettura_riuscita(ora + 6 * ORA, [up("segreto", 1)], [])
         self.cv.giro(ora + 6 * ORA)
         self.assertEqual(self.avvisi, ["Custode: c'è una scelta da guardare"])
+
+
+class TransmissionVero(unittest.TestCase):
+    """Un finto Transmission dietro la presa: conta cosa gli viene chiesto."""
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(d.cleanup)
+        self.chiesti, self.torrent, prova = [], [], self
+
+        class G(BaseHTTPRequestHandler):
+            def do_POST(self):
+                q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                buono = self.headers["X-Transmission-Session-Id"] == "s1"
+                self.send_response(200 if buono else 409)
+                self.send_header("X-Transmission-Session-Id", "s1")
+                self.end_headers()
+                if buono:
+                    prova.chiesti.append((q["method"], q["arguments"]))
+                    r = {"torrent-get": {"torrents": prova.torrent},
+                         "torrent-add": {"torrent-added": {"hashString": "a"}}}.get(q["method"], {})
+                    self.wfile.write(json.dumps({"result": "success", "arguments": r}).encode())
+
+            def address_string(self):
+                return ""
+
+            def log_message(self, *a):
+                pass
+
+        class Presa(socketserver.ThreadingUnixStreamServer):
+            daemon_threads = True
+        s = Presa(d.name + "/x", G)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        self.m = Transmission(d.name + "/x", "/c", lambda s: b"d")
+
+    def test_aggiunge_nella_sua_cartella_e_controlla_il_torrent(self):
+        self.assertTrue(self.m.pronto())
+        self.m.aggiungi({"hash": "a", "nome": "x"})
+        self.assertEqual(self.chiesti[-1][1]["download-dir"], "/c/a")
+        self.assertRaises(MotoreErrore, self.m.aggiungi, {"hash": "altro", "nome": "x"})
+        self.assertEqual(self.chiesti[-1], ("torrent-remove", {"ids": ["a"], "delete-local-data": True}))
+
+    def test_ferma_solo_quello_che_serve(self):
+        t = lambda h, manca, stato: {"hashString": h, "leftUntilDone": manca, "uploadedEver": 0, "status": stato}
+        self.torrent = [t("scarica", 5, 4), t("condivide", 0, 6)]
+        self.m.ferma(download=True, tutto=False)
+        self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["scarica"]}))
+        self.m.ferma(download=False, tutto=True)
+        self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["scarica", "condivide"]}))
+        self.torrent = [t("scarica", 5, 0), t("condivide", 0, 6)]
+        self.m.ferma(download=False, tutto=False)
+        self.assertEqual(self.chiesti[-1], ("torrent-start", {"ids": ["scarica"]}))
+
+    def test_spento(self):
+        self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste").pronto)
 
 
 class Nomi(Base):
@@ -544,8 +602,8 @@ class Pagina(Base):
         codice, testo = self.comando(azione="approva", id="a")
         self.assertEqual(codice, 200)
         r = json.loads(testo)
-        self.assertEqual((r["ok"], r["messaggio"]), (True, "Approvato: in attesa della VPN"))
-        self.assertEqual(r["stato"]["in_attesa"][0]["stato"], "in attesa della VPN")
+        self.assertEqual((r["ok"], r["messaggio"]), (True, "Approvato: parte quando il download è acceso"))
+        self.assertEqual(r["stato"]["in_attesa"][0]["stato"], "parte quando il download è acceso")
         self.assertEqual(self.scelti("approvato"), ["a"])
 
     def test_salva_dalla_pagina(self):

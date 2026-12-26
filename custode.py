@@ -16,7 +16,7 @@ import stato
 from archivio import Archivio
 from cervello import Cervello, gb
 from config import ConfigErrata, leggi_conf, leggi_segreti
-from motore import SenzaVPN
+from motore import SenzaVPN, Transmission
 from web import crea_server
 
 CONF = os.environ.get("CUSTODE_CONF", "/etc/custode")
@@ -67,8 +67,7 @@ def un_giro(cv):
 
 def servizio():
     segreti = leggi_segreti(f"{CONF}/segreti.conf")
-    # Per aggiungere la VPN: un'altra classe in motore.py al posto di SenzaVPN().
-    cv = Cervello(Archivio(f"{DATI}/custode.db"), SenzaVPN(), ntfy(segreti["canale_ntfy"]), spazio,
+    cv = Cervello(Archivio(f"{DATI}/custode.db"), Transmission(), ntfy(segreti["canale_ntfy"]), spazio,
                   leggi_conf(f"{CONF}/custode.conf"))
     server = crea_server(INDIRIZZO, cv, segreti["password"], RETE)
     threading.Thread(target=server.serve_forever, daemon=True).start()

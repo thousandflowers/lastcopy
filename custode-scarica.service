@@ -1,0 +1,37 @@
+[Unit]
+Description=Custode: scarica e condivide (Transmission separato, senza VPN)
+After=network-online.target
+Wants=network-online.target
+# Senza il disco USB non parte: non deve riempire la scheda SD.
+RequiresMountsFor=/srv/storage
+ConditionPathIsMountPoint=/srv/storage
+
+[Service]
+User=custode
+ExecStart=/usr/bin/transmission-daemon -f -g /var/lib/custode-scarica
+Restart=always
+RestartSec=30
+TimeoutStopSec=60
+StateDirectory=custode-scarica
+StateDirectoryMode=0700
+RuntimeDirectory=custode-scarica
+RuntimeDirectoryMode=0700
+# Può scrivere solo nella cartella di Custode: film e altro sono in sola lettura.
+ProtectSystem=strict
+ReadWritePaths=/srv/storage/custode
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# Gli altri programmi vengono prima.
+MemoryHigh=180M
+MemoryMax=240M
+CPUWeight=20
+Nice=10
+IOSchedulingClass=idle
+OOMScoreAdjust=900
+
+[Install]
+WantedBy=multi-user.target

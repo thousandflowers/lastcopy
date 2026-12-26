@@ -15,7 +15,7 @@ let vivo = false, trascino = false, detto = null, timer;
 const massimo = () => Math.min(st.max, st.tot);  // un torrent non può superare tutto lo spazio
 const valori = () => [st.tot, st.lib, massimo()];
 const cambiato = () => valori().some((x, i) => x !== st.sal[i]);
-const attiva = () => S.vpn === 'attiva', fermo = () => S.pausa || !attiva();
+const attiva = () => S.acceso, fermo = () => S.pausa || !attiva();
 const libero = () => S.spazio.libero_sul_disco;
 const daScaricare = () => somma(S.in_attesa) + somma(S.custoditi, t => t.mancano);
 /* il disco disegnato: quello libero adesso più quello che Custode ha già riempito */
@@ -66,29 +66,29 @@ function titolo(v) {
   const di = s => v.filter(t => t.stato === s), nuove = di('nuova').length + di('poi').length, ecc = di('ecc').length;
   const sicura = di('sicura')[0], arriva = di('arriva')[0], coda = di('detta').length;
   if (S.pausa) return ['In pausa', 'Le letture continuano. Download e condivisione sono fermi.'];
-  if (S.vpn === 'non attiva') return ['VPN caduta', 'Download e condivisione sono fermi. Ripartono da soli quando torna.'];
+  if (S.vpn === 'non attiva') return ['Download spento', 'Download e condivisione sono fermi. Ripartono da soli appena il servizio risponde.'];
   if (ecc && !cambiato()) return [pl(ecc, 'raccolta non ci sta', 'raccolte non ci stanno'), 'Scegli se lasciarle o ridare spazio a Custode. Intanto resta tutto sul disco.'];
   if (nuove) return [pl(nuove, 'raccolta da approvare', 'raccolte da approvare'), 'Prima quelle con una sola copia, poi le più cercate, finché ci stanno.'];
   if (sicura) return [`${sicura.nome} ha abbastanza copie`, 'Puoi lasciarla e fare posto a una più rara.'];
   if (S.provvisori && !coda && !S.custoditi.length) return [primeScelte(), 'Queste raccolte sono provvisorie: servono cinque letture in 24 ore.'];
   if (arriva) return [`${arriva.nome} al ${arriva.pieno}%`, 'Quando è completa la condivido.'];
-  if (coda) return ['Tutto approvato', attiva() ? 'I download partono appena c\'è posto.' : 'I download partono appena c\'è la VPN.'];
+  if (coda) return ['Tutto approvato', attiva() ? 'I download partono entro 5 minuti, se c\'è posto.' : 'I download partono appena il servizio è acceso.'];
   if (S.custoditi.length) return [`${pl(S.custoditi.length, 'raccolta', 'raccolte')} in custodia`, 'Tutte complete e condivise.'];
   return ['Nessuna raccolta da approvare', 'Con questo spazio e i numeri di adesso non ce n\'è nessuna adatta.'];
 }
 const daGiorni = t => t.giorni ? `Sul disco da ${pl(t.giorni, 'giorno', 'giorni')}.` : 'Sul disco da oggi.';
 const motivo = t => st.conf === t.id
-  ? `I file di ${esc(t.nome)} vengono cancellati dal disco, appena la VPN è attiva e al massimo una raccolta al giorno. In rete ${t.copie === 1 ? 'resta 1 copia completa' : `restano ${t.copie} copie complete`}.`
+  ? `I file di ${esc(t.nome)} vengono cancellati dal disco, al massimo una raccolta al giorno. In rete ${t.copie === 1 ? 'resta 1 copia completa' : `restano ${t.copie} copie complete`}.`
   : ({
     nuova: () => t.copie === 1 ? `Ne resta una sola copia completa${t.in_attesa ? `, e ${pl(t.in_attesa, 'persona sta', 'persone stanno')} provando a scaricarla` : ''}.` : `Ha solo ${t.copie} copie complete e sta nello spazio che avanza dopo le più rare.`,
     poi: () => 'Entra nelle scelte se salvi questi valori.',
     forse: () => `Scelta provvisoria, dai numeri di adesso. Letture fatte: ${S.letture} su 5.`,
-    detta: () => attiva() ? 'Approvata. Il download parte appena c\'è posto.' : 'Approvata. Il download parte appena c\'è la VPN.',
+    detta: () => attiva() ? 'Approvata. Il download parte entro 5 minuti, se c\'è posto.' : 'Approvata. Il download parte appena il servizio è acceso.',
     mia: () => `${daGiorni(t)} Resta finché in rete non ci sono 5 altre copie complete per 7 giorni di fila.`,
     arriva: () => `Scaricati ${G(t.byte - t.mancano)} su ${G(t.byte)}.${fermo() ? ' Riprende da qui.' : ''}`,
     sicura: () => `${daGiorni(t)} Ha ${t.copie} altre copie complete, quindi puoi fare posto a una più rara. Se non fai niente, resta.`,
     ecc: () => `Con lo spazio scelto non ci stanno tutte, e questa è tra le più al sicuro.${t.copie < 3 ? ' Attenzione: è comunque tra le ultime copie rimaste.' : ''} Niente si cancella senza il tuo sì.`,
-    esce: () => 'Hai detto sì. La lascio appena la VPN è attiva, al massimo una al giorno.',
+    esce: () => 'Hai detto sì. La lascio appena posso, al massimo una al giorno.',
   })[t.stato]();
 
 const SPUNTA = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5"/></svg>';
@@ -100,7 +100,7 @@ const azioni = t => ({
   nuova: () => bottone('no', t, 'Rifiuta', 'bq') + bottone('si', t, 'Approva'),
   poi: () => '<span>Dopo Salva</span>',
   forse: () => '<span>Provvisoria</span>',
-  detta: () => `<span class="fatto">${SPUNTA}${attiva() ? 'In coda' : 'In attesa della VPN'}</span>` + bottone('rip', t, 'Annulla', 'bq'),
+  detta: () => `<span class="fatto">${SPUNTA}${attiva() ? 'In coda' : 'In attesa'}</span>` + bottone('rip', t, 'Annulla', 'bq'),
   mia: () => `<span>${fermo() ? 'Ferma' : 'Condivisa'}</span>`,
   arriva: () => `<span>${fermo() ? 'Ferma al' : 'Scaricata al'} ${t.pieno}%</span>`,
   sicura: () => lascia(t, 'Al sicuro'),
@@ -276,7 +276,7 @@ function disegna() {
   $('#P').hidden = false;
   D.body.classList.toggle('vivo', vivo && !trascino);
   bar.parentElement.classList.toggle('mosso', vivo && !trascino);
-  const [sx, sc] = S.pausa ? ['In pausa', ''] : { attiva: ['VPN attiva', 'ok'], 'non attiva': ['VPN caduta', 'no'] }[S.vpn] || ['VPN da scegliere', ''];
+  const [sx, sc] = S.pausa ? ['In pausa', ''] : { attiva: ['VPN attiva', 'ok'], 'senza VPN': ['Attivo, senza VPN', 'ok'], 'non attiva': ['Download spento', 'no'] }[S.vpn] || ['VPN da scegliere', ''];
   $('#stato').textContent = sx; $('#stato').className = 'stato ' + sc;
   $('#pausa').textContent = S.pausa ? 'Riprendi' : 'Pausa';
   testo($('#h'), esc(h), true); testo($('#hs'), esc(hs), true);

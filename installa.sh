@@ -18,8 +18,15 @@ PY
   chgrp custode /etc/custode/segreti.conf
   chmod 640 /etc/custode/segreti.conf
 fi
-install -m 644 custode.service /etc/systemd/system/
+# Il pacchetto avvierebbe un suo Transmission sulla porta di quello di casa: lo blocco prima.
+systemctl mask transmission-daemon
+command -v transmission-daemon >/dev/null || apt-get install -y --no-install-recommends transmission-daemon
+mountpoint -q /srv/storage && install -d -m 755 -o custode -g custode /srv/storage/custode
+install -d -m 700 -o custode -g custode /var/lib/custode-scarica
+[ -e /var/lib/custode-scarica/settings.json ] || install -m 600 -o custode -g custode scarica.json /var/lib/custode-scarica/settings.json
+install -m 644 custode.service custode-scarica.service /etc/systemd/system/
 ufw allow proto tcp from 192.168.1.0/24 to 192.168.1.50 port 8100 comment 'custode pagina'
 systemctl daemon-reload
-systemctl enable custode
+systemctl enable custode custode-scarica
+systemctl restart custode-scarica
 systemctl restart custode

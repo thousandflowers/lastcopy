@@ -1,8 +1,14 @@
-"""Il pezzo che scarica e condivide. È l'unico punto da cambiare quando ci sarà la VPN.
+"""Il pezzo che scarica e condivide. Per aggiungere la VPN si cambia solo questo file (e il servizio che avvia)."""
+import base64
+import http.client
+import json
+import socket
+import urllib.parse
+import urllib.request
 
-Oggi esiste solo SenzaVPN, che non sa fare nessuna delle due cose.
-La versione con la VPN dovrà avere gli stessi metodi.
-"""
+SOCKET = "/run/custode-scarica/rpc.sock"
+CARTELLA = "/srv/storage/custode"
+TORRENT_MASSIMO = 50_000_000  # byte del file .torrent
 
 
 class MotoreErrore(Exception):
@@ -10,25 +16,118 @@ class MotoreErrore(Exception):
 
 
 class SenzaVPN:
+    """Non scarica e non condivide niente: solo osservazione."""
     configurato = False
+    vpn = False
 
     def pronto(self):
-        """True solo se la VPN è su ed è verificata."""
         return False
 
     def aggiungi(self, scelta):
         raise MotoreErrore("in attesa della VPN")
 
     def rimuovi(self, hash_):
-        """Toglie il torrent e SOLO i file creati da Custode."""
         raise MotoreErrore("in attesa della VPN")
 
     def stato(self):
-        """{hash: {"mancano": byte, "caricati": byte}}"""
         return {}
 
     def ferma(self, download, tutto):
-        """download=True ferma solo i download, tutto=True anche la condivisione."""
+        pass
 
     def limiti(self, upload_kbs, peer):
         pass
+
+
+class _Presa(http.client.HTTPConnection):
+    def __init__(self, percorso):
+        super().__init__("localhost", timeout=60)
+        self.percorso = percorso
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.percorso)
+
+
+def scarica_torrent(s):
+    url = f"https://sciop.net/torrents/{s['hash']}/{urllib.parse.quote(s['nome'])}.torrent"
+    r = urllib.request.Request(url, headers={"User-Agent": "custode/1.0"})
+    with urllib.request.urlopen(r, timeout=60) as risposta:
+        dati = risposta.read(TORRENT_MASSIMO + 1)
+    if len(dati) > TORRENT_MASSIMO or not dati.startswith(b"d"):
+        raise MotoreErrore("file .torrent non valido")
+    return dati
+
+
+class Transmission:
+    """Il Transmission di Custode (custode-scarica.service), non quello di casa. Oggi esce senza VPN."""
+    configurato = True
+    vpn = False
+
+    def __init__(self, presa=SOCKET, cartella=CARTELLA, scarica=scarica_torrent):
+        self.presa, self.cartella, self.scarica, self.sessione = presa, cartella, scarica, ""
+
+    def _chiedi(self, metodo, **argomenti):
+        corpo = json.dumps({"method": metodo, "arguments": argomenti})
+        for _ in range(2):  # la prima volta risponde 409 con il codice di sessione da usare
+            c = _Presa(self.presa)
+            try:
+                c.request("POST", "/transmission/rpc", corpo, {"X-Transmission-Session-Id": self.sessione})
+                r = c.getresponse()
+                testo = r.read()
+            except (OSError, http.client.HTTPException) as e:
+                raise MotoreErrore(f"Transmission non risponde: {type(e).__name__}") from e
+            finally:
+                c.close()
+            if r.status != 409:
+                break
+            self.sessione = r.getheader("X-Transmission-Session-Id", "")
+        try:
+            d = json.loads(testo)
+        except ValueError as e:
+            raise MotoreErrore(f"Transmission: risposta {r.status}") from e
+        if d.get("result") != "success":
+            raise MotoreErrore(f"Transmission: {d.get('result')}")
+        return d.get("arguments", {})
+
+    def _torrent(self):
+        return self._chiedi("torrent-get", fields=["hashString", "leftUntilDone", "sizeWhenDone", "uploadedEver",
+                                                   "status"])["torrents"]
+
+    def pronto(self):
+        self._chiedi("session-get", fields=["version"])
+        return True
+
+    def aggiungi(self, scelta):
+        d = self._chiedi("torrent-add", metainfo=base64.b64encode(self.scarica(scelta)).decode(),
+                         **{"download-dir": f"{self.cartella}/{scelta['hash']}"})
+        nuovo = d.get("torrent-added")
+        t = nuovo or d.get("torrent-duplicate") or {}
+        if t.get("hashString") != scelta["hash"]:
+            if nuovo:
+                self.rimuovi(nuovo["hashString"])
+            raise MotoreErrore("SciOp ha dato un torrent diverso da quello scelto")
+
+    def rimuovi(self, hash_):
+        """Toglie il torrent e SOLO i suoi file, che stanno in una cartella tutta sua."""
+        self._chiedi("torrent-remove", ids=[hash_], **{"delete-local-data": True})
+
+    def stato(self):
+        return {t["hashString"]: {"mancano": t["leftUntilDone"], "caricati": t["uploadedEver"]} for t in self._torrent()}
+
+    def ferma(self, download, tutto):
+        """download=True ferma solo i download, tutto=True anche la condivisione."""
+        fermi, attivi = [], []
+        for t in self._torrent():
+            da_fermare = tutto or (download and t["leftUntilDone"] > 0)
+            if da_fermare != (t["status"] == 0):
+                (fermi if da_fermare else attivi).append(t["hashString"])
+        if fermi:
+            self._chiedi("torrent-stop", ids=fermi)
+        if attivi:
+            self._chiedi("torrent-start", ids=attivi)
+
+    def limiti(self, upload_kbs, peer):
+        self._chiedi("session-set", **{"speed-limit-up": upload_kbs, "speed-limit-up-enabled": True,
+                                       "peer-limit-global": peer})

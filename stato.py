@@ -24,7 +24,7 @@ def costruisci(cv, ora):
                     "raccolta": cv.conf.nomi.get(t["raccolta"]) or t["titolo"] or t["raccolta"],
                     "link": f"https://sciop.net/uploads/{t['corto']}", "seeder": a.ultimo_seeder(t["hash"]),
                     "in_attesa": adesso.get(t["hash"], {}).get("attesa", 0), **altro}
-        vpn = "attiva" if pronto else ("non attiva" if cv.motore.configurato else "non ancora scelta")
+        vpn = ("attiva" if cv.motore.vpn else "senza VPN") if pronto else ("non attiva" if cv.motore.configurato else "non ancora scelta")
         prima = a.una("SELECT MIN(ts) ts, COUNT(*) n FROM letture")
         ultima = a.ultima_lettura()
         impegnati = a.scelte("approvato", "custodito")
@@ -41,6 +41,7 @@ def costruisci(cv, ora):
         return {
             "aggiornato": _iso(ora),
             "vpn": vpn,
+            "acceso": pronto,
             "modalita": "automatico" if cv.conf.automatico else "proponi",
             "pausa": cv.in_pausa(),
             "errore": a.nota("errore_config") or a.nota("errore_sciop") or None,
@@ -56,7 +57,7 @@ def costruisci(cv, ora):
             "da_lasciare_per_spazio": [_voce(s, altri_custodi=cv.altri_custodi(s, ora), detto_si=bool(s["si_lascio"]))
                                        for s in cv.da_lasciare(ora)],
             "custoditi": custoditi,
-            "in_attesa": [{**v, "stato": "in coda, parte quando c'è posto" if pronto else "in attesa della VPN"}
+            "in_attesa": [{**v, "stato": "in coda, parte quando c'è posto" if pronto else "parte quando il download è acceso"}
                           for v in semplici("approvato")],
             "candidati": [_voce(t) for t in candidati],
             "provvisori": cv.storia_corta(),

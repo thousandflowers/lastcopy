@@ -199,7 +199,7 @@ class Cervello:
                                        ora, h) for h in hash_.split())
                 if not ok:
                     return MOTIVI_NO
-                return "Approvato" if self.motore_pronto() else "Approvato: in attesa della VPN"
+                return "Approvato" if self.motore_pronto() else "Approvato: parte quando il download è acceso"
             if azione == "rifiuta":
                 ok = self.a.scrivi("UPDATE scelte SET stato='rifiutato', fine=? WHERE hash=? AND stato='proposto'",
                                    ora, hash_)
@@ -218,7 +218,7 @@ class Cervello:
                 self.a.scrivi("UPDATE scelte SET si_lascio=1 WHERE hash=?", hash_)
                 if self._lascia(chiesti[hash_], ora, "lasciato", da_solo=False):
                     return "Lasciato"
-                return "Segnato: lo lascio appena posso, al massimo uno al giorno e con la VPN attiva"
+                return "Segnato: lo lascio appena posso, al massimo uno al giorno"
             return "Comando sconosciuto"
 
     def in_pausa(self):
@@ -274,7 +274,11 @@ class Cervello:
         for s in self.a.scelte("approvato"):
             t = adesso.get(s["hash"])
             if t and t["seeder"] and self._entra(t["byte"], self.conf, *self._impegni("custodito")):
-                self.motore.aggiungi(s)
+                try:
+                    self.motore.aggiungi(s)
+                except (MotoreErrore, OSError) as e:  # uno storto non blocca gli altri, riprovo al prossimo giro
+                    log.warning("non aggiunto: %s", e)
+                    continue
                 self.a.scrivi("UPDATE scelte SET stato='custodito', dal=? WHERE hash=?", ora, s["hash"])
 
     def altri_custodi(self, s, ora):
@@ -332,7 +336,7 @@ class Cervello:
         self._una_volta("spazio", poco, "Custode: poco spazio sul disco, niente download")
         self._una_volta("sciop", bool(u) and ora - u["ts"] > GIORNO, "Custode: SciOp non risponde da un giorno")
         if self.motore.configurato:
-            self._una_volta("vpn", not pronto, "Custode: la VPN non è attiva, è tutto fermo")
+            self._una_volta("vpn", not pronto, "Custode: il download non risponde, è tutto fermo")
         if self.a.una("SELECT 1 x FROM scelte WHERE stato='proposto' AND avvisato=0"):
             if self._avvisa("Custode: c'è una scelta da guardare"):
                 self.a.scrivi("UPDATE scelte SET avvisato=1 WHERE stato='proposto'")
