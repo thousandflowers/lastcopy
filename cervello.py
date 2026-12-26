@@ -253,8 +253,14 @@ class Cervello:
                     pronto = False
             self._avvisi(ora, poco, pronto)
 
+    def vivi(self):
+        """Lo stato del motore, con quanto manca nella misura di SciOp, che non conta i riempitivi."""
+        byte = {s["hash"]: s["byte"] for s in self.a.scelte("custodito")}
+        return {h: {**t, "mancano": -(-t["mancano"] * min(byte.get(h, t["totale"]), t["totale"]) // t["totale"])
+                    if t.get("totale") else t["mancano"]} for h, t in self.motore.stato().items()}
+
     def _aggiorna_custoditi(self, ora, passati):
-        stato = self.motore.stato()
+        stato = self.vivi()
         for s in self.a.scelte("custodito"):
             m = stato.get(s["hash"])
             if not m:

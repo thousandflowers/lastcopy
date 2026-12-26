@@ -3,6 +3,7 @@ import base64
 import http.client
 import json
 import os
+import shutil
 import socketserver
 import tempfile
 import threading
@@ -16,6 +17,7 @@ import stato
 from archivio import Archivio
 from cervello import GIORNO, ORA, Cervello
 from config import GB, ConfigErrata, leggi_conf
+from riempitivi import libera
 from motore import MotoreErrore, SenzaVPN, Transmission, scarica_torrent
 from web import crea_server
 
@@ -284,6 +286,13 @@ class SeederCheOscillano(Base):
         self.assertEqual(stato.avanzamento(self.cv)["torrent"], {})
         self.assertEqual(stato.costruisci(self.cv, ora)["custoditi"][0]["mancano"], GB)
 
+    def test_i_riempitivi_non_falsano_la_percentuale(self):
+        self.custodisci()
+        self.m.dentro["a"].update(totale=2 * GB, mancano=GB)
+        self.assertEqual(self.cv.vivi()["a"]["mancano"], GB // 2)
+        self.m.dentro["a"].update(mancano=1)
+        self.assertEqual(self.cv.vivi()["a"]["mancano"], 1)  # mai zero prima della fine
+
     def test_ultime_tre_copie_mai_da_solo(self):
         ora = self.custodia([3])
         s = self.cv.a.scelte("custodito")[0]
@@ -368,6 +377,24 @@ class Regole(Base):
         self.cv.lettura_riuscita(ora + 6 * ORA, [up("segreto", 1)], [])
         self.cv.giro(ora + 6 * ORA)
         self.assertEqual(self.avvisi, ["Custode: c'è una scelta da guardare"])
+
+
+@unittest.skipUnless(shutil.which("fallocate"), "solo su Linux")
+class Riempitivi(unittest.TestCase):
+    def test_libera_solo_gli_zeri_dentro_pad(self):
+        with tempfile.TemporaryDirectory(dir=os.path.expanduser("~")) as d:
+            os.makedirs(d + "/x/.pad")
+            for nome, dati in (("x/.pad/1", bytes(1 << 20)), ("x/.pad/2", b"a" * (1 << 20)), ("x/vero", bytes(1 << 20))):
+                with open(f"{d}/{nome}", "wb") as f:
+                    f.write(dati)
+                    f.flush()
+                    os.fsync(f.fileno())
+            self.assertGreater(libera(d), 1_000_000)
+            for nome, dati, pieno in (("x/.pad/1", bytes(1 << 20), False), ("x/.pad/2", b"a" * (1 << 20), True),
+                                      ("x/vero", bytes(1 << 20), True)):
+                with open(f"{d}/{nome}", "rb") as f:
+                    self.assertEqual(f.read(), dati)
+                self.assertEqual(os.stat(f"{d}/{nome}").st_blocks * 512 >= 1 << 20, pieno)
 
 
 class FileTorrent(unittest.TestCase):

@@ -124,7 +124,7 @@ class Transmission:
 
     def stato(self):
         return {t["hashString"]: {"mancano": t["leftUntilDone"], "caricati": t["uploadedEver"],
-                                  "velocita": t["rateDownload"]} for t in self._torrent()}
+                                  "velocita": t["rateDownload"], "totale": t["sizeWhenDone"]} for t in self._torrent()}
 
     def ferma(self, download, tutto):
         """download=True ferma solo i download, tutto=True anche la condivisione."""

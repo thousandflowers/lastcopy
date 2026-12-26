@@ -19,7 +19,7 @@ def avanzamento(cv):
     """Solo i numeri che cambiano di continuo: la pagina li chiede ogni pochi secondi."""
     try:
         return {"libero": cv.libero(), "torrent": {h: {"mancano": t["mancano"], "velocita": t.get("velocita", 0)}
-                                                   for h, t in cv.motore.stato().items()}}
+                                                   for h, t in cv.vivi().items()}}
     except (MotoreErrore, OSError):
         return {"libero": cv.libero(), "torrent": {}}
 

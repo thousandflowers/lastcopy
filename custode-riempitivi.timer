@@ -1,0 +1,9 @@
+[Unit]
+Description=Custode: riempitivi, ogni 30 minuti
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=30min
+
+[Install]
+WantedBy=timers.target
