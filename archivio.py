@@ -1,0 +1,71 @@
+"""SQLite: storico delle letture, torrent, scelte."""
+import sqlite3
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS letture(id INTEGER PRIMARY KEY, ts REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS voci(hash TEXT, lettura INTEGER, seeder INTEGER, attesa INTEGER,
+  PRIMARY KEY(hash, lettura)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS torrent(hash TEXT PRIMARY KEY, corto TEXT, raccolta TEXT, nome TEXT,
+  byte INTEGER, valido INTEGER, lettura INTEGER);
+CREATE TABLE IF NOT EXISTS raccolte(slug TEXT PRIMARY KEY, titolo TEXT, minaccia TEXT, fonte_online INTEGER);
+CREATE TABLE IF NOT EXISTS scelte(hash TEXT PRIMARY KEY, stato TEXT NOT NULL, posto INTEGER, motivo TEXT,
+  proposta REAL, dal REAL, completo REAL, fine REAL, mancano INTEGER, caricati INTEGER DEFAULT 0,
+  fermo REAL DEFAULT 0, chiede_lascio INTEGER DEFAULT 0, avvisato INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS note(chiave TEXT PRIMARY KEY, valore TEXT);
+"""
+
+
+class Archivio:
+    def __init__(self, percorso):
+        self.db = sqlite3.connect(percorso, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(SCHEMA)
+
+    def righe(self, sql, *a):
+        return [dict(r) for r in self.db.execute(sql, a)]
+
+    def una(self, sql, *a):
+        r = self.db.execute(sql, a).fetchone()
+        return dict(r) if r else None
+
+    def scrivi(self, sql, *a):
+        with self.db:
+            return self.db.execute(sql, a).rowcount
+
+    def nota(self, chiave, default=None):
+        r = self.una("SELECT valore FROM note WHERE chiave=?", chiave)
+        return r["valore"] if r else default
+
+    def annota(self, chiave, valore):
+        self.scrivi("INSERT OR REPLACE INTO note VALUES(?,?)", chiave, str(valore))
+
+    def ultima_lettura(self):
+        return self.una("SELECT id, ts FROM letture ORDER BY id DESC LIMIT 1")
+
+    def salva_lettura(self, ts, uploads, raccolte):
+        with self.db:  # tutto o niente
+            n = self.db.execute("INSERT INTO letture(ts) VALUES(?)", (ts,)).lastrowid
+            self.db.executemany("INSERT OR IGNORE INTO voci VALUES(?,?,?,?)",
+                                [(u["hash"], n, u["seeder"], u["attesa"]) for u in uploads])
+            self.db.executemany("INSERT OR REPLACE INTO torrent VALUES(?,?,?,?,?,?,?)",
+                                [(u["hash"], u["corto"], u["raccolta"], u["nome"], u["byte"], u["valido"], n)
+                                 for u in uploads])
+            self.db.executemany("INSERT OR REPLACE INTO raccolte VALUES(?,?,?,?)",
+                                [(r["slug"], r["titolo"], r["minaccia"], r["fonte_online"]) for r in raccolte])
+
+    def storia(self, hash_, da):
+        return self.righe("SELECT l.ts, v.seeder, v.attesa FROM voci v JOIN letture l ON l.id=v.lettura "
+                          "WHERE v.hash=? AND l.ts>=? ORDER BY l.ts", hash_, da)
+
+    def presenti(self):
+        """I torrent validi nell'ultima lettura, con i numeri di adesso."""
+        return self.righe("SELECT t.*, v.seeder, v.attesa, r.titolo, r.minaccia, r.fonte_online FROM torrent t "
+                          "JOIN voci v ON v.hash=t.hash AND v.lettura=t.lettura "
+                          "LEFT JOIN raccolte r ON r.slug=t.raccolta "
+                          "WHERE t.valido AND t.lettura=(SELECT MAX(id) FROM letture)")
+
+    def scelte(self, *stati):
+        q = ",".join("?" * len(stati))
+        return self.righe("SELECT s.*, t.nome, t.corto, t.raccolta, t.byte, r.titolo FROM scelte s "
+                          "JOIN torrent t ON t.hash=s.hash LEFT JOIN raccolte r ON r.slug=t.raccolta "
+                          f"WHERE s.stato IN ({q}) ORDER BY s.posto, s.proposta", *stati)

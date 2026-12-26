@@ -1,0 +1,28 @@
+[Unit]
+Description=Custode: affido temporaneo di torrent (senza VPN: solo osserva)
+After=network-online.target srv-storage.mount
+Wants=network-online.target
+
+[Service]
+User=custode
+ExecStart=/usr/bin/python3 -B /opt/custode/custode.py
+Restart=always
+RestartSec=30
+StateDirectory=custode
+StateDirectoryMode=0700
+# Il disco USB è in sola lettura: da qui non può scaricare nulla.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Gli altri programmi vengono prima.
+MemoryMax=96M
+CPUWeight=20
+Nice=10
+OOMScoreAdjust=800
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+#!/bin/sh
+# Su lampone, dalla cartella del codice: sudo sh installa.sh
+set -eu
+cd "$(dirname "$0")"
+id custode >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin custode
+install -d -m 755 /opt/custode
+install -d -m 750 -g custode /etc/custode
+install -m 644 archivio.py cervello.py config.py custode.py motore.py pagina.py sciop.py stato.py web.py /opt/custode/
+install -m 755 disinstalla.sh /opt/custode/
+[ -e /etc/custode/custode.conf ] || install -m 640 -g custode custode.conf /etc/custode/
+if [ ! -e /etc/custode/segreti.conf ]; then
+  umask 077
+  python3 - > /etc/custode/segreti.conf <<'PY'
+import secrets
+print(f"[segreti]\ncanale_ntfy = custode-{secrets.token_hex(24)}\npassword = {secrets.token_urlsafe(12)}")
+PY
+  chgrp custode /etc/custode/segreti.conf
+  chmod 640 /etc/custode/segreti.conf
+fi
+install -m 644 custode.service /etc/systemd/system/
+ufw allow proto tcp from 192.168.1.0/24 to 192.168.1.50 port 8100 comment 'custode pagina'
+systemctl daemon-reload
+systemctl enable custode
+systemctl restart custode
