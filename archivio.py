@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS letture(id INTEGER PRIMARY KEY, ts REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS voci(hash TEXT, lettura INTEGER, seeder INTEGER, attesa INTEGER,
   PRIMARY KEY(hash, lettura)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS torrent(hash TEXT PRIMARY KEY, corto TEXT, raccolta TEXT, nome TEXT,
-  byte INTEGER, valido INTEGER, lettura INTEGER);
+  byte INTEGER, valido INTEGER, lettura INTEGER, leggibile TEXT);
 CREATE TABLE IF NOT EXISTS raccolte(slug TEXT PRIMARY KEY, titolo TEXT, minaccia TEXT, fonte_online INTEGER);
 CREATE TABLE IF NOT EXISTS scelte(hash TEXT PRIMARY KEY, stato TEXT NOT NULL, posto INTEGER, motivo TEXT,
   proposta REAL, dal REAL, completo REAL, fine REAL, mancano INTEGER, caricati INTEGER DEFAULT 0,
@@ -23,6 +23,8 @@ class Archivio:
         self.db.executescript(SCHEMA)
         if "si_lascio" not in [c["name"] for c in self.righe("PRAGMA table_info(scelte)")]:
             self.scrivi("ALTER TABLE scelte ADD COLUMN si_lascio INTEGER DEFAULT 0")
+        if "leggibile" not in [c["name"] for c in self.righe("PRAGMA table_info(torrent)")]:
+            self.scrivi("ALTER TABLE torrent ADD COLUMN leggibile TEXT")
 
     def righe(self, sql, *a):
         return [dict(r) for r in self.db.execute(sql, a)]
@@ -50,8 +52,9 @@ class Archivio:
             n = self.db.execute("INSERT INTO letture(ts) VALUES(?)", (ts,)).lastrowid
             self.db.executemany("INSERT OR IGNORE INTO voci VALUES(?,?,?,?)",
                                 [(u["hash"], n, u["seeder"], u["attesa"]) for u in uploads])
-            self.db.executemany("INSERT OR REPLACE INTO torrent VALUES(?,?,?,?,?,?,?)",
-                                [(u["hash"], u["corto"], u["raccolta"], u["nome"], u["byte"], u["valido"], n)
+            self.db.executemany("INSERT OR REPLACE INTO torrent VALUES(?,?,?,?,?,?,?,?)",
+                                [(u["hash"], u["corto"], u["raccolta"], u["nome"], u["byte"], u["valido"], n,
+                                  u.get("leggibile"))
                                  for u in uploads])
             self.db.executemany("INSERT OR REPLACE INTO raccolte VALUES(?,?,?,?)",
                                 [(r["slug"], r["titolo"], r["minaccia"], r["fonte_online"]) for r in raccolte])
@@ -59,6 +62,11 @@ class Archivio:
     def storia(self, hash_, da):
         return self.righe("SELECT l.ts, v.seeder, v.attesa FROM voci v JOIN letture l ON l.id=v.lettura "
                           "WHERE v.hash=? AND l.ts>=? ORDER BY l.ts", hash_, da)
+
+    def ultimo_seeder(self, hash_):
+        """L'ultimo numero conosciuto, anche se vecchio."""
+        v = self.una("SELECT seeder FROM voci WHERE hash=? AND seeder IS NOT NULL ORDER BY lettura DESC LIMIT 1", hash_)
+        return v["seeder"] if v else 0
 
     def presenti(self):
         """I torrent validi nell'ultima lettura, con i numeri di adesso."""
@@ -69,6 +77,6 @@ class Archivio:
 
     def scelte(self, *stati):
         q = ",".join("?" * len(stati))
-        return self.righe("SELECT s.*, t.nome, t.corto, t.raccolta, t.byte, r.titolo FROM scelte s "
+        return self.righe("SELECT s.*, t.nome, t.leggibile, t.corto, t.raccolta, t.byte, r.titolo FROM scelte s "
                           "JOIN torrent t ON t.hash=s.hash LEFT JOIN raccolte r ON r.slug=t.raccolta "
                           f"WHERE s.stato IN ({q}) ORDER BY s.posto, s.proposta", *stati)

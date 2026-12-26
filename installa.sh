@@ -5,7 +5,8 @@ cd "$(dirname "$0")"
 id custode >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin custode
 install -d -m 755 /opt/custode
 install -d -m 750 -g custode /etc/custode
-install -m 644 archivio.py cervello.py config.py custode.py motore.py pagina.py sciop.py stato.py web.py /opt/custode/
+install -m 644 archivio.py cervello.py config.py custode.py motore.py sciop.py stato.py web.py \
+  pagina.html pagina.js carattere.woff2 /opt/custode/
 install -m 755 disinstalla.sh /opt/custode/
 [ -e /etc/custode/custode.conf ] || install -m 640 -g custode custode.conf /etc/custode/
 if [ ! -e /etc/custode/segreti.conf ]; then

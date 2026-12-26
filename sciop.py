@@ -1,6 +1,7 @@
 """Legge l'API pubblica di SciOp. O una lettura completa, o un errore: mai dati a metà."""
 import http.client
 import json
+import re
 import time
 import urllib.request
 
@@ -38,14 +39,28 @@ def _intero(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
+def leggibile(file, parti):
+    """fu_jennings_ver01 -> Jennings. Se SciOp ha un titolo più lungo del nome del file, vince quello."""
+    parte = parti[0] if isinstance(parti, list) and parti and isinstance(parti[0], str) else ""
+    nudo = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    if parte.count("-") >= 2 and nudo(parte) != nudo(file):
+        return parte.replace("-", " ").capitalize()
+    base = re.sub(r"[-_]ver\d+.*$", "", file)
+    if re.match(r"ex\d+", base):
+        return base.upper()
+    pezzi = re.split(r"[-_]", base)
+    return (pezzi[-1] if len(pezzi) == 2 and base != file else base.replace("_", " ")).capitalize()
+
+
 def normalizza(u):
     """Un upload dell'API -> dizionario pulito, oppure None se inservibile."""
     t = u.get("torrent") or {}
     h = t.get("v1_infohash") or t.get("v2_infohash")
     if not isinstance(h, str) or not _intero(t.get("total_size")) or not isinstance(u.get("dataset"), str):
         return None
+    nome = str(t.get("file_name") or h).removesuffix(".torrent")
     return {"hash": h, "corto": str(t.get("short_hash") or ""), "raccolta": u["dataset"],
-            "nome": str(t.get("file_name") or h).removesuffix(".torrent"), "byte": t["total_size"],
+            "nome": nome, "leggibile": leggibile(nome, u.get("dataset_parts")), "byte": t["total_size"],
             "seeder": _intero(t.get("seeders")), "attesa": _intero(t.get("leechers")) or 0,
             "valido": bool(u.get("is_approved")) and not u.get("is_removed")}
 

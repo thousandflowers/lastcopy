@@ -10,7 +10,6 @@ import urllib.parse
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import pagina
 import sciop
 import stato
 from archivio import Archivio
@@ -193,7 +192,7 @@ class VpnCaduta(Base):
             self.cv.giro(ora + i * 300)
         s = stato.costruisci(self.cv, ora)
         self.assertEqual((s["custoditi"], s["in_attesa"][0]["stato"]), ([], "in attesa della VPN"))
-        self.assertIn("<p>In attesa della VPN</p>", pagina.html(s))
+        self.assertEqual(s["in_attesa"][0]["stato"], "in attesa della VPN")
         with self.assertRaises(MotoreErrore):
             SenzaVPN().aggiungi({})
 
@@ -360,6 +359,34 @@ class Regole(Base):
         self.assertEqual(self.avvisi, ["Custode: c'è una scelta da guardare"])
 
 
+class Nomi(Base):
+    def test_leggibili(self):
+        for file, parti, atteso in (
+                ("fu_jennings_ver01", ["fu-jennings-ver01"], "Jennings"), ("az_darkruby_ver02-PROPER", [], "Darkruby"),
+                ("ex1906", None, "EX1906"), ("treesearch_pdfs", [], "Treesearch pdfs"), ("x", [None], "X"),
+                ("visibleproofs", ["forensic-views-of-the-body"], "Forensic views of the body")):
+            with self.subTest(file):
+                self.assertEqual(sciop.leggibile(file, parti), atteso)
+
+    def test_nella_pagina(self):
+        ora = self.letture([up("a", 1, leggibile="Jennings"), up("b", 1)])
+        voci = {v["id"]: (v["nome"], v["file"], v["raccolta"]) for v in stato.costruisci(self.cv, ora)["candidati"]}
+        self.assertEqual(voci, {"a": ("Jennings", "nome-a", "Giornali storici"),
+                                "b": ("nome-b", "nome-b", "Giornali storici")})
+
+    def test_archivio_vecchio(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = Archivio(d + "/x.db")
+            a.salva_lettura(T0, [up("a", 1)], [])
+            a.scrivi("ALTER TABLE torrent DROP COLUMN leggibile")
+            a.db.close()
+            b = Archivio(d + "/x.db")
+            self.assertEqual((b.ultima_lettura()["ts"], b.presenti()[0]["leggibile"]), (T0, None))
+            b.salva_lettura(T0 + 1, [up("a", 1, leggibile="A")], [])
+            self.assertEqual(b.presenti()[0]["leggibile"], "A")
+            b.db.close()
+
+
 class Impostazioni(Base):
     def test_partenza(self):
         self.assertEqual((CONF.massimo_totale, CONF.liberi_minimi, CONF.massimo_per_torrent),
@@ -371,7 +398,6 @@ class Impostazioni(Base):
         for v in cattivi:
             with self.subTest(v):
                 self.assertRaises(ConfigErrata, self.cv.salva_impostazioni, v, T0)
-                self.assertRaises(ConfigErrata, self.cv.anteprima, v, T0)
         self.assertEqual((self.cv.conf, self.cv.a.nota("impostazioni")), (CONF, None))
 
     def test_restano_dopo_riavvio_e_si_torna_indietro(self):
@@ -408,12 +434,14 @@ class Impostazioni(Base):
                 self.cv.salva_impostazioni(valori(torrent=40), ora + dopo)
                 self.assertEqual(self.scelti(), ["b"])
 
-    def test_anteprima_non_cambia_niente(self):
-        ora = self.letture([up("a", 1, 70), up("b", 1, 30)])
-        a = self.cv.anteprima(valori(80), ora)
-        self.assertEqual(([c["hash"] for c in a["piano"]], a["libero_dopo"], a["provvisoria"]),
-                         (["b"], 470 * GB, True))
-        self.assertEqual((self.cv.conf, self.scelti()), (CONF, []))
+    def test_prima_delle_24_ore_la_pagina_ha_i_provvisori(self):
+        ora = self.letture([up("a", 1, 70), up("b", 1, 30), up("grande", 1, 300), up("tanti", 4), up("zero", 0)])
+        s = stato.costruisci(self.cv, ora)
+        self.assertEqual(([c["id"] for c in s["candidati"]], s["provvisori"], s["prossimi"], s["osservate"]),
+                         (["b", "a", "grande"], True, [], 5))
+        self.assertEqual(self.scelti(), [])
+        ora = self.letture(*[[up("a", 1, 70)]] * 5)
+        self.assertFalse(stato.costruisci(self.cv, ora)["provvisori"])
 
     def custodisci_tre(self):
         giro = [up("a", 1, 50), up("b", 2, 50), up("c", 3, 50)]
@@ -430,7 +458,7 @@ class Impostazioni(Base):
                 self.m = MotoreFinto()
                 self.cv = self.nuovo(self.m, replace(CONF, automatico=auto))
                 ora, meno = self.custodisci_tre(), valori(60, torrent=50)
-                self.assertEqual([s["hash"] for s in self.cv.anteprima(meno, ora)["da_lasciare"]], ["c", "b"])
+                self.assertEqual([s["hash"] for s in self.cv.da_lasciare(ora, replace(self.cv.conf, massimo_totale=60 * GB))], ["c", "b"])
                 self.assertIn("aspetto il tuo sì", self.cv.salva_impostazioni(meno, ora))
                 for i in range(1, 600):
                     self.cv.giro(ora + i * 300)
@@ -449,7 +477,7 @@ class Impostazioni(Base):
         for h in ("piccolo", "grande", "a"):
             self.cv.comando("approva", h, ora)
         self.cv.giro(ora)
-        self.assertEqual([s["hash"] for s in self.cv.anteprima(valori(80), ora)["da_lasciare"]], ["grande"])
+        self.assertEqual([s["hash"] for s in self.cv.da_lasciare(ora, replace(self.cv.conf, massimo_totale=80 * GB))], ["grande"])
 
     def test_rialzare_ritira_il_si(self):
         ora = self.custodisci_tre()
@@ -485,12 +513,26 @@ class Pagina(Base):
         return self.chiedi("POST", "/comando", urllib.parse.urlencode(d), Origin=origine or "http://" + self.host,
                            Authorization="Basic " + base64.b64encode(b"x:" + password.encode()).decode())
 
-    def test_pagina_json_ed_escape(self):
-        codice, testo = self.chiedi("GET", "/")
-        self.assertEqual(codice, 200)
-        self.assertNotIn("<script>", testo)
+    def test_file_della_pagina(self):
+        for percorso in ("/", "/comando", "/pagina.js", "/stato.json"):
+            self.assertEqual(self.chiedi("GET", percorso)[0], 200, percorso)
+        self.assertNotIn("<script>", self.chiedi("GET", "/")[1])  # la CSP vieta gli script scritti nella pagina
         self.assertEqual(json.loads(self.chiedi("GET", "/stato.json")[1])["vpn"], "non ancora scelta")
-        self.assertEqual(self.chiedi("GET", "/../custode.db")[0], 404)
+        for percorso in ("/../custode.db", "/web.py", "/pagina.html", "/custode.conf", "/%2e%2e/segreti.conf"):
+            self.assertEqual(self.chiedi("GET", percorso)[0], 404, percorso)
+        c = http.client.HTTPConnection("127.0.0.1", self.s.server_port, timeout=5)
+        c.request("GET", "/carattere.woff2")
+        risposta = c.getresponse()
+        self.assertEqual((risposta.status, risposta.read(4)), (200, b"wOF2"))
+        c.close()
+
+    def test_piu_scelte_insieme(self):
+        self.letture(*[[up("a", 1), up("b", 1), up("c", 1)]] * 5, da=T0 + 2 * GIORNO)
+        self.assertTrue(json.loads(self.comando(azione="approva", id="a b")[1])["ok"])
+        self.assertEqual((sorted(self.scelti("approvato")), self.scelti()), (["a", "b"], ["c"]))
+        self.comando(azione="annulla", id="a b")
+        self.assertEqual((self.scelti("approvato"), sorted(self.scelti())), ([], ["a", "b", "c"]))
+        self.assertFalse(json.loads(self.comando(azione="approva", id="mai-visto")[1])["ok"])
 
     def test_comandi_protetti(self):
         self.assertEqual(self.comando("sbagliata", azione="approva", id="a")[0], 401)
@@ -501,7 +543,9 @@ class Pagina(Base):
     def test_approva_mostra_in_attesa(self):
         codice, testo = self.comando(azione="approva", id="a")
         self.assertEqual(codice, 200)
-        self.assertIn("in attesa della VPN", testo)
+        r = json.loads(testo)
+        self.assertEqual((r["ok"], r["messaggio"]), (True, "Approvato: in attesa della VPN"))
+        self.assertEqual(r["stato"]["in_attesa"][0]["stato"], "in attesa della VPN")
         self.assertEqual(self.scelti("approvato"), ["a"])
 
     def test_salva_dalla_pagina(self):
@@ -511,7 +555,7 @@ class Pagina(Base):
         self.assertEqual(self.cv.conf, CONF)
         codice, testo = self.comando(**v)
         self.assertEqual((codice, self.cv.conf.massimo_totale), (200, 150 * GB))
-        self.assertIn("Torna ai valori di partenza", testo)
+        self.assertTrue(json.loads(testo)["stato"]["impostazioni"]["cambiate"])
         codice, testo = self.comando(azione="salva", **valori(99999))
         self.assertEqual((codice, self.cv.conf.massimo_totale), (400, 150 * GB))
         self.assertIn("Non salvato", testo)
@@ -523,15 +567,6 @@ class Pagina(Base):
         self.assertEqual((s["vpn"], s["modalita"], type(self.cv.motore)), ("non ancora scelta", "proponi", SenzaVPN))
         self.comando(azione="approva", id="a")
         self.assertEqual((self.scelti("approvato"), self.scelti("custodito")), (["a"], []))
-
-    def test_anteprima_dalla_pagina(self):
-        codice, testo = self.chiedi("GET", "/anteprima?" + urllib.parse.urlencode(valori()))
-        self.assertEqual(codice, 200)
-        self.assertIn("Resterebbero liberi 499,0 GB", testo)
-        self.assertNotIn("<script>", testo)
-        self.assertEqual(self.chiedi("GET", "/anteprima?massimo_totale=<b>".replace("<b>", "%3Cb%3E"))[0], 400)
-        self.assertEqual(self.chiedi("GET", "/impostazioni.js")[0], 200)
-        self.assertNotIn("GiB", self.chiedi("GET", "/")[1])
 
     def test_fuori_casa(self):
         s = crea_server(("127.0.0.1", 0), self.cv, "x", ["192.168.1.0/24"])

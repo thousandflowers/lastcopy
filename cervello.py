@@ -98,9 +98,7 @@ class Cervello:
             return []
 
         def chiave(s):  # con SciOp spento vale l'ultimo numero conosciuto
-            v = self.a.una("SELECT seeder FROM voci WHERE hash=? AND seeder IS NOT NULL "
-                           "ORDER BY lettura DESC LIMIT 1", s["hash"])
-            return not s["si_lascio"], (1 if s["completo"] else 0) - (v["seeder"] if v else 0)
+            return not s["si_lascio"], (1 if s["completo"] else 0) - self.a.ultimo_seeder(s["hash"])
         lista = []
         for s in sorted(self.a.scelte("custodito"), key=chiave):
             if eccesso > 0:
@@ -114,10 +112,16 @@ class Cervello:
 
     # ---------- scelta ----------
     def ammessi(self):
-        return [t for t in self.a.presenti() if t["raccolta"] in self.conf.approvate]
+        approvate = self.conf.approvate  # una volta sola: conf si ricalcola a ogni uso
+        return [t for t in self.a.presenti() if t["raccolta"] in approvate]
+
+    def storia_corta(self):
+        """True finché le letture non coprono 24 ore: fino ad allora non propongo niente."""
+        e = self.a.una("SELECT MAX(ts)-MIN(ts) d FROM letture")["d"]
+        return e is None or e < DISTANZA
 
     def candidati(self, ora, conf=None, provvisori=False):
-        """provvisori=True salta le 24 ore di storia: serve solo per l'anteprima."""
+        """provvisori=True salta le 24 ore di storia: serve solo per l'anteprima nella pagina."""
         conf = conf or self.conf
         decisi = {s["hash"] for s in self.a.scelte("approvato", "custodito", "rifiutato", "lasciato", "rinunciato")}
         buoni = []
@@ -162,21 +166,6 @@ class Cervello:
             raise ConfigErrata("il disco non risponde, riprova più tardi")
         return controlla_spazio(testi, capienza)
 
-    def anteprima(self, testi, ora):
-        """L'effetto di tre valori nuovi, senza salvare niente."""
-        with self.blocco:
-            conf = replace(self.conf, **self._valida(testi))
-            e = self.a.una("SELECT MAX(ts)-MIN(ts) d FROM letture")["d"]
-            storia_corta = e is None or e < DISTANZA
-            piano = self._riempi(self.candidati(ora, conf, provvisori=storia_corta), conf)
-            libero, (occupato, da_scaricare) = self.libero(), self._impegni("approvato", "custodito")
-            presi = sum(c["byte"] for c in piano)
-            return {"piano": piano, "presi": presi, "libero_dopo": libero - da_scaricare - presi,
-                    "occupato": self._impegni("custodito")[0], "da_lasciare": self.da_lasciare(ora, conf),
-                    "sotto_minimo": libero < conf.liberi_minimi, "provvisoria": storia_corta,
-                    "vecchia": not self.dati_freschi(ora), "massimo": conf.massimo_totale,
-                    "possibili": occupato + max(0, libero - da_scaricare - conf.liberi_minimi)}
-
     def salva_impostazioni(self, testi, ora):
         """testi=None torna ai valori di partenza."""
         with self.blocco:
@@ -187,7 +176,7 @@ class Cervello:
             self.giro(ora)
             fatto = "Salvato" if nuovi else "Tornato ai valori di partenza"
             if self.da_lasciare(ora):
-                return fatto + ". Occupo più del nuovo massimo: qui sotto vedi cosa lascerei, aspetto il tuo sì"
+                return fatto + ". Occupo più del nuovo massimo: nell'elenco vedi cosa lascerei, aspetto il tuo sì"
             return fatto
 
     def senza_seeder(self):
@@ -200,14 +189,14 @@ class Cervello:
 
     # ---------- comandi dalla pagina ----------
     def comando(self, azione, hash_, ora):
-        """Restituisce una frase per la pagina."""
+        """Restituisce una frase per la pagina. approva e annulla accettano più id separati da spazi."""
         with self.blocco:
             if azione in ("pausa", "riprendi"):
                 self.a.annota("pausa", "si" if azione == "pausa" else "no")
                 return "In pausa" if azione == "pausa" else "Ripartito"
             if azione == "approva":
-                ok = self.a.scrivi("UPDATE scelte SET stato='approvato', dal=? WHERE hash=? AND stato='proposto'",
-                                   ora, hash_)
+                ok = sum(self.a.scrivi("UPDATE scelte SET stato='approvato', dal=? WHERE hash=? AND stato='proposto'",
+                                       ora, h) for h in hash_.split())
                 if not ok:
                     return MOTIVI_NO
                 return "Approvato" if self.motore_pronto() else "Approvato: in attesa della VPN"
@@ -217,7 +206,8 @@ class Cervello:
                 self.proponi(ora)
                 return "Rifiutato" if ok else MOTIVI_NO
             if azione == "annulla":
-                ok = self.a.scrivi("DELETE FROM scelte WHERE hash=? AND stato IN ('approvato','rifiutato')", hash_)
+                ok = sum(self.a.scrivi("DELETE FROM scelte WHERE hash=? AND stato IN ('approvato','rifiutato')", h)
+                         for h in hash_.split())
                 self.proponi(ora)
                 return "Annullato" if ok else MOTIVI_NO
             if azione == "lascia":

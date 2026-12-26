@@ -1,21 +1,26 @@
-"""Pagina e JSON per la rete di casa. Guardare è libero, i comandi chiedono la password."""
+"""File della pagina e JSON per la rete di casa. Guardare è libero, i comandi chiedono la password."""
 import base64
 import binascii
 import hmac
-import html
 import ipaddress
 import json
 import logging
+import os
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import pagina
 import stato
+from cervello import MOTIVI_NO
 from config import ConfigErrata
 
 log = logging.getLogger("custode")
-CORPO_MASSIMO = 4096
+CORPO_MASSIMO = 16384  # "Approva tutte" manda tutti gli id insieme
+QUI = os.path.dirname(os.path.abspath(__file__))
+PAGINA = ("pagina.html", "text/html; charset=utf-8")
+FILE = {"/": PAGINA, "/comando": PAGINA, "/pagina.js": ("pagina.js", "text/javascript; charset=utf-8"),
+        "/carattere.woff2": ("carattere.woff2", "font/woff2")}
+JSON = "application/json; charset=utf-8"
 
 
 def crea_server(indirizzo, cervello, password, reti):
@@ -24,13 +29,13 @@ def crea_server(indirizzo, cervello, password, reti):
     class Gestore(BaseHTTPRequestHandler):
         timeout = 20
 
-        def _rispondi(self, codice, corpo, tipo="text/html; charset=utf-8", **testate):
-            dati = corpo.encode()
+        def _rispondi(self, codice, corpo, tipo="text/plain; charset=utf-8", **testate):
+            dati = corpo if isinstance(corpo, bytes) else corpo.encode()
             self.send_response(codice)
             for k, v in {"Content-Type": tipo, "Content-Length": len(dati), "Cache-Control": "no-store",
                          "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
                          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
-                         "script-src 'self'; connect-src 'self'; "
+                         "script-src 'self'; connect-src 'self'; font-src 'self'; "
                          "form-action 'self'; frame-ancestors 'none'",
                          **{k.replace("_", "-"): v for k, v in testate.items()}}.items():
                 self.send_header(k, str(v))
@@ -61,21 +66,18 @@ def crea_server(indirizzo, cervello, password, reti):
         def do_GET(self):
             if not self._di_casa():
                 return
-            percorso, _, domanda = self.path.partition("?")
-            if percorso == "/impostazioni.js":
-                return self._rispondi(200, pagina.SCRIPT, "text/javascript; charset=utf-8")
-            if percorso == "/anteprima":
-                try:
-                    dati = cervello.anteprima(dict(urllib.parse.parse_qsl(domanda[:CORPO_MASSIMO])), time.time())
-                except ConfigErrata as e:
-                    return self._rispondi(400, f"<p>Non va bene: {html.escape(str(e))}.</p>")
-                return self._rispondi(200, pagina.anteprima(dati))
-            if percorso not in ("/", "/comando", "/stato.json"):
+            percorso = self.path.partition("?")[0]
+            if percorso == "/stato.json":
+                s = stato.costruisci(cervello, time.time())
+                return self._rispondi(200, json.dumps(s, ensure_ascii=False, indent=1), JSON)
+            if percorso not in FILE:
                 return self._rispondi(404, "Non c'è")
-            s = stato.costruisci(cervello, time.time())
-            if percorso != "/stato.json":
-                return self._rispondi(200, pagina.html(s))
-            self._rispondi(200, json.dumps(s, ensure_ascii=False, indent=1), "application/json; charset=utf-8")
+            nome, tipo = FILE[percorso]
+            with open(os.path.join(QUI, nome), "rb") as f:
+                dati = f.read()
+            # Il carattere non cambia mai: il browser se lo tiene.
+            tieni = {"Cache_Control": "max-age=31536000"} if tipo == "font/woff2" else {}
+            self._rispondi(200, dati, tipo, **tieni)
 
         do_HEAD = do_GET
 
@@ -102,7 +104,9 @@ def crea_server(indirizzo, cervello, password, reti):
                     messaggio = cervello.comando(azione, d.get("id", ""), ora)
             except ConfigErrata as e:
                 codice, messaggio = 400, f"Non salvato: {e}"
-            self._rispondi(codice, pagina.html(stato.costruisci(cervello, ora), messaggio))
+            ok = codice == 200 and messaggio not in (MOTIVI_NO, "Comando sconosciuto")
+            self._rispondi(codice, json.dumps({"ok": ok, "messaggio": messaggio,
+                                               "stato": stato.costruisci(cervello, ora)}, ensure_ascii=False), JSON)
 
         def log_message(self, formato, *argomenti):
             log.debug(formato, *argomenti)

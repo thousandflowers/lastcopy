@@ -23,6 +23,7 @@ class Conf:
     peer_massimi: int
     automatico: bool
     pausa: bool
+    nomi: dict
 
     def upload_kbs(self, ora_del_giorno):
         return self.upload_notte if self.notte_da <= ora_del_giorno < self.notte_a else self.upload_giorno
@@ -67,6 +68,7 @@ def leggi_conf(percorso):
                 raise ValueError(f"{k} manca o non è valido")
         return Conf(approvate=frozenset(set(c["raccolte"]["approvate"].split()) - vietate),
                     automatico=modalita == "automatico", pausa=pausa != "no",
+                    nomi=dict(c["nomi"]) if c.has_section("nomi") else {},
                     **{k: int(v * GB) for k, v in numeri.items()}, **orari)
     except (OSError, KeyError, ValueError, configparser.Error) as e:
         raise ConfigErrata(f"custode.conf: {e}") from e
