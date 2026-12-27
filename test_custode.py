@@ -87,6 +87,10 @@ class MotoreFinto:
     def copie(self, h):
         return self.viste
 
+    def ricontrolla(self, h):
+        self.riletti = getattr(self, "riletti", []) + [h]
+        self.dentro[h]["in_controllo"] = True
+
     def raggiungibile(self):
         self.controlli = getattr(self, "controlli", 0) + 1
         return self.da_fuori
@@ -588,6 +592,13 @@ class TransmissionVero(unittest.TestCase):
         self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": False, "ipv6": True})
         self.porte = {"ipv4": True, "ipv6": "Couldn't test port: No Response (0)"}  # per esempio, niente IPv6 in casa
         self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": True, "ipv6": None})
+
+    def test_ricontrolla(self):
+        self.m.ricontrolla("a")
+        self.assertEqual(self.chiesti[-1], ("torrent-verify", {"ids": ["a"]}))
+        self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 1, "rateDownload": 0, "status": 2,
+                         "sizeWhenDone": 10, "peersConnected": 4}]
+        self.assertTrue(self.m.stato()["a"]["in_controllo"])
 
     def test_copie_dai_tracker(self):
         t = lambda host, n: {"host": host, "seederCount": n}
@@ -1112,6 +1123,64 @@ class Collegati(Base):
         self.m.su = False
         self.cv.giro(ora + 300)
         self.assertEqual(self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"], prima)
+
+
+class FileRovinati(Base):
+    def setUp(self):
+        super().setUp()
+        self.ora = self.letture(*[[up("a", 1), up("b", 1)]] * 5)
+        for h in "ab":
+            self.cv.comando("approva", h, self.ora)
+        self.cv.giro(self.ora)
+        for t in self.m.dentro.values():
+            t["mancano"] = 0
+        self.cv.giro(self.ora + 300)
+        self.m.riletti = []
+
+    def voce(self, h, ora):
+        return next(t for t in stato.costruisci(self.cv, ora)["custoditi"] if t["id"] == h)
+
+    def test_uno_alla_volta_ogni_trenta_giorni(self):
+        dopo = self.ora + 300 + 30 * GIORNO
+        self.cv.giro(dopo - 600)
+        self.assertEqual(self.m.riletti, [])
+        for i in range(3):
+            self.cv.giro(dopo + i * 300)
+        self.assertEqual(self.m.riletti, ["a"])
+        self.assertTrue(self.voce("a", dopo)["in_controllo"])
+        self.m.dentro["a"]["in_controllo"] = False
+        self.cv.giro(dopo + 900)
+        self.assertEqual((bool(self.voce("a", dopo)["controllato"]), self.voce("a", dopo)["danni"]), (True, None))
+        self.cv.giro(dopo + 1200)
+        self.assertEqual(self.m.riletti, ["a", "b"])
+        self.m.dentro["b"]["in_controllo"] = False
+        self.cv.giro(dopo + 1500)
+        self.cv.giro(dopo + 1800)
+        self.assertEqual(self.m.riletti, ["a", "b"])
+
+    def test_danni_avvisa_e_non_cancella(self):
+        dopo = self.ora + 300 + 30 * GIORNO
+        self.avvisi.clear()
+        self.cv.giro(dopo)
+        self.m.dentro["a"].update(mancano=GB // 2)
+        self.cv.giro(dopo + 300)  # sta ancora rileggendo: non conta
+        self.assertEqual(self.cv.a.scelte("custodito")[0]["mancano"], 0)
+        self.m.dentro["a"].update(in_controllo=False)
+        self.cv.giro(dopo + 600)
+        self.cv.giro(dopo + 900)
+        frase = "Custode: ho trovato dei file rovinati, li sto riscaricando"
+        self.assertEqual((self.avvisi.count(frase), bool(self.voce("a", dopo)["danni"])), (1, True))
+        for i in range(8 * 24):  # nessuno glieli ridà: aspetta, non rinuncia
+            self.cv.giro(dopo + 1200 + i * ORA)
+        self.assertEqual((self.m.tolti, self.scelti("custodito")), ([], ["a", "b"]))
+
+    def test_mai_in_pausa_o_se_spento(self):
+        self.cv.fonti.salva_preferenze({"ricontrollo": "0"})
+        self.cv.giro(self.ora + 90 * GIORNO)
+        self.cv.fonti.salva_preferenze({"ricontrollo": "30"})
+        self.cv.a.annota("pausa", "si")
+        self.cv.giro(self.ora + 91 * GIORNO)
+        self.assertEqual(self.m.riletti, [])
 
 
 class DaFuori(Base):

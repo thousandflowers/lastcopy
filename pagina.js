@@ -57,6 +57,13 @@ function voci() {
 
 /* ---------- parole ---------- */
 const ora = iso => iso ? `${+iso.slice(11, 13)}:${iso.slice(14, 16)}` : '';
+/* Quanti archivi completi sono stati riletti e trovati buoni: [valore, spiegazione]. */
+function ricontrollati(completi) {
+  const rotti = completi.filter(t => t.danni), ora = completi.find(t => t.in_controllo), ogni = S.preferenze.ricontrollo;
+  return [`${completi.filter(t => t.controllato && !t.danni).length} su ${completi.length}`,
+    rotti.length ? `File rovinati in ${rotti.map(t => t.nome).join(', ')}: li riscarico da solo` : ora ? `Adesso rileggo ${ora.nome}`
+      : ogni ? `Ognuno ogni ${pl(ogni, 'giorno', 'giorni')}, uno alla volta` : 'Spento, si accende da Regole'];
+}
 /* Se da internet si riesce ad arrivare qui: [valore, spiegazione]. */
 function daFuori(f) {
   if (!f || (f.ipv4 === null && f.ipv6 === null)) return ['Non si sa', 'Il controllo non ha risposto, riprovo da solo'];
@@ -301,6 +308,7 @@ function disegnaSotto() {
   });
   $('#part').hidden = libero() === null || partenza().every((x, i) => x === valori()[i]);
   $('#oss').textContent = S.osservate;
+  [$('#riv').textContent, $('#ris').textContent] = ricontrollati(S.custoditi.filter(t => t.completo));
   [$('#fuv').textContent, $('#fus').textContent] = daFuori(S.da_fuori);
   $('#let').textContent = `Una ogni ${S.preferenze.ore_lettura} ore${S.prossima_lettura ? `, la prossima dopo le ${ora(S.prossima_lettura)}` : ''}`;
   $('#letn').textContent = S.provvisori ? `${S.letture} di 5` : S.letture;
@@ -383,7 +391,8 @@ const REGOLE = [
     ['download', 'Download', '0 vuol dire senza limite', 'KB/s'], ['peer_massimi', 'Persone collegate', 'Al massimo, in tutto', '']]],
   ['Regole', 'Cosa è raro e quando è al sicuro', [['raro_fino_a', 'È raro fino a', 'Copie complete in rete', 'copie'], ['altre_copie', 'È al sicuro con', 'Altre copie complete, oltre alla tua', 'copie'],
     ['giorni_sicuro', 'Per quanto tempo', 'Giorni di fila con quelle copie', 'giorni'], ['custodia_minima', 'Tienilo almeno', 'Prima di proporre di lasciarlo', 'giorni'],
-    ['fermo_massimo', 'Rinuncia dopo', 'Se un download non avanza', 'giorni'], ['ore_lettura', 'Legge le fonti ogni', 'Più spesso, dati più freschi', 'ore', [3, 6, 12]]]]];
+    ['fermo_massimo', 'Rinuncia dopo', 'Se un download non avanza', 'giorni'], ['ore_lettura', 'Legge le fonti ogni', 'Più spesso, dati più freschi', 'ore', [3, 6, 12]],
+    ['ricontrollo', 'Ricontrolla i file ogni', '0 vuol dire mai', 'giorni']]]];
 $('#regole').innerHTML = REGOLE.map(([nome, sotto, voci]) => `<details class="gruppo"><summary class="voce4"><div><h2>${nome}</h2><p class="m">${sotto}</p></div>${FRECCIA}</summary>${voci.map(([k, n, s, u, scelte]) =>
   `<div class="voce4"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${scelte ? `<select data-p="${k}" aria-labelledby="r-${k}">${scelte.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
 function disegnaPreferenze() {

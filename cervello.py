@@ -333,6 +333,8 @@ class Cervello:
                                        self.fonti.preferenze()["download"])
                     self._aggiorna_custoditi(ora, 0 if poco or self.in_pausa() else passati)
                     self._firma()
+                    if not (guasto or self.in_pausa()):
+                        self._ricontrolla(ora)
                     if not self.in_pausa():
                         if not poco:
                             self._prendi(ora)
@@ -361,11 +363,33 @@ class Cervello:
                 self.a.scrivi("UPDATE scelte SET stato='rinunciato', fine=?, motivo=? WHERE hash=?",
                               ora, "pesa più di quanto diceva la pagina", s["hash"])
                 continue
+            if m.get("in_controllo"):  # i numeri cambiano mentre rilegge: valgono alla fine
+                continue
             avanza = s["mancano"] is None or m["mancano"] < s["mancano"]
             completo = s["completo"] or (ora if m["mancano"] == 0 else None)
             fermo = 0 if avanza or completo else s["fermo"] + (0 if s["pausa"] else passati)
             self.a.scrivi("UPDATE scelte SET mancano=?, caricati=?, completo=?, fermo=? WHERE hash=?",
                           m["mancano"], m["caricati"], completo, fermo, s["hash"])
+
+    def _ricontrolla(self, ora):
+        """Rilegge un archivio alla volta: un disco può rovinare i file senza dire niente."""
+        stato, custoditi = self.vivi(), self.a.scelte("custodito")
+        if any(t.get("in_controllo") for t in stato.values()):
+            return
+        for s in custoditi:
+            if s["in_controllo"] and s["hash"] in stato:
+                danni = ora if stato[s["hash"]]["mancano"] else None
+                if danni:
+                    log.error("file rovinati, li riscarico: %s", s["hash"])
+                self.a.scrivi("UPDATE scelte SET in_controllo=NULL, controllato=?, danni=? WHERE hash=?", ora, danni, s["hash"])
+                return
+        ogni = self.fonti.preferenze()["ricontrollo"] * GIORNO
+        da_fare = [s for s in custoditi if ogni and s["completo"] and not s["pausa"] and s["mancano"] == 0 and s["hash"] in stato
+                   and ora - max(s["completo"], s["controllato"] or 0) >= ogni]
+        if da_fare:
+            s = min(da_fare, key=lambda s: max(s["completo"], s["controllato"] or 0))
+            self.motore.ricontrolla(s["hash"])
+            self.a.scrivi("UPDATE scelte SET in_controllo=? WHERE hash=?", ora, s["hash"])
 
     def _firma(self):
         """Mette il tuo account Academic Torrents su un torrent per giro, una volta sola per ognuno."""
@@ -491,6 +515,8 @@ class Cervello:
         u = self.a.ultima_lettura()
         self._una_volta("disco", guasto, "Custode: il disco non risponde, è tutto fermo")
         self._una_volta("errori_disco", self.errori_disco() > 0, "Custode: il disco ha segnato degli errori, va controllato")
+        self._una_volta("danni", bool(self.a.una("SELECT 1 x FROM scelte WHERE stato='custodito' AND danni AND mancano>0")),
+                        "Custode: ho trovato dei file rovinati, li sto riscaricando")
         self._una_volta("spazio", poco and not guasto, "Custode: poco spazio sul disco, niente download")
         self._una_volta("sciop", bool(u) and ora - u["ts"] > GIORNO, "Custode: SciOp non risponde da un giorno")
         if self.motore.configurato:

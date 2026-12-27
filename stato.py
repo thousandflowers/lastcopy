@@ -67,7 +67,8 @@ def costruisci(cv, ora):
                                              a.collegati_per_ora(s["hash"], ora - GIORNI_COLLEGATI * GIORNO)],
                            storia_rete=[[int(r["ts"]), r["seeder"], r["attesa"]] for r in
                                         a.storia(s["hash"], ora - GIORNI_RETE * GIORNO)],
-                           fermato=bool(s["pausa"]),
+                           fermato=bool(s["pausa"]), in_controllo=bool(s["in_controllo"]),
+                           controllato=_iso(s["controllato"]), danni=_iso(s["danni"]),
                            detto_si=bool(s["si_lascio"]), caricati=s["caricati"], chiede_di_lasciare=bool(s["chiede_lascio"]))
                      for s in a.scelte("custodito")]
         semplici = lambda *stati: [_voce(s, perche=s["motivo"], quando=_iso(s["fine"] or s["dal"] or s["proposta"]))

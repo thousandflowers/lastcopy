@@ -52,6 +52,9 @@ class SenzaVPN:
     def raggiungibile(self):
         return None
 
+    def ricontrolla(self, hash_):
+        raise MotoreErrore("in attesa della VPN")
+
 
 class _Presa(http.client.HTTPConnection):
     def __init__(self, percorso):
@@ -175,7 +178,12 @@ class Transmission:
         """mancano è None se ancora non si sa."""
         return {t["hashString"]: {"mancano": None if self._senza_elenco(t) else t["leftUntilDone"], "caricati": t["uploadedEver"],
                                   "velocita": t["rateDownload"], "totale": t["sizeWhenDone"],
+                                  "in_controllo": t["status"] in (1, 2),
                                   "peer": t["peersConnected"]} for t in self._torrent()}
+
+    def ricontrolla(self, hash_):
+        """Rilegge tutti i file e li confronta con il torrent. I pezzi rovinati Transmission li riscarica da solo."""
+        self._chiedi("torrent-verify", ids=[hash_])
 
     def raggiungibile(self):
         """Se da internet si arriva alla porta. Lo prova il servizio del progetto Transmission. None = non si sa."""
