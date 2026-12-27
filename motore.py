@@ -102,7 +102,7 @@ class Transmission:
 
     def _torrent(self):
         return self._chiedi("torrent-get", fields=["hashString", "leftUntilDone", "sizeWhenDone", "uploadedEver",
-                                                   "rateDownload", "status"])["torrents"]
+                                                   "rateDownload", "status", "peersConnected"])["torrents"]
 
     def pronto(self):
         self._chiedi("session-get", fields=["version"])
@@ -124,7 +124,8 @@ class Transmission:
 
     def stato(self):
         return {t["hashString"]: {"mancano": t["leftUntilDone"], "caricati": t["uploadedEver"],
-                                  "velocita": t["rateDownload"], "totale": t["sizeWhenDone"]} for t in self._torrent()}
+                                  "velocita": t["rateDownload"], "totale": t["sizeWhenDone"],
+                                  "peer": t["peersConnected"]} for t in self._torrent()}
 
     def ferma(self, download, tutto):
         """download=True ferma solo i download, tutto=True anche la condivisione."""

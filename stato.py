@@ -3,8 +3,12 @@ import datetime
 
 from dataclasses import replace
 
-from cervello import ORA, OGNI_LETTURA
+from cervello import GIORNO, ORA, OGNI_LETTURA
 from motore import MotoreErrore
+
+
+GIORNI_COLLEGATI = 7
+GIORNI_RETE = 30
 
 
 def _iso(ts):
@@ -18,7 +22,8 @@ def _spazio(c):
 def avanzamento(cv):
     """Solo i numeri che cambiano di continuo: la pagina li chiede ogni pochi secondi."""
     try:
-        return {"libero": cv.libero(), "torrent": {h: {"mancano": t["mancano"], "velocita": t.get("velocita", 0)}
+        return {"libero": cv.libero(), "torrent": {h: {"mancano": t["mancano"], "velocita": t.get("velocita", 0),
+                                                   "peer": t.get("peer", 0)}
                                                    for h, t in cv.vivi().items()}}
     except (MotoreErrore, OSError):
         return {"libero": cv.libero(), "torrent": {}}
@@ -44,6 +49,11 @@ def costruisci(cv, ora):
                            mancano=vivi.get(s["hash"], {}).get(
                                "mancano", s["byte"] if s["mancano"] is None else s["mancano"]),
                            velocita=vivi.get(s["hash"], {}).get("velocita", 0),
+                           peer=vivi.get(s["hash"], {}).get("peer"),
+                           storia_collegati=[[r["ts"], r["peer"]] for r in
+                                             a.collegati_per_ora(s["hash"], ora - GIORNI_COLLEGATI * GIORNO)],
+                           storia_rete=[[int(r["ts"]), r["seeder"], r["attesa"]] for r in
+                                        a.storia(s["hash"], ora - GIORNI_RETE * GIORNO)],
                            detto_si=bool(s["si_lascio"]), caricati=s["caricati"], chiede_di_lasciare=bool(s["chiede_lascio"]))
                      for s in a.scelte("custodito")]
         semplici = lambda *stati: [_voce(s, perche=s["motivo"], quando=_iso(s["fine"] or s["dal"] or s["proposta"]))

@@ -97,6 +97,29 @@ const motivo = t => st.conf === t.id
     esce: () => 'Hai detto sì. La lascio appena posso, al massimo una al giorno.',
   })[t.stato]();
 
+/* ---------- storico ---------- */
+const PASSI = [1, 3, 6, 12, 24].map(o => o * 3600), BARRE = 48;
+const quandoE = (ts, passo) => new Date(ts * 1000).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', ...(passo < 86400 ? { hour: 'numeric', minute: '2-digit' } : {}) });
+/* Raggruppa i punti [ts, n] tenendo il massimo. null = in quel momento non ho misurato, che è diverso da zero. */
+function gruppi(punti, minimo, adesso) {
+  const buoni = punti.filter(p => p[1] !== null);
+  if (!buoni.length) return { passo: minimo, barre: [] };
+  const da = buoni[0][0], passo = PASSI.find(p => p >= minimo && (adesso - da) / p < BARRE - 1) ?? 86400;
+  const primo = Math.floor(da / passo), quante = Math.max(12, Math.floor(adesso / passo) - primo + 1), inizio = Math.floor(adesso / passo) - quante + 1;
+  const max = new Map;
+  for (const [ts, n] of buoni) { const k = Math.floor(ts / passo); max.set(k, Math.max(n, max.get(k) ?? 0)); }
+  return { passo, barre: Array.from({ length: quante }, (_, i) => [(inizio + i) * passo, max.get(inizio + i) ?? null]) };
+}
+function grafico(nome, adesso, punti, minimo, classe, vuoto) {
+  const { passo, barre } = gruppi(punti, minimo, Date.parse(S.aggiornato) / 1000), top = Math.max(0, ...barre.map(b => b[1] ?? 0));
+  const riposo = barre.length ? `Massimo ${top}, da ${quandoE(barre.find(b => b[1] !== null)[0], 86400)}` : vuoto;
+  return `<div class="gr ${classe}"><p>${nome}</p><p class="ora">${adesso ?? '?'}</p><div class="barre" role="img" aria-label="${nome}: adesso ${adesso ?? 'non si sa'}. ${riposo}">${barre.map(([ts, n]) => `<i data-q="${n === null ? 'Nessuna misura' : n}, ${quandoE(ts, passo)}"><b class="${n === null ? 'manca' : n ? '' : 'zero'}" style="height:${n ? Math.max(8, n / top * 100) : 0}%"></b></i>`).join('')}</div><p class="m" data-riposo="${riposo}">${riposo}</p></div>`;
+}
+const storico = t => grafico('Collegati a te adesso', t.peer, t.storia_collegati, 3600, 'tua', 'Comincio a contare adesso')
+  + grafico('Copie complete in rete', t.seeder, t.storia_rete.map(r => [r[0], r[1]]), 21600, '', 'Nessuna lettura')
+  + grafico('Persone in attesa in rete', t.in_attesa, t.storia_rete.map(r => [r[0], r[2]]), 21600, '', 'Nessuna lettura');
+const conChi = n => n ? pl(n, 'collegato', 'collegati') : 'nessuno collegato';
+
 const SPUNTA = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5"/></svg>';
 const FRECCIA = '<svg class="fr" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
 const bottone = (cosa, t, testo, classe = 'b') => `<button class="${classe}" data-${cosa}="${esc(t.id)}" aria-label="${testo}, ${esc(t.nome)}">${testo}</button>`;
@@ -107,7 +130,7 @@ const azioni = t => ({
   poi: () => '<span>Dopo Salva</span>',
   forse: () => '<span>Provvisoria</span>',
   detta: () => `<span class="fatto">${SPUNTA}${attiva() ? 'In coda' : 'In attesa'}</span>` + bottone('rip', t, 'Annulla', 'bq'),
-  mia: () => `<span>${fermo() ? 'Ferma' : 'Condivisa'}</span>`,
+  mia: () => `<span>${fermo() ? 'Ferma' : `Condivisa, ${conChi(t.peer)}`}</span>`,
   arriva: () => '<span class="scar"><span></span><i><i></i></i></span>',  // numeri e barra li mette vesti()
   sicura: () => lascia(t, 'Al sicuro'),
   ecc: () => cambiato() ? '<span>Non ci sta</span>' : lascia(t, 'Non ci sta'),
@@ -136,7 +159,7 @@ const righe = new Map, segm = new Map, lista = $('#lista'), segs = $('.segs'), b
 function riga(t) {
   const e = D.createElement('div');
   e.dataset.r = t.id;
-  e.innerHTML = `${FRECCIA}<button class="nome" data-va="${esc(t.id)}"><span></span><small></small></button><span class="cop"><span class="tac" aria-hidden="true">${'<i></i>'.repeat(5)}<i class="tu"></i></span><span></span></span><span class="att"></span><span class="gb"></span><span class="az"></span><div class="det" hidden></div>`;
+  e.innerHTML = `${FRECCIA}<button class="nome" data-va="${esc(t.id)}"><span></span><small></small></button><span class="cop"><span class="tac" aria-hidden="true">${'<i></i>'.repeat(5)}<i class="tu"></i></span><span></span></span><span class="att"></span><span class="gb"></span><span class="az"></span><div class="det" hidden><div></div><div class="storia"></div></div>`;
   return e;
 }
 function vesti(e, t, i) {
@@ -166,7 +189,8 @@ function vesti(e, t, i) {
   }
   const d = q('.det');
   d.hidden = !aperta;
-  if (aperta) testo(d, `<p>${motivo(t)}</p><p class="m">${esc(t.file)}, <a href="${esc(t.link)}" target="_blank" rel="noreferrer">apri su SciOp</a></p>`);
+  if (aperta && t.mia) testo(d.lastChild, storico(t));
+  if (aperta) testo(d.firstChild, `<p>${motivo(t)}</p><p class="m">${esc(t.file)}, <a href="${esc(t.link)}" target="_blank" rel="noreferrer">apri su SciOp</a></p>`);
 }
 function scorri(cambia) {
   const chi = [...lista.children, ...D.querySelectorAll('.sotto')].filter(e => !e._via);
@@ -437,6 +461,11 @@ D.addEventListener('pointerover', e => {
   for (const [k, x] of segm) x.classList.toggle('vi', k === id || k === st.sel);
   for (const [k, x] of righe) x.classList.toggle('vi', !!s && k === id);
   legenda();
+});
+/* sopra una barra si legge il suo numero; fuori torna il massimo */
+D.addEventListener('pointerover', e => {
+  const q = e.target.closest?.('[data-q]'), g = q?.closest('.gr');
+  for (const p of D.querySelectorAll('[data-riposo]')) p.textContent = g?.contains(p) ? q.dataset.q : p.dataset.riposo;
 });
 const limiti = k => {
   const tutto = scala() / GB;

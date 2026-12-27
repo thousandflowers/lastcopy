@@ -10,6 +10,7 @@ from motore import MotoreErrore
 
 ORA, GIORNO = 3600, 86400
 OGNI_LETTURA = 6 * ORA
+TIENI_COLLEGATI = 90 * GIORNO
 RIPROVA = ORA / 2
 FRESCA = 13 * ORA              # oltre, i dati sono vecchi: non prendo e non lascio nulla
 FINESTRA = 36 * ORA            # dove cerco le letture basse
@@ -261,6 +262,7 @@ class Cervello:
 
     def _aggiorna_custoditi(self, ora, passati):
         stato = self.vivi()
+        self.a.segna_collegati(ora, {h: t.get("peer", 0) for h, t in stato.items()}, ora - TIENI_COLLEGATI)
         for s in self.a.scelte("custodito"):
             m = stato.get(s["hash"])
             if not m:

@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS scelte(hash TEXT PRIMARY KEY, stato TEXT NOT NULL, po
   proposta REAL, dal REAL, completo REAL, fine REAL, mancano INTEGER, caricati INTEGER DEFAULT 0,
   fermo REAL DEFAULT 0, chiede_lascio INTEGER DEFAULT 0, avvisato INTEGER DEFAULT 0,
   si_lascio INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS collegati(hash TEXT, ts INTEGER, peer INTEGER,
+  PRIMARY KEY(hash, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS note(chiave TEXT PRIMARY KEY, valore TEXT);
 """
 
@@ -62,6 +64,18 @@ class Archivio:
     def storia(self, hash_, da):
         return self.righe("SELECT l.ts, v.seeder, v.attesa FROM voci v JOIN letture l ON l.id=v.lettura "
                           "WHERE v.hash=? AND l.ts>=? ORDER BY l.ts", hash_, da)
+
+    def segna_collegati(self, ts, peer, tieni_da):
+        """Quante persone erano collegate a ogni torrent in questo momento."""
+        with self.db:
+            self.db.executemany("INSERT OR REPLACE INTO collegati VALUES(?,?,?)",
+                                [(h, int(ts), n) for h, n in peer.items()])
+            self.db.execute("DELETE FROM collegati WHERE ts<?", (tieni_da,))
+
+    def collegati_per_ora(self, hash_, da):
+        """Il massimo visto in ogni ora: chi passa per poco non si perde nella media."""
+        return self.righe("SELECT ts/3600*3600 ts, MAX(peer) peer FROM collegati WHERE hash=? AND ts>=? "
+                          "GROUP BY ts/3600 ORDER BY ts/3600", hash_, da)
 
     def ultimo_seeder(self, hash_):
         """L'ultimo numero conosciuto, anche se vecchio."""

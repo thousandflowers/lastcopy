@@ -280,7 +280,7 @@ class SeederCheOscillano(Base):
     def test_avanzamento_dal_vivo(self):
         ora = self.custodisci()
         self.m.dentro["a"].update(mancano=GB // 4, velocita=5)
-        self.assertEqual(stato.avanzamento(self.cv)["torrent"], {"a": {"mancano": GB // 4, "velocita": 5}})
+        self.assertEqual(stato.avanzamento(self.cv)["torrent"], {"a": {"mancano": GB // 4, "velocita": 5, "peer": 0}})
         self.assertEqual(stato.costruisci(self.cv, ora)["custoditi"][0]["mancano"], GB // 4)
         self.m.stato = lambda: (_ for _ in ()).throw(MotoreErrore("giù"))
         self.assertEqual(stato.avanzamento(self.cv)["torrent"], {})
@@ -462,7 +462,8 @@ class TransmissionVero(unittest.TestCase):
         self.assertEqual(self.chiesti[-1], ("torrent-remove", {"ids": ["a"], "delete-local-data": True}))
 
     def test_ferma_solo_quello_che_serve(self):
-        t = lambda h, manca, stato: {"hashString": h, "leftUntilDone": manca, "uploadedEver": 0, "rateDownload": 7, "status": stato}
+        t = lambda h, manca, stato: {"hashString": h, "leftUntilDone": manca, "uploadedEver": 0, "rateDownload": 7, "status": stato,
+                                     "sizeWhenDone": 10, "peersConnected": 3}
         self.torrent = [t("scarica", 5, 4), t("condivide", 0, 6)]
         self.m.ferma(download=True, tutto=False)
         self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["scarica"]}))
@@ -472,8 +473,36 @@ class TransmissionVero(unittest.TestCase):
         self.m.ferma(download=False, tutto=False)
         self.assertEqual(self.chiesti[-1], ("torrent-start", {"ids": ["scarica"]}))
 
+    def test_dice_quanti_sono_collegati(self):
+        self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 1, "rateDownload": 0, "status": 6,
+                         "sizeWhenDone": 10, "peersConnected": 4}]
+        self.assertEqual(self.m.stato()["a"]["peer"], 4)
+        self.assertIn("peersConnected", self.chiesti[-1][1]["fields"])
+
     def test_spento(self):
         self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste").pronto)
+
+
+class Collegati(Base):
+    def test_storico_tiene_il_massimo_dell_ora_e_scade(self):
+        ora = self.custodisci() // ORA * ORA + 10 * ORA
+        for minuti, n in ((0, 0), (5, 3), (10, 1), (60, 2)):
+            self.m.dentro["a"]["peer"] = n
+            self.cv.giro(ora + minuti * 60)
+        s = stato.costruisci(self.cv, ora + 61 * 60)["custoditi"][0]
+        self.assertEqual(s["peer"], 2)
+        self.assertEqual(s["storia_collegati"][-2:], [[ora, 3], [ora + ORA, 2]])
+        self.assertEqual(len(s["storia_rete"]), 5)
+        self.assertEqual(s["storia_rete"][0][1:], [2, 0])
+        self.cv.giro(ora + 91 * GIORNO)
+        self.assertEqual(self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"], 1)
+
+    def test_motore_spento_non_segna_zero(self):
+        ora = self.custodisci()
+        prima = self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"]
+        self.m.su = False
+        self.cv.giro(ora + 300)
+        self.assertEqual(self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"], prima)
 
 
 class Nomi(Base):
