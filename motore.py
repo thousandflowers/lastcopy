@@ -12,7 +12,6 @@ import siti
 from academic import PREFISSO
 
 SOCKET = "/run/custode-scarica/rpc.sock"
-CARTELLA = "/srv/storage/custode"
 TORRENT_MASSIMO = 50_000_000  # byte del file .torrent
 
 
@@ -108,7 +107,7 @@ class Transmission:
     configurato = True
     vpn = False
 
-    def __init__(self, presa=SOCKET, cartella=CARTELLA, scarica=scarica_torrent, annuncio=None):
+    def __init__(self, presa, cartella, scarica=scarica_torrent, annuncio=None):
         self.annuncio = annuncio
         self.presa, self.cartella, self.scarica, self.sessione = presa, cartella, scarica, ""
 

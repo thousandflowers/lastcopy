@@ -19,13 +19,14 @@ import academic
 import argomenti
 import chiave
 import custode
+import prepara
 import sciop
 import siti
 import stato
 import tracker
 from archivio import Archivio
 from cervello import GIORNO, ORA, Cervello
-from config import GB, ConfigErrata, leggi_conf, leggi_segreti
+from config import GB, ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
 from riempitivi import libera
 from motore import MotoreErrore, SenzaVPN, Transmission, annuncio_personale, scarica_torrent
 from web import crea_server
@@ -517,7 +518,7 @@ class TransmissionVero(unittest.TestCase):
         self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["a"]}))
 
     def test_spento(self):
-        self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste").pronto)
+        self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste", "/c").pronto)
 
 
 class Academic(Base):
@@ -1228,6 +1229,83 @@ class Pagina(Base):
         c.request("GET", "/")
         self.assertEqual(c.getresponse().status, 403)
         c.close()
+
+
+
+class Installazione(unittest.TestCase):
+    """Cosa installa.sh ricava da [casa]."""
+    QUI_VICINO = {"indirizzo": "10.0.0.7", "rete": "10.0.0.0/24"}
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.d = d.name
+        self.conf = self.d + "/custode.conf"
+        shutil.copy(f"{QUI}/custode.conf", self.conf)
+
+    def scrivi(self, testo):
+        with open(self.conf, "w", encoding="utf-8") as f:
+            f.write(testo)
+
+    def leggi(self, nome):
+        with open(f"{self.d}/{nome}", encoding="utf-8") as f:
+            return f.read()
+
+    def casa(self, **cambi):
+        v = {"porta": 8100, "disco": "/srv/storage", "porta_torrent": 51414, **self.QUI_VICINO, **cambi}
+        self.scrivi("[casa]\n" + "".join(f"{k} = {x}\n" for k, x in v.items()))
+        return leggi_casa(self.conf)
+
+    def test_riempie_solo_i_vuoti(self):
+        self.assertRaises(ConfigErrata, leggi_casa, self.conf)  # appena scaricato: niente indirizzi di nessuno
+        prepara.completa(self.conf, lambda: self.QUI_VICINO)
+        c = leggi_casa(self.conf)
+        self.assertEqual((c.indirizzo, c.rete, c.porta, c.cartella), ("10.0.0.7", "10.0.0.0/24", 8100, "/srv/storage/custode"))
+        prima = self.leggi("custode.conf")
+        prepara.completa(self.conf, lambda: self.fail("è già completo"))
+        self.assertEqual(self.leggi("custode.conf"), prima)
+        self.assertEqual(leggi_conf(self.conf), CONF)
+
+    def test_una_configurazione_vecchia_riceve_casa_e_tiene_il_resto(self):
+        vecchia = "# mia\n[raccolte]\napprovate =\n    una\n    # nota\n[spazio]\nmassimo_totale = 7\n"
+        self.scrivi(vecchia)
+        os.chmod(self.conf, 0o640)
+        prepara.completa(self.conf, lambda: self.QUI_VICINO)
+        self.assertEqual(leggi_casa(self.conf).indirizzo, "10.0.0.7")
+        self.assertTrue(self.leggi("custode.conf").endswith(vecchia))
+        self.assertEqual(os.stat(self.conf).st_mode & 0o777, 0o640)
+
+    def test_valori_impossibili(self):
+        for storto in ({"indirizzo": "192.168.1.5"}, {"indirizzo": "casa"}, {"rete": "10.0.0.7/24"}, {"porta": 80}, {"porta": "8100;reboot"},
+                       {"disco": "/"}, {"disco": "srv"}, {"disco": "/srv/$(reboot)"}, {"disco": "/srv/../etc"}, {"disco": "/srv/mio disco"},
+                       {"disco": "/home/pi/disco"}, {"porta_torrent": 70000}):
+            with self.subTest(storto):
+                self.assertRaises(ConfigErrata, self.casa, **storto)
+
+    def test_genera_i_servizi(self):
+        casa = self.casa(disco="/mnt/usb-1", porta_torrent=50000)
+        prepara.genera(casa, self.d)
+        tutto = {n: self.leggi(n) for n in prepara.MODELLI}
+        for nome, testo in tutto.items():
+            self.assertNotIn("@", testo, nome)
+            self.assertNotIn("/srv/storage", testo, nome)
+        self.assertIn("ReadWritePaths=/mnt/usb-1/custode\n", tutto["custode-scarica.service"])
+        self.assertIn("mnt-usb\\x2d1.mount", tutto["custode.service"])
+        s = json.loads(tutto["scarica.json"])
+        self.assertEqual((s["peer-port"], s["download-dir"]), (50000, "/mnt/usb-1/custode"))
+
+    def test_transmission_gia_installato_cambia_solo_se_serve(self):
+        casa = self.casa()
+        for porta, cartella in (("peer-port", "download-dir"), ("peer_port", "download_dir")):  # il 4.1 cambia i nomi
+            s = {porta: 51414, cartella: "/srv/storage/custode", "mia": 1}
+            self.assertIsNone(prepara.aggiorna_transmission(s, casa))
+            self.assertEqual(prepara.aggiorna_transmission({**s, porta: 1}, casa), s)
+
+    def test_nessun_indirizzo_di_casa_nel_codice(self):
+        for nome in os.listdir(QUI):
+            if nome.endswith((".py", ".sh", ".service", ".json", ".conf")) and nome != "test_custode.py":
+                with open(f"{QUI}/{nome}", encoding="utf-8") as f:
+                    self.assertNotIn("192.168.", f.read(), nome)
 
 
 if __name__ == "__main__":

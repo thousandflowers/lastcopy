@@ -49,21 +49,22 @@ La pagina `/adotta` fa tre domande (cosa ti interessa, quanto spazio hai, come v
 
 ## Installazione
 
-Serve un Linux con systemd, `apt` e `ufw` (per esempio Raspberry Pi OS), Python 3 e un disco montato in `/srv/storage`.
+Serve un Linux con systemd, `apt` e `ufw` (per esempio Raspberry Pi OS), Python 3 e un disco sempre montato (in partenza `/srv/storage`).
 
-**Prima cambia gli indirizzi.** Quelli della mia rete sono scritti nel codice:
-
-| Cosa | Dove |
-|---|---|
-| Indirizzo e porta della pagina, rete ammessa | `INDIRIZZO` e `RETE` in `custode.py` |
-| Regola del firewall | riga `ufw` in `installa.sh` e in `disinstalla.sh` |
-| Disco | `DISCO` in `custode.py`, `CARTELLA` in `motore.py`, `installa.sh`, `scarica.json`, i file `.service` |
-
-Poi, dalla cartella del codice sul Raspberry:
+Dalla cartella del codice, sul Raspberry:
 
 ```sh
 sudo sh installa.sh
 ```
+
+Lo script trova da solo l'indirizzo del computer e la sua rete, e li scrive in `/etc/custode/custode.conf`. Se il disco è altrove o vuoi cambiare qualcosa, modifica la sezione `[casa]` e rilancialo:
+
+| Voce | Cosa decide |
+|---|---|
+| `indirizzo`, `porta` | Dove si apre la pagina |
+| `rete` | Chi può aprirla. Vale anche per la regola del firewall |
+| `disco` | Dove è montato il disco |
+| `porta_torrent` | La porta su cui arrivano gli altri |
 
 Lo script crea l'utente `custode`, installa Transmission se manca, genera la password e avvia i servizi. Attenzione: blocca il servizio di sistema `transmission-daemon`, perché Custode ne usa uno suo.
 
@@ -73,7 +74,7 @@ Per leggere la password della pagina:
 sudo grep password /etc/custode/segreti.conf
 ```
 
-Infine apri `http://INDIRIZZO:8100`. Le prime proposte arrivano dopo circa un giorno di letture.
+Infine apri l'indirizzo che lo script stampa alla fine. Le prime proposte arrivano dopo circa un giorno di letture.
 
 Per aggiornare, copia il codice nuovo e rilancia `installa.sh`: configurazione, password e archivi restano.
 
@@ -81,11 +82,11 @@ Per aggiornare, copia il codice nuovo e rilancia `installa.sh`: configurazione, 
 
 - **Account Academic Torrents:** `sudo custode-chiave` chiede la chiave API, la prova e la salva. I torrent custoditi risultano così ospitati dal tuo account.
 - **Avvisi sul telefono:** in `/etc/custode/segreti.conf`, `canale_ntfy` è il canale da seguire nell'app [ntfy](https://ntfy.sh). Gli avvisi sono frasi fisse, senza nomi di archivi.
-- **Connessioni in arrivo:** la porta dei torrent è la 51414. Lo script non la apre, né sul firewall né sul router.
+- **Connessioni in arrivo:** la porta dei torrent è `porta_torrent` (in partenza 51414). Lo script non la apre, né sul firewall né sul router.
 
 ## Configurazione
 
-Quasi tutto si cambia dalla pagina: spazio, velocità, orari, regole, nomi e fonti. I valori salvati lì hanno la precedenza su `/etc/custode/custode.conf`, che contiene quelli di partenza e viene riletto ogni 5 minuti.
+Quasi tutto si cambia dalla pagina: spazio, velocità, orari, regole, nomi e fonti. I valori salvati lì hanno la precedenza su `/etc/custode/custode.conf`, che contiene quelli di partenza e viene riletto ogni 5 minuti. Fa eccezione `[casa]`: dopo una modifica rilancia `installa.sh`.
 
 Le fonti in `vietate` restano spente comunque: si cambiano solo dal file.
 
@@ -94,7 +95,7 @@ Le fonti in `vietate` restano spente comunque: si cambiano solo dal file.
 - **Senza VPN.** Come con ogni torrent, chi partecipa vede il tuo indirizzo IP.
 - La pagina risponde solo alla rete di casa. Guardare è libero, ogni modifica chiede la password.
 - La pagina usa HTTP, non HTTPS: non esporla su internet.
-- Il servizio che decide può solo leggere il disco. Quello che scarica scrive solo in `/srv/storage/custode`.
+- Il servizio che decide può solo leggere il disco. Quello che scarica scrive solo nella cartella `custode` del disco.
 - Password e chiavi stanno solo in `/etc/custode/segreti.conf`, fuori dalla repo.
 
 ## Com'è fatto
@@ -112,6 +113,7 @@ Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è 
 | `archivio.py` | Storico e scelte, in SQLite |
 | `web.py`, `stato.py` | Server della pagina e dati che mostra |
 | `pagina.*`, `adotta.*` | Le due pagine |
+| `prepara.py` | Per `installa.sh`: legge `[casa]` e prepara servizi e firewall |
 | `riempitivi.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
 
 Per aggiungere un sito si scrive una nuova classe in `siti.py` e la si mette nell'elenco `SITI`. Per cambiare gli argomenti basta modificare `argomenti.json`.
@@ -136,4 +138,4 @@ sudo -u custode python3 -B /opt/custode/custode.py rapporto
 sudo sh /opt/custode/disinstalla.sh
 ```
 
-Toglie programma, configurazione e storico. I file scaricati restano in `/srv/storage/custode`.
+Toglie programma, configurazione e storico. I file scaricati restano nella cartella `custode` del disco.

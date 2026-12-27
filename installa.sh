@@ -1,34 +1,71 @@
 #!/bin/sh
-# Su lampone, dalla cartella del codice: sudo sh installa.sh
+# Sul Raspberry, dalla cartella del codice: sudo sh installa.sh
+# Indirizzo, rete, disco e porte stanno in [casa], in /etc/custode/custode.conf.
 set -eu
 cd "$(dirname "$0")"
+CONF=/etc/custode/custode.conf
+TRASMISSIONE=/var/lib/custode-scarica/settings.json
+prepara() { python3 -B prepara.py "$@"; }
+
 id custode >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin custode
-install -d -m 755 /opt/custode
 install -d -m 750 -g custode /etc/custode
+[ -e "$CONF" ] || install -m 640 -g custode custode.conf /etc/custode/
+# Prima controllo la configurazione: se è sbagliata mi fermo qui e non ho toccato i servizi.
+prepara completa "$CONF"
+VALORI=$(prepara valori "$CONF")
+eval "$VALORI"
+mountpoint -q "$DISCO" || echo "Attenzione: in $DISCO non è montato nessun disco. Custode non scarica finché non c'è."
+
+install -d -m 755 /opt/custode
 install -m 644 academic.py argomenti.py argomenti.json archivio.py cervello.py config.py custode.py fonti.py motore.py riempitivi.py sciop.py siti.py stato.py tracker.py web.py \
   pagina.html pagina.js adotta.html adotta.js carattere.woff2 /opt/custode/
 install -m 755 disinstalla.sh /opt/custode/
 install -m 755 chiave.py /usr/local/sbin/custode-chiave
-[ -e /etc/custode/custode.conf ] || install -m 640 -g custode custode.conf /etc/custode/
 if [ ! -e /etc/custode/segreti.conf ]; then
-  umask 077
+  (umask 077
   python3 - > /etc/custode/segreti.conf <<'PY'
 import secrets
 print(f"[segreti]\ncanale_ntfy = custode-{secrets.token_hex(24)}\npassword = {secrets.token_urlsafe(12)}")
 PY
+  )
   chgrp custode /etc/custode/segreti.conf
   chmod 640 /etc/custode/segreti.conf
 fi
 # Il pacchetto avvierebbe un suo Transmission sulla porta di quello di casa: lo blocco prima.
 systemctl mask transmission-daemon
 command -v transmission-daemon >/dev/null || apt-get install -y --no-install-recommends transmission-daemon
-mountpoint -q /srv/storage && install -d -m 755 -o custode -g custode /srv/storage/custode
+! mountpoint -q "$DISCO" || install -d -m 755 -o custode -g custode "$DISCO/custode"
+
+NUOVI=$(mktemp -d)
+trap 'rm -rf "$NUOVI"' EXIT
+prepara genera "$CONF" "$NUOVI"
 install -d -m 700 -o custode -g custode /var/lib/custode-scarica
-[ -e /var/lib/custode-scarica/settings.json ] || install -m 600 -o custode -g custode scarica.json /var/lib/custode-scarica/settings.json
-install -m 644 custode.service custode-scarica.service custode-riempitivi.service custode-riempitivi.timer /etc/systemd/system/
-ufw allow proto tcp from 192.168.1.0/24 to 192.168.1.50 port 8100 comment 'custode pagina'
+if [ ! -e "$TRASMISSIONE" ]; then
+  install -m 600 -o custode -g custode "$NUOVI/scarica.json" "$TRASMISSIONE"
+else
+  esito=0
+  prepara transmission "$CONF" "$TRASMISSIONE" || esito=$?
+  case $esito in
+    0) ;;
+    3) systemctl stop custode-scarica  # da acceso riscriverebbe il file con i valori vecchi
+       prepara transmission "$CONF" "$TRASMISSIONE" si ;;
+    *) exit "$esito" ;;
+  esac
+fi
+install -m 644 "$NUOVI/custode.service" "$NUOVI/custode-scarica.service" "$NUOVI/custode-riempitivi.service" custode-riempitivi.timer /etc/systemd/system/
+
+# La regola di adesso resta scritta, così se cambi indirizzo o disinstalli tolgo proprio quella.
+REGOLA="$RETE $INDIRIZZO $PORTA"
+if [ -e /etc/custode/firewall ] && [ "$(cat /etc/custode/firewall)" != "$REGOLA" ]; then
+  read -r rete indirizzo porta < /etc/custode/firewall
+  ufw delete allow proto tcp from "$rete" to "$indirizzo" port "$porta"
+fi
+ufw allow proto tcp from "$RETE" to "$INDIRIZZO" port "$PORTA" comment 'custode pagina'
+echo "$REGOLA" > /etc/custode/firewall
+
 systemctl daemon-reload
 systemctl enable custode custode-scarica
 systemctl enable --now custode-riempitivi.timer
 systemctl start custode-scarica  # se scarica già, non lo interrompo
 systemctl restart custode
+echo "Pagina: http://$INDIRIZZO:$PORTA"

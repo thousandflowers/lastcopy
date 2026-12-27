@@ -3,8 +3,8 @@ Description=Custode: scarica e condivide (Transmission separato, senza VPN)
 After=network-online.target
 Wants=network-online.target
 # Senza il disco USB non parte: non deve riempire la scheda SD.
-RequiresMountsFor=/srv/storage
-ConditionPathIsMountPoint=/srv/storage
+RequiresMountsFor=@DISCO@
+ConditionPathIsMountPoint=@DISCO@
 
 [Service]
 User=custode
@@ -18,7 +18,7 @@ RuntimeDirectory=custode-scarica
 RuntimeDirectoryMode=0700
 # Può scrivere solo nella cartella di Custode: film e altro sono in sola lettura.
 ProtectSystem=strict
-ReadWritePaths=/srv/storage/custode
+ReadWritePaths=@DISCO@/custode
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
