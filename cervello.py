@@ -245,6 +245,7 @@ class Cervello:
                     self.motore.ferma(download=poco, tutto=self.in_pausa())
                     self.motore.limiti(self.conf.upload_kbs(time.localtime(ora).tm_hour), self.conf.peer_massimi)
                     self._aggiorna_custoditi(ora, 0 if poco or self.in_pausa() else passati)
+                    self._firma()
                     if not self.in_pausa():
                         if not poco:
                             self._prendi(ora)
@@ -272,6 +273,20 @@ class Cervello:
             fermo = 0 if avanza or completo else s["fermo"] + passati
             self.a.scrivi("UPDATE scelte SET mancano=?, caricati=?, completo=?, fermo=? WHERE hash=?",
                           m["mancano"], m["caricati"], completo, fermo, s["hash"])
+
+    def _firma(self):
+        """Mette il tuo account Academic Torrents su un torrent per giro, una volta sola per ognuno."""
+        for s in self.a.scelte("custodito"):
+            if self.a.nota("firma:" + s["hash"]) is not None:
+                continue
+            try:
+                fatto = self.motore.firma(s["hash"])
+            except (MotoreErrore, OSError) as e:  # senza indirizzo nel registro: contiene la chiave
+                log.warning("account non aggiunto: %s", type(e).__name__)
+                return
+            if fatto is not None:
+                self.a.annota("firma:" + s["hash"], "si" if fatto else "no")
+            return
 
     def _prendi(self, ora):
         if not self.dati_freschi(ora):

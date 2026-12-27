@@ -2,7 +2,9 @@
 import base64
 import http.client
 import json
+import re
 import socket
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -40,6 +42,9 @@ class SenzaVPN:
     def limiti(self, upload_kbs, peer):
         pass
 
+    def firma(self, hash_):
+        return None
+
 
 class _Presa(http.client.HTTPConnection):
     def __init__(self, percorso):
@@ -63,7 +68,8 @@ def _prendi(url, cookie=""):
 def scarica_torrent(s, base="https://sciop.net", academic="https://academictorrents.com", cookie=""):
     """cookie: la chiave API di Academic Torrents, così il torrent risulta ospitato dal tuo account."""
     if s.get("raccolta", "").startswith(PREFISSO):
-        return _controlla(_prendi(f"{academic}/download/{urllib.parse.quote(s['hash'])}.torrent", cookie))
+        # Senza ".torrent" in fondo: con quello il sito dà una copia in cache, uguale per tutti e senza il tuo account.
+        return _controlla(_prendi(f"{academic}/download/{urllib.parse.quote(s['hash'])}", cookie))
     try:
         t = json.loads(_prendi(f"{base}/api/v1/uploads/{urllib.parse.quote(s['corto'])}"))["torrent"]
         # L'indirizzo usa il codice v2 quando c'è, anche se lo sciame si riconosce dal v1.
@@ -72,6 +78,18 @@ def scarica_torrent(s, base="https://sciop.net", academic="https://academictorre
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise MotoreErrore(f"SciOp: risposta inattesa, {type(e).__name__}") from e
     return _controlla(dati)
+
+
+def annuncio_personale(hash_, cookie, academic="https://academictorrents.com"):
+    """L'indirizzo del tracker con il tuo account, None se Academic Torrents non ha questo torrent."""
+    try:
+        dati = scarica_torrent({"hash": hash_, "raccolta": PREFISSO}, academic=academic, cookie=cookie)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+    m = re.search(rb"\d+:(https?://[\w./:-]+/announce\.php\?passkey=[0-9A-Za-z]{32})", dati)
+    return m[1].decode() if m else None
 
 
 def _controlla(dati):
@@ -85,7 +103,8 @@ class Transmission:
     configurato = True
     vpn = False
 
-    def __init__(self, presa=SOCKET, cartella=CARTELLA, scarica=scarica_torrent):
+    def __init__(self, presa=SOCKET, cartella=CARTELLA, scarica=scarica_torrent, annuncio=None):
+        self.annuncio = annuncio
         self.presa, self.cartella, self.scarica, self.sessione = presa, cartella, scarica, ""
 
     def _chiedi(self, metodo, **argomenti):
@@ -149,6 +168,21 @@ class Transmission:
             self._chiedi("torrent-stop", ids=fermi)
         if attivi:
             self._chiedi("torrent-start", ids=attivi)
+
+    def firma(self, hash_):
+        """Aggiunge il tracker con il tuo account. True fatto, False non esiste lì, None nessun account collegato."""
+        if not self.annuncio:
+            return None
+        url = self.annuncio(hash_)
+        if not url:
+            return False
+        t = self._chiedi("torrent-get", ids=[hash_], fields=["trackerList"])["torrents"]
+        if not t:
+            raise MotoreErrore("torrent sparito")
+        # Tolgo lo stesso tracker senza account, così non mi annuncio due volte.
+        altri = [r for r in t[0]["trackerList"].splitlines() if r.split("?")[0] != url.split("?")[0]]
+        self._chiedi("torrent-set", ids=[hash_], trackerList="\n".join([*altri, "", url]).strip())
+        return True
 
     def limiti(self, upload_kbs, peer):
         self._chiedi("session-set", **{"speed-limit-up": upload_kbs, "speed-limit-up-enabled": True,

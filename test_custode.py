@@ -21,7 +21,7 @@ from archivio import Archivio
 from cervello import GIORNO, ORA, Cervello
 from config import GB, ConfigErrata, leggi_conf, leggi_segreti
 from riempitivi import libera
-from motore import MotoreErrore, SenzaVPN, Transmission, scarica_torrent
+from motore import MotoreErrore, SenzaVPN, Transmission, annuncio_personale, scarica_torrent
 from web import crea_server
 
 QUI = os.path.dirname(os.path.abspath(__file__))
@@ -68,6 +68,12 @@ class MotoreFinto:
 
     def limiti(self, kbs, peer):
         self.lim = (kbs, peer)
+
+    def firma(self, h):
+        self.firmati = getattr(self, "firmati", []) + [h]
+        return self.risposta_firma
+
+    risposta_firma = None
 
 
 class Base(unittest.TestCase):
@@ -476,6 +482,18 @@ class TransmissionVero(unittest.TestCase):
         self.m.ferma(download=False, tutto=False)
         self.assertEqual(self.chiesti[-1], ("torrent-start", {"ids": ["scarica"]}))
 
+    def test_firma(self):
+        self.assertIsNone(self.m.firma("a"))
+        base, url = "https://at.example/announce.php", "https://at.example/announce.php?passkey=" + "k" * 32
+        self.torrent = [{"trackerList": f"udp://uno/announce\n\n{base}\nudp://due/announce\n"}]
+        self.m.annuncio = lambda h: url
+        self.assertTrue(self.m.firma("a"))
+        metodo, dati = self.chiesti[-1]
+        self.assertEqual((metodo, dati["ids"]), ("torrent-set", ["a"]))
+        self.assertEqual(dati["trackerList"].split(), ["udp://uno/announce", "udp://due/announce", url])
+        self.m.annuncio = lambda h: None
+        self.assertIs(self.m.firma("a"), False)
+
     def test_dice_quanti_sono_collegati(self):
         self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 1, "rateDownload": 0, "status": 6,
                          "sizeWhenDone": 10, "peersConnected": 4}]
@@ -495,7 +513,7 @@ class Academic(Base):
 
     def setUp(self):
         super().setUp()
-        self.pagine, prova = {"/collection/nasa.csv": self.CSV, f"/download/{self.H}.torrent": "d4:infoe"}, self
+        self.pagine, prova = {"/collection/nasa.csv": self.CSV, f"/download/{self.H}": "d4:infoe"}, self
 
         class G(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -563,6 +581,22 @@ class Academic(Base):
             self.assertEqual(os.stat(p).st_mode & 0o777, 0o640)
         scarica_torrent({"hash": self.H, "raccolta": "academic/nasa"}, academic=self.base, cookie=buona)
         self.assertEqual(self.cookie, buona)
+
+    def test_annuncio_personale(self):
+        url = "https://academictorrents.com/announce.php?passkey=" + "0e" * 16
+        self.pagine[f"/download/{self.H}"] = f"d8:announce{len(url)}:{url}4:infoe"
+        self.assertEqual(annuncio_personale(self.H, "uid=1", self.base), url)
+        self.assertIsNone(annuncio_personale("0" * 40, "uid=1", self.base))
+
+    def test_firma_una_volta_sola(self):
+        ora = self.custodisci()
+        self.cv.giro(ora + 300)
+        prima = len(self.m.firmati)
+        self.m.risposta_firma = True
+        for i in (2, 3, 4):
+            self.cv.giro(ora + 300 * i)
+        self.assertEqual(len(self.m.firmati), prima + 1)
+        self.assertEqual(self.cv.a.nota("firma:a"), "si")
 
     def test_scarica_il_file_e_mostra_il_link_giusto(self):
         s = {"hash": self.H, "corto": self.H, "raccolta": "academic/nasa"}
