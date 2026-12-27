@@ -8,6 +8,7 @@ install -d -m 750 -g custode /etc/custode
 install -m 644 academic.py archivio.py cervello.py config.py custode.py motore.py riempitivi.py sciop.py stato.py web.py \
   pagina.html pagina.js carattere.woff2 /opt/custode/
 install -m 755 disinstalla.sh /opt/custode/
+install -m 755 chiave.py /usr/local/sbin/custode-chiave
 [ -e /etc/custode/custode.conf ] || install -m 640 -g custode custode.conf /etc/custode/
 if [ ! -e /etc/custode/segreti.conf ]; then
   umask 077

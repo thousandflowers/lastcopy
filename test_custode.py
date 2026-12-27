@@ -13,12 +13,13 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import academic
+import chiave
 import custode
 import sciop
 import stato
 from archivio import Archivio
 from cervello import GIORNO, ORA, Cervello
-from config import GB, ConfigErrata, leggi_conf
+from config import GB, ConfigErrata, leggi_conf, leggi_segreti
 from riempitivi import libera
 from motore import MotoreErrore, SenzaVPN, Transmission, scarica_torrent
 from web import crea_server
@@ -498,6 +499,7 @@ class Academic(Base):
 
         class G(BaseHTTPRequestHandler):
             def do_GET(self):
+                prova.cookie = self.headers["Cookie"]
                 corpo = prova.pagine.get(self.path)
                 self.send_response(200 if corpo is not None else 404)
                 self.end_headers()
@@ -538,6 +540,29 @@ class Academic(Base):
         academic.leggi = giu
         self.assertEqual(len(custode.con_academic(self.cv, [up("a", 1)], [])[0]), 1)
         self.assertIn("spento", stato.costruisci(self.cv, T0)["errore"])
+
+    def test_account(self):
+        buona = "uid=7;pass=" + "a1" * 16
+        for scritto in (buona, buona.replace(";", "&"), f'"{buona}"', f"uid: 7, pass: {'a1' * 16}"):
+            self.assertEqual(chiave.pulisci(scritto), buona)
+        for scritto in ("", "a1" * 16, "uid=7;pass=corta", "uid=x;pass=" + "a1" * 16):
+            self.assertIsNone(chiave.pulisci(scritto))
+        self.pagine["/prova"] = "API Key Received\nYour username is someone\n"
+        self.assertEqual(chiave.nome_utente(buona, self.base + "/prova"), "someone")
+        self.assertEqual(self.cookie, buona)
+        self.pagine["/prova"] = "Invalid"
+        self.assertIsNone(chiave.nome_utente(buona, self.base + "/prova"))
+        with tempfile.TemporaryDirectory() as d:
+            p = d + "/segreti.conf"
+            with open(p, "w") as f:
+                f.write("[segreti]\ncanale_ntfy = c\npassword = p%x\n")
+            os.chmod(p, 0o640)
+            self.assertEqual(leggi_segreti(p)["academic"], "")
+            chiave.salva(buona, p)
+            self.assertEqual(leggi_segreti(p), {"canale_ntfy": "c", "password": "p%x", "academic": buona})
+            self.assertEqual(os.stat(p).st_mode & 0o777, 0o640)
+        scarica_torrent({"hash": self.H, "raccolta": "academic/nasa"}, academic=self.base, cookie=buona)
+        self.assertEqual(self.cookie, buona)
 
     def test_scarica_il_file_e_mostra_il_link_giusto(self):
         s = {"hash": self.H, "corto": self.H, "raccolta": "academic/nasa"}

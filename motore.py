@@ -52,15 +52,18 @@ class _Presa(http.client.HTTPConnection):
         self.sock.connect(self.percorso)
 
 
-def _prendi(url):
+def _prendi(url, cookie=""):
     r = urllib.request.Request(url, headers={"User-Agent": "custode/1.0"})
+    if cookie:  # se il sito rimanda altrove, la chiave non lo segue
+        r.add_unredirected_header("Cookie", cookie)
     with urllib.request.urlopen(r, timeout=60) as risposta:
         return risposta.read(TORRENT_MASSIMO + 1)
 
 
-def scarica_torrent(s, base="https://sciop.net", academic="https://academictorrents.com"):
+def scarica_torrent(s, base="https://sciop.net", academic="https://academictorrents.com", cookie=""):
+    """cookie: la chiave API di Academic Torrents, così il torrent risulta ospitato dal tuo account."""
     if s.get("raccolta", "").startswith(PREFISSO):
-        return _controlla(_prendi(f"{academic}/download/{urllib.parse.quote(s['hash'])}.torrent"))
+        return _controlla(_prendi(f"{academic}/download/{urllib.parse.quote(s['hash'])}.torrent", cookie))
     try:
         t = json.loads(_prendi(f"{base}/api/v1/uploads/{urllib.parse.quote(s['corto'])}"))["torrent"]
         # L'indirizzo usa il codice v2 quando c'è, anche se lo sciame si riconosce dal v1.

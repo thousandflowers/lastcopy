@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import urllib.request
+from functools import partial
 
 import academic
 import sciop
@@ -17,7 +18,7 @@ import stato
 from archivio import Archivio
 from cervello import Cervello, gb
 from config import ConfigErrata, leggi_conf, leggi_segreti
-from motore import SenzaVPN, Transmission
+from motore import SenzaVPN, Transmission, scarica_torrent
 from web import crea_server
 
 CONF = os.environ.get("CUSTODE_CONF", "/etc/custode")
@@ -82,7 +83,7 @@ def un_giro(cv):
 
 def servizio():
     segreti = leggi_segreti(f"{CONF}/segreti.conf")
-    cv = Cervello(Archivio(f"{DATI}/custode.db"), Transmission(), ntfy(segreti["canale_ntfy"]), spazio,
+    cv = Cervello(Archivio(f"{DATI}/custode.db"), Transmission(scarica=partial(scarica_torrent, cookie=segreti["academic"])), ntfy(segreti["canale_ntfy"]), spazio,
                   leggi_conf(f"{CONF}/custode.conf"))
     server = crea_server(INDIRIZZO, cv, segreti["password"], RETE)
     threading.Thread(target=server.serve_forever, daemon=True).start()

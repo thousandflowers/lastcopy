@@ -84,4 +84,4 @@ def leggi_segreti(percorso):
         raise ConfigErrata("segreti.conf manca o è incompleto") from e
     if not all(s.values()):
         raise ConfigErrata("segreti.conf ha un valore vuoto")
-    return s
+    return {**s, "academic": c["segreti"].get("academic", "").strip()}  # facoltativo: lo mette custode-chiave
