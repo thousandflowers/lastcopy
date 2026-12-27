@@ -645,8 +645,16 @@ class FontiEModalita(Base):
         self.assertEqual(self.scelti()[0], "cercato")
         self.cambia("preferenze", scelta="numerosi")
         self.assertEqual(self.scelti(), ["piccolo", "cercato", "raro"])
+        self.cambia("preferenze", scelta="convenienti")
+        self.assertEqual(self.scelti(), ["cercato", "piccolo", "raro"])  # 0,5 - 2 - 9 GB per ogni copia che manca
         for storto in ({"scelta": "x"}, {"seed": ""}, {"obiettivo": "0"}, {"obiettivo": "nan"}, {"obiettivo": "101"}, {"automatico": "1"}):
             self.assertRaises(ConfigErrata, self.cambia, "preferenze", **storto)
+
+    def test_convenienti_pesa_lo_spazio(self):
+        self.cambia("preferenze", scelta="convenienti")
+        # Stesse copie: decide il peso. Una copia sola vale il doppio di due. Sotto 1 GB il peso non conta più.
+        self.pronta(up("grosso", 2, 60), up("leggero", 2, 5), up("unico", 1, 9), up("briciola", 3, 0.001), up("granello", 2, 0.5))
+        self.assertEqual(self.scelti(), ["granello", "briciola", "unico", "leggero", "grosso"])
 
     def test_modalita_per_fonte_si_alternano(self):
         self.pronta(up("a1", 1, 9), up("a2", 1, 10), up("b1", 3, 1, raccolta=self.ALTRA), up("b2", 1, 5, raccolta=self.ALTRA))

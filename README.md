@@ -16,6 +16,15 @@ Gira su un Raspberry Pi 3B, in Python, senza librerie da installare. Si comanda 
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
+### Cosa prende prima
+
+Si sceglie dalla pagina, anche fonte per fonte:
+
+- **Più rari** (di partenza): prima chi ha una sola copia, poi chi ha più persone in attesa. A parità, il più piccolo.
+- **Più richiesti:** prima chi ha più persone in attesa.
+- **Più numerosi:** prima i più piccoli.
+- **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.
+
 ### Cosa non fa
 
 - Non prende niente da fonti spente o vietate.

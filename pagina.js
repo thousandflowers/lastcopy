@@ -63,7 +63,7 @@ function primeScelte() {
   if (quando <= oggi) return 'Prime scelte alla prossima lettura';
   return `Prime scelte ${quando.toDateString() === oggi.toDateString() ? 'oggi' : 'domani'} dopo le ${ora(S.prime_scelte_dal)}`;
 }
-const PRIMA = { rari: 'Prima quelle con una sola copia, poi le più cercate, finché ci stanno.', richiesti: 'Prima quelle con più persone in attesa, finché ci stanno.', numerosi: 'Prima le più piccole, così ce ne stanno di più.' };
+const PRIMA = { rari: 'Prima quelle con una sola copia, poi le più cercate, finché ci stanno.', richiesti: 'Prima quelle con più persone in attesa, finché ci stanno.', numerosi: 'Prima le più piccole, così ce ne stanno di più.', convenienti: 'Prima quelle che aiutano di più per ogni GB occupato.' };
 const volte = () => S.preferenze.obiettivo.toLocaleString('it-IT');
 const finoA = t => ({ servono: `Resta finché in rete non ci sono ${S.preferenze.altre_copie} altre copie complete per ${pl(S.preferenze.giorni_sicuro, 'giorno', 'giorni')} di fila.`, sempre: 'Resta per sempre.',
   obiettivo: `Hai ridato ${G(t.caricati)} su ${G(t.byte * S.preferenze.obiettivo)}.${S.preferenze.tieni_rari ? ' Se è ancora rara, resta comunque.' : ''}` })[S.preferenze.seed];
@@ -305,7 +305,7 @@ function disegnaSotto() {
 let F = null, A = [];                            // il catalogo e gli argomenti mandati dal server
 const ALTRO = 'altro';
 const fo = { cerca: '', tutte: false, quante: 12, argomento: '', sito: '', rari: false };
-const MODI = { '': 'Come le altre', rari: 'Più rari', richiesti: 'Più richiesti', numerosi: 'Più numerosi' };
+const MODI = { '': 'Come le altre', rari: 'Più rari', richiesti: 'Più richiesti', numerosi: 'Più numerosi', convenienti: 'Più utili per GB' };
 const LINK = /(academictorrents\.com\/collection|sciop\.net\/datasets)\/./i;
 const semplice = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const rarita = f => f.rari === null ? 'Non ancora contati' : f.rari ? `${pl(f.rari, 'raro', 'rari')}, ${f.rari_gb ? f.rari_gb.toLocaleString('it-IT') : 'meno di 0,1'} GB` : 'Nessuno raro';
@@ -380,7 +380,7 @@ $('#regole').innerHTML = REGOLE.map(([nome, sotto, voci]) => `<details class="gr
   `<div class="voce4"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${scelte ? `<select data-p="${k}" aria-labelledby="r-${k}">${scelte.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
 function disegnaPreferenze() {
   const p = S.preferenze;
-  $('#psc').textContent = { rari: 'Chi ha una sola copia', richiesti: 'Chi ha più persone in attesa', numerosi: 'I più piccoli, per averne tanti' }[p.scelta];
+  $('#psc').textContent = { rari: 'Chi ha una sola copia', richiesti: 'Chi ha più persone in attesa', numerosi: 'I più piccoli, per averne tanti', convenienti: 'Poche copie, tanta attesa e poco peso' }[p.scelta];
   $('#pse').textContent = { servono: `Fino a ${p.altre_copie} altre copie per ${pl(p.giorni_sicuro, 'giorno', 'giorni')}`, sempre: 'Non propone mai di lasciarli', obiettivo: `Fino a ${volte()} volte il suo peso` }[p.seed];
   for (const e of D.querySelectorAll('[data-p]')) if (e !== D.activeElement || e.tagName === 'SELECT') e.value = e.dataset.p === 'obiettivo' ? volte() : p[e.dataset.p];
   for (const e of D.querySelectorAll('[data-psw]')) e.setAttribute('aria-checked', p[e.dataset.psw]);

@@ -10,7 +10,7 @@ import siti
 from academic import PREFISSO
 from config import GB, ConfigErrata
 
-SCELTE = ("rari", "richiesti", "numerosi")
+SCELTE = ("rari", "richiesti", "numerosi", "convenienti")
 SEED = ("servono", "sempre", "obiettivo")
 # Numeri interi: valore di partenza (None = quello di custode.conf), minimo, massimo.
 NUMERI = {"upload_giorno": (None, 10, 100_000), "upload_notte": (None, 10, 100_000), "notte_da": (None, 0, 23),
@@ -27,11 +27,18 @@ LINK = re.compile(r"(?:https?://)?(?:www\.)?(academictorrents\.com/collection|sc
 log = logging.getLogger("custode")
 
 
+def _costo(t):
+    """Quanto spazio costa salvarlo, rispetto a quanto serve: meno copie e più persone in attesa lo fanno scendere.
+    Sotto 1 GB il peso non conta: altrimenti file minuscoli passerebbero sempre davanti."""
+    return max(t["byte"], GB) * t["seeder"] / (1 + t["attesa"])
+
+
 def ordina(torrent, scelta):
     """Ordina i candidati di una modalità. Sono già solo quelli rari."""
     chiavi = {"rari": lambda t: (t["seeder"] != 1, -t["attesa"], t["seeder"], t["byte"], t["hash"]),
               "richiesti": lambda t: (-t["attesa"], t["seeder"], t["byte"], t["hash"]),
-              "numerosi": lambda t: (t["byte"], t["seeder"], t["hash"])}
+              "numerosi": lambda t: (t["byte"], t["seeder"], t["hash"]),
+              "convenienti": lambda t: (_costo(t), t["seeder"], t["hash"])}
     return sorted(torrent, key=chiavi[scelta])
 
 
