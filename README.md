@@ -1,0 +1,139 @@
+# Custode
+
+Custode tiene in vita archivi pubblici che rischiano di sparire. Cerca i torrent rimasti con pochissime copie complete, li scarica su un disco di casa e li condivide finché servono.
+
+Gira su un Raspberry Pi 3B, in Python, senza librerie da installare. Si comanda da una pagina web visibile solo nella rete di casa.
+
+![La pagina di Custode: spazio usato, archivi custoditi e copie complete di ognuno](immagini/pagina.png)
+
+## Come funziona
+
+1. **Legge.** Ogni 6 ore controlla quante copie complete ha ogni torrent delle fonti accese.
+2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
+3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. In modalità automatica fa da solo.
+4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno.
+5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila.
+
+Questi numeri sono quelli di partenza e si cambiano dalla pagina.
+
+### Cosa non fa
+
+- Non prende niente da fonti spente o vietate.
+- Non scende sotto lo spazio da lasciare libero (50 GB in partenza): se manca posto, ferma i download.
+- Non scarica se i dati sulle copie sono vecchi.
+- Da solo toglie al massimo un archivio al giorno, e mai un archivio completo se ci sono meno di altre 3 copie complete.
+
+I torrent con zero copie complete li mostra, ma non li prende: non c'è nessuno da cui scaricarli per intero.
+
+## Le fonti
+
+| Sito | Cosa contiene |
+|---|---|
+| [SciOp](https://sciop.net) | Dati pubblici e scientifici a rischio |
+| [Academic Torrents](https://academictorrents.com) | Raccolte di dati per la ricerca e corsi |
+| [LinuxTracker](https://linuxtracker.org) | Sistemi operativi liberi |
+| [Arch Linux](https://archlinux.org/releng/releases/) | Versioni di Arch Linux |
+| [Lichess](https://database.lichess.org) | Partite di scacchi |
+| [OpenFace](https://openface.co) | Modelli di intelligenza artificiale |
+| [Wikimedia](https://meta.wikimedia.org/wiki/Data_dump_torrents) | Vecchie copie di Wikipedia |
+
+A dicembre 2026 sono 820 fonti. Si cercano per parola, argomento o sito, e si accendono una per una. Per SciOp e Academic Torrents si può anche incollare il link di una raccolta.
+
+![La ricerca "clima" tra le fonti, con i filtri per argomento](immagini/fonti.png)
+
+### Adotta un archivio
+
+La pagina `/adotta` fa tre domande (cosa ti interessa, quanto spazio hai, come vuoi aiutare) e propone fino a tre archivi. Chi non ha Custode può aprire il sito originale e condividere il torrent con un programma qualsiasi.
+
+![Il risultato del test: due archivi proposti](immagini/adotta.png)
+
+## Installazione
+
+Serve un Linux con systemd, `apt` e `ufw` (per esempio Raspberry Pi OS), Python 3 e un disco montato in `/srv/storage`.
+
+**Prima cambia gli indirizzi.** Quelli della mia rete sono scritti nel codice:
+
+| Cosa | Dove |
+|---|---|
+| Indirizzo e porta della pagina, rete ammessa | `INDIRIZZO` e `RETE` in `custode.py` |
+| Regola del firewall | riga `ufw` in `installa.sh` e in `disinstalla.sh` |
+| Disco | `DISCO` in `custode.py`, `CARTELLA` in `motore.py`, `installa.sh`, `scarica.json`, i file `.service` |
+
+Poi, dalla cartella del codice sul Raspberry:
+
+```sh
+sudo sh installa.sh
+```
+
+Lo script crea l'utente `custode`, installa Transmission se manca, genera la password e avvia i servizi. Attenzione: blocca il servizio di sistema `transmission-daemon`, perché Custode ne usa uno suo.
+
+Per leggere la password della pagina:
+
+```sh
+sudo grep password /etc/custode/segreti.conf
+```
+
+Infine apri `http://INDIRIZZO:8100`. Le prime proposte arrivano dopo circa un giorno di letture.
+
+Per aggiornare, copia il codice nuovo e rilancia `installa.sh`: configurazione, password e archivi restano.
+
+### Facoltativo
+
+- **Account Academic Torrents:** `sudo custode-chiave` chiede la chiave API, la prova e la salva. I torrent custoditi risultano così ospitati dal tuo account.
+- **Avvisi sul telefono:** in `/etc/custode/segreti.conf`, `canale_ntfy` è il canale da seguire nell'app [ntfy](https://ntfy.sh). Gli avvisi sono frasi fisse, senza nomi di archivi.
+- **Connessioni in arrivo:** la porta dei torrent è la 51414. Lo script non la apre, né sul firewall né sul router.
+
+## Configurazione
+
+Quasi tutto si cambia dalla pagina: spazio, velocità, orari, regole, nomi e fonti. I valori salvati lì hanno la precedenza su `/etc/custode/custode.conf`, che contiene quelli di partenza e viene riletto ogni 5 minuti.
+
+Le fonti in `vietate` restano spente comunque: si cambiano solo dal file.
+
+## Sicurezza
+
+- **Senza VPN.** Come con ogni torrent, chi partecipa vede il tuo indirizzo IP.
+- La pagina risponde solo alla rete di casa. Guardare è libero, ogni modifica chiede la password.
+- La pagina usa HTTP, non HTTPS: non esporla su internet.
+- Il servizio che decide può solo leggere il disco. Quello che scarica scrive solo in `/srv/storage/custode`.
+- Password e chiavi stanno solo in `/etc/custode/segreti.conf`, fuori dalla repo.
+
+## Com'è fatto
+
+Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è un Transmission dedicato che scarica e condivide.
+
+| File | Compito |
+|---|---|
+| `custode.py` | Avvio e giro ogni 5 minuti |
+| `cervello.py` | Tutte le decisioni: cosa prendere, tenere e lasciare |
+| `motore.py` | Parla con Transmission |
+| `sciop.py`, `academic.py`, `siti.py` | Leggono i siti |
+| `tracker.py` | Chiede ai tracker quante copie ci sono |
+| `fonti.py`, `argomenti.py`, `argomenti.json` | Catalogo, preferenze e argomenti |
+| `archivio.py` | Storico e scelte, in SQLite |
+| `web.py`, `stato.py` | Server della pagina e dati che mostra |
+| `pagina.*`, `adotta.*` | Le due pagine |
+| `riempitivi.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
+
+Per aggiungere un sito si scrive una nuova classe in `siti.py` e la si mette nell'elenco `SITI`. Per cambiare gli argomenti basta modificare `argomenti.json`.
+
+### Prove
+
+```sh
+python3 -m unittest -v
+```
+
+Usano dati finti, senza rete esterna.
+
+Per vedere cosa sceglierebbe adesso, senza scaricare niente:
+
+```sh
+sudo -u custode python3 -B /opt/custode/custode.py rapporto
+```
+
+## Disinstallazione
+
+```sh
+sudo sh /opt/custode/disinstalla.sh
+```
+
+Toglie programma, configurazione e storico. I file scaricati restano in `/srv/storage/custode`.
