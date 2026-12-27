@@ -9,7 +9,14 @@ from config import GB, ConfigErrata
 
 SCELTE = ("rari", "richiesti", "numerosi")
 SEED = ("servono", "sempre", "obiettivo")
-PARTENZA = {"scelta": "rari", "seed": "servono", "obiettivo": 2.0, "tieni_rari": True, "automatico": None}
+# Numeri interi: valore di partenza (None = quello di custode.conf), minimo, massimo.
+NUMERI = {"upload_giorno": (None, 10, 100_000), "upload_notte": (None, 10, 100_000), "notte_da": (None, 0, 23),
+          "notte_a": (None, 0, 24), "download": (0, 0, 100_000), "peer_massimi": (None, 5, 500),
+          "raro_fino_a": (3, 1, 10), "altre_copie": (5, 3, 50), "giorni_sicuro": (7, 1, 30),
+          "custodia_minima": (14, 0, 365), "fermo_massimo": (7, 1, 90), "ore_lettura": (6, 3, 12)}
+DI_CONF = ("upload_giorno", "upload_notte", "notte_da", "notte_a", "peer_massimi")
+PARTENZA = {"scelta": "rari", "seed": "servono", "obiettivo": 2.0, "tieni_rari": True, "automatico": None,
+            "avvisi": True, **{k: v[0] for k, v in NUMERI.items()}}
 OBIETTIVO_MASSIMO = 100
 CATALOGO_OGNI = 7 * 86400
 LINK = re.compile(r"(?:https?://)?(?:www\.)?(academictorrents\.com/collection|sciop\.net/datasets)/([\w.&-]{1,150}?)"
@@ -18,7 +25,7 @@ log = logging.getLogger("custode")
 
 
 def ordina(torrent, scelta):
-    """Ordina i candidati di una modalità. Tutti hanno già tra 1 e 3 copie complete."""
+    """Ordina i candidati di una modalità. Sono già solo quelli rari."""
     chiavi = {"rari": lambda t: (t["seeder"] != 1, -t["attesa"], t["seeder"], t["byte"], t["hash"]),
               "richiesti": lambda t: (-t["attesa"], t["seeder"], t["byte"], t["hash"]),
               "numerosi": lambda t: (t["byte"], t["seeder"], t["hash"])}
@@ -41,7 +48,7 @@ class Fonti:
                 if d[k] not in ammesse:
                     raise ConfigErrata("modalità sconosciuta")
                 nuove[k] = d[k]
-        for k in ("tieni_rari", "automatico"):
+        for k in ("tieni_rari", "automatico", "avvisi"):
             if k in d:
                 if d[k] not in ("si", "no"):
                     raise ConfigErrata("valore sconosciuto")
@@ -51,7 +58,27 @@ class Fonti:
             if not re.fullmatch(r"\d{1,3}(\.\d{1,2})?", testo) or not 0 < float(testo) <= OBIETTIVO_MASSIMO:
                 raise ConfigErrata(f"l'obiettivo deve essere un numero tra 0,1 e {OBIETTIVO_MASSIMO}")
             nuove["obiettivo"] = float(testo)
-        self.a.annota("preferenze", json.dumps({**self.preferenze(), **nuove}))
+        for k, (_, minimo, massimo) in NUMERI.items():
+            if k in d:
+                testo = d[k].strip()
+                if not (testo.isascii() and testo.isdigit() and len(testo) <= 6 and minimo <= int(testo) <= massimo):
+                    raise ConfigErrata(f"scrivi un numero intero tra {minimo} e {massimo}")
+                nuove[k] = int(testo)
+        if nuove.get("ore_lettura", 6) not in (3, 6, 12):
+            raise ConfigErrata("si può leggere ogni 3, 6 o 12 ore")
+        prima = self.preferenze()
+        self.a.annota("preferenze", json.dumps({**prima, **nuove}))
+        self._riconta_se_serve(prima)
+
+    def _riconta_se_serve(self, prima):
+        """Se cambia cosa vuol dire raro, il catalogo si riconta un po' alla volta."""
+        if prima["raro_fino_a"] != self.preferenze()["raro_fino_a"]:
+            self.a.scrivi("UPDATE catalogo SET letto=0")
+
+    def torna_alla_partenza(self):
+        prima = self.preferenze()
+        self.a.annota("preferenze", "{}")
+        self._riconta_se_serve(prima)
 
     # ---------- fonti accese ----------
     def _tue(self):
@@ -65,6 +92,15 @@ class Fonti:
 
     def scelte_per_fonte(self):
         return {s: f["scelta"] for s, f in self._tue().items() if f["scelta"]}
+
+    def nomi(self):
+        return {s: f["nome"] for s, f in self._tue().items() if f["nome"]}
+
+    def rinomina(self, slug, nome):
+        nome = re.sub(r"\s+", " ", nome).strip()
+        if not self.esiste(slug) or len(nome) > 80:
+            raise ConfigErrata("il nome può avere al massimo 80 lettere")
+        self._cambia(slug, "nome", nome or None)  # vuoto: torna quello di prima
 
     def _cambia(self, slug, campo, valore):
         self.a.scrivi("INSERT OR IGNORE INTO fonti(slug) VALUES(?)", slug)
@@ -107,7 +143,8 @@ class Fonti:
 
     # ---------- catalogo ----------
     def _segna(self, slug, titolo, descrizione, voci, ora):
-        rari = [v["byte"] for v in voci if v["seeder"] in (1, 2, 3)]
+        fino_a = self.preferenze()["raro_fino_a"]
+        rari = [v["byte"] for v in voci if v["seeder"] and v["seeder"] <= fino_a]
         self.a.scrivi("INSERT INTO catalogo VALUES(?,?,?,?,?,?,?) ON CONFLICT(slug) DO UPDATE SET "
                       "torrent=excluded.torrent, rari=excluded.rari, rari_byte=excluded.rari_byte, letto=excluded.letto",
                       slug, titolo, descrizione, len(voci), len(rari), sum(rari), ora)
@@ -134,11 +171,11 @@ class Fonti:
 
     def elenco(self, conf):
         """Tutto ciò che si può accendere, SciOp e Academic Torrents insieme."""
-        per_fonte, sciop = self.scelte_per_fonte(), {}
+        per_fonte, sciop, fino_a = self.scelte_per_fonte(), {}, self.preferenze()["raro_fino_a"]
         for t in self.a.presenti():
             if not t["raccolta"].startswith(PREFISSO):
                 f = sciop.setdefault(t["raccolta"], {"torrent": 0, "rari": 0, "rari_byte": 0, "titolo": t["titolo"]})
-                raro = t["seeder"] in (1, 2, 3)
+                raro = bool(t["seeder"]) and t["seeder"] <= fino_a
                 f["torrent"] += 1
                 f["rari"] += raro
                 f["rari_byte"] += t["byte"] if raro else 0

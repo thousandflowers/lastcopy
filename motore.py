@@ -36,10 +36,10 @@ class SenzaVPN:
     def stato(self):
         return {}
 
-    def ferma(self, download, tutto):
+    def ferma(self, download, tutto, fermi=()):
         pass
 
-    def limiti(self, upload_kbs, peer):
+    def limiti(self, upload_kbs, peer, download_kbs=0):
         pass
 
     def firma(self, hash_):
@@ -157,11 +157,11 @@ class Transmission:
                                   "velocita": t["rateDownload"], "totale": t["sizeWhenDone"],
                                   "peer": t["peersConnected"]} for t in self._torrent()}
 
-    def ferma(self, download, tutto):
-        """download=True ferma solo i download, tutto=True anche la condivisione."""
-        fermi, attivi = [], []
+    def ferma(self, download, tutto, fermi=()):
+        """download=True ferma solo i download, tutto=True anche la condivisione, fermi = quelli fermati a mano."""
+        a_mano, fermi, attivi = set(fermi), [], []
         for t in self._torrent():
-            da_fermare = tutto or (download and t["leftUntilDone"] > 0)
+            da_fermare = tutto or t["hashString"] in a_mano or (download and t["leftUntilDone"] > 0)
             if da_fermare != (t["status"] == 0):
                 (fermi if da_fermare else attivi).append(t["hashString"])
         if fermi:
@@ -184,6 +184,8 @@ class Transmission:
         self._chiedi("torrent-set", ids=[hash_], trackerList="\n".join([*altri, "", url]).strip())
         return True
 
-    def limiti(self, upload_kbs, peer):
+    def limiti(self, upload_kbs, peer, download_kbs=0):
+        """download_kbs=0 vuol dire senza limite."""
         self._chiedi("session-set", **{"speed-limit-up": upload_kbs, "speed-limit-up-enabled": True,
-                                       "peer-limit-global": peer})
+                                       "peer-limit-global": peer, "speed-limit-down": download_kbs,
+                                       "speed-limit-down-enabled": download_kbs > 0})

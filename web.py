@@ -106,7 +106,7 @@ def crea_server(indirizzo, cervello, password, reti):
             try:
                 if azione in ("salva", "ripristina"):
                     messaggio = cervello.salva_impostazioni(d if azione == "salva" else None, ora)
-                elif azione in ("preferenze", "fonte", "scelta_fonte", "aggiungi_fonte"):
+                elif azione in ("preferenze", "preferenze_partenza", "fonte", "scelta_fonte", "nome_fonte", "aggiungi_fonte"):
                     messaggio = cervello.cambia_fonti(azione, d, ora)
                 else:
                     messaggio = cervello.comando(azione, d.get("id", ""), ora)

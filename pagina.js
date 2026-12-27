@@ -65,7 +65,7 @@ function primeScelte() {
 }
 const PRIMA = { rari: 'Prima quelle con una sola copia, poi le più cercate, finché ci stanno.', richiesti: 'Prima quelle con più persone in attesa, finché ci stanno.', numerosi: 'Prima le più piccole, così ce ne stanno di più.' };
 const volte = () => S.preferenze.obiettivo.toLocaleString('it-IT');
-const finoA = t => ({ servono: 'Resta finché in rete non ci sono 5 altre copie complete per 7 giorni di fila.', sempre: 'Resta per sempre.',
+const finoA = t => ({ servono: `Resta finché in rete non ci sono ${S.preferenze.altre_copie} altre copie complete per ${pl(S.preferenze.giorni_sicuro, 'giorno', 'giorni')} di fila.`, sempre: 'Resta per sempre.',
   obiettivo: `Hai ridato ${G(t.caricati)} su ${G(t.byte * S.preferenze.obiettivo)}.${S.preferenze.tieni_rari ? ' Se è ancora rara, resta comunque.' : ''}` })[S.preferenze.seed];
 function titolo(v) {
   const di = s => v.filter(t => t.stato === s), nuove = di('nuova').length + di('poi').length, ecc = di('ecc').length;
@@ -87,14 +87,14 @@ function titolo(v) {
 }
 const daGiorni = t => t.giorni ? `Sul disco da ${pl(t.giorni, 'giorno', 'giorni')}.` : 'Sul disco da oggi.';
 const motivo = t => st.conf === t.id
-  ? `I file di ${esc(t.nome)} vengono cancellati dal disco, al massimo una raccolta al giorno. In rete ${t.copie === 1 ? 'resta 1 copia completa' : `restano ${t.copie} copie complete`}.`
+  ? `I file di ${esc(t.nome)} vengono cancellati subito dal disco. In rete ${t.copie === 1 ? 'resta 1 copia completa' : `restano ${t.copie} copie complete`}.${t.copie < 3 ? ' È tra le ultime copie rimaste.' : ''}`
   : ({
     nuova: () => t.copie === 1 ? `Ne resta una sola copia completa${t.in_attesa ? `, e ${pl(t.in_attesa, 'persona sta', 'persone stanno')} provando a scaricarla` : ''}.` : `Ha solo ${t.copie} copie complete e sta nello spazio che avanza dopo le più rare.`,
     poi: () => 'Entra nelle scelte se salvi questi valori.',
     forse: () => `Scelta provvisoria, dai numeri di adesso. Letture fatte: ${S.letture} su 5.`,
     detta: () => attiva() ? 'Approvata. Il download parte entro 5 minuti, se c\'è posto.' : 'Approvata. Il download parte appena il servizio è acceso.',
     mia: () => `${daGiorni(t)} ${finoA(t)}`,
-    arriva: () => `Scaricati ${G(t.byte - t.mancano)} su ${G(t.byte)}.${fermo() ? ' Riprende da qui.' : ''}`,
+    arriva: () => `Scaricati ${G(t.byte - t.mancano)} su ${G(t.byte)}.${ferma(t) ? ' Riprende da qui.' : ''}`,
     sicura: () => S.preferenze.seed === 'obiettivo' ? `${daGiorni(t)} Hai ridato ${G(t.caricati)}: obiettivo raggiunto. Se non fai niente, resta.` : `${daGiorni(t)} Ha ${t.copie} altre copie complete, quindi puoi fare posto a una più rara. Se non fai niente, resta.`,
     ecc: () => `Con lo spazio scelto non ci stanno tutte, e questa è tra le più al sicuro.${t.copie < 3 ? ' Attenzione: è comunque tra le ultime copie rimaste.' : ''} Niente si cancella senza il tuo sì.`,
     esce: () => 'Hai detto sì. La lascio appena posso, al massimo una al giorno.',
@@ -126,14 +126,14 @@ const conChi = n => n ? pl(n, 'collegato', 'collegati') : 'nessuno collegato';
 const SPUNTA = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5"/></svg>';
 const FRECCIA = '<svg class="fr" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
 const bottone = (cosa, t, testo, classe = 'b') => `<button class="${classe}" data-${cosa}="${esc(t.id)}" aria-label="${testo}, ${esc(t.nome)}">${testo}</button>`;
-const lascia = (t, perche) => st.conf === t.id ? bottone('noconf', t, 'Annulla', 'bq') + bottone('via', t, `Cancella ${G(t.byte)}`, 'b d')
-  : `<span style="margin-right:12px">${perche}</span>` + bottone('conf', t, 'Lascia');
-const azioni = t => ({
+const ferma = t => fermo() || t.fermato;
+const lascia = (t, perche) => `<span style="margin-right:12px">${perche}</span>` + bottone('conf', t, 'Lascia');
+const azioni = t => t.mia && st.conf === t.id ? bottone('noconf', t, 'Annulla', 'bq') + bottone('via', t, `Cancella ${G(t.byte - t.mancano)}`, 'b d') : ({
   nuova: () => bottone('no', t, 'Rifiuta', 'bq') + bottone('si', t, 'Approva'),
   poi: () => '<span>Dopo Salva</span>',
   forse: () => '<span>Provvisoria</span>',
   detta: () => `<span class="fatto">${SPUNTA}${attiva() ? 'In coda' : 'In attesa'}</span>` + bottone('rip', t, 'Annulla', 'bq'),
-  mia: () => `<span>${fermo() ? 'Ferma' : `Condivisa, ${conChi(t.peer)}`}</span>`,
+  mia: () => `<span>${ferma(t) ? 'Ferma' : `Condivisa, ${conChi(t.peer)}`}</span>`,
   arriva: () => '<span class="scar"><span></span><i><i></i></i></span>',  // numeri e barra li mette vesti()
   sicura: () => lascia(t, 'Al sicuro'),
   ecc: () => cambiato() ? '<span>Non ci sta</span>' : lascia(t, 'Non ci sta'),
@@ -162,7 +162,7 @@ const righe = new Map, segm = new Map, lista = $('#lista'), segs = $('.segs'), b
 function riga(t) {
   const e = D.createElement('div');
   e.dataset.r = t.id;
-  e.innerHTML = `${FRECCIA}<button class="nome" data-va="${esc(t.id)}"><span></span><small></small></button><span class="cop"><span class="tac" aria-hidden="true">${'<i></i>'.repeat(5)}<i class="tu"></i></span><span></span></span><span class="att"></span><span class="gb"></span><span class="az"></span><div class="det" hidden><div></div><div class="storia"></div></div>`;
+  e.innerHTML = `${FRECCIA}<button class="nome" data-va="${esc(t.id)}"><span></span><small></small></button><span class="cop"><span class="tac" aria-hidden="true">${'<i></i>'.repeat(5)}<i class="tu"></i></span><span></span></span><span class="att"></span><span class="gb"></span><span class="az"></span><div class="det" hidden><div></div><div class="storia"></div><div class="cmd"></div></div>`;
   return e;
 }
 function vesti(e, t, i) {
@@ -187,12 +187,15 @@ function vesti(e, t, i) {
   }
   const scar = q('.scar');
   if (scar) {
-    scar.firstChild.textContent = `${fermo() ? 'Ferma al ' : ''}${t.pieno}%${fermo() ? '' : t.velocita ? `, ${rapida(t.velocita)}` : ', in attesa'}`;
+    scar.firstChild.textContent = `${ferma(t) ? 'Ferma al ' : ''}${t.pieno}%${ferma(t) ? '' : t.velocita ? `, ${rapida(t.velocita)}` : ', in attesa'}`;
     scar.style.setProperty('--p', t.quota);
   }
   const d = q('.det');
   d.hidden = !aperta;
-  if (aperta && t.mia) testo(d.lastChild, storico(t));
+  if (aperta && t.mia) {
+    testo(d.querySelector('.storia'), storico(t));
+    testo(d.querySelector('.cmd'), bottone(t.fermato ? 'riparti' : 'ferma', t, t.fermato ? 'Riprendi' : 'Ferma') + bottone('conf', t, 'Togli dal disco', 'bq'));
+  }
   if (aperta) testo(d.firstChild, `<p>${motivo(t)}</p><p class="m">${esc(t.file)}, <a href="${esc(t.link)}" target="_blank" rel="noreferrer">apri su ${esc(t.fonte)}</a></p>`);
 }
 function scorri(cambia) {
@@ -291,11 +294,11 @@ function disegnaSotto() {
   });
   $('#part').hidden = libero() === null || partenza().every((x, i) => x === valori()[i]);
   $('#oss').textContent = S.osservate;
-  $('#let').textContent = `Una ogni 6 ore${S.prossima_lettura ? `, la prossima dopo le ${ora(S.prossima_lettura)}` : ''}`;
+  $('#let').textContent = `Una ogni ${S.preferenze.ore_lettura} ore${S.prossima_lettura ? `, la prossima dopo le ${ora(S.prossima_lettura)}` : ''}`;
   $('#letn').textContent = S.provvisori ? `${S.letture} di 5` : S.letture;
   const gruppi = [['Senza copie complete', 'Non si possono scaricare', S.senza_seeder], ['Troppo grandi', 'Una sola copia, ma oltre il limite che hai scelto', S.troppo_grandi],
-    ['Lasciate', 'Ormai al sicuro', S.lasciati], ['Rinunciate', 'Download fermo da 7 giorni', S.rinunciati]];
-  testo($('#elenchi'), gruppi.filter(g => g[2].length).map(([nome, sotto, l]) => `<details class="gruppo"><summary class="voce4"><div><h2>${nome}</h2><p class="m">${sotto}</p></div><span class="val">${l.length}</span>${FRECCIA}</summary><ul>${l.map(t => `<li><a href="${esc(t.link)}" target="_blank" rel="noreferrer">${esc(t.nome)}</a><span>${G(t.byte)}</span></li>`).join('')}</ul></details>`).join('')
+    ['Lasciate', 'Ormai al sicuro', S.lasciati], ['Rinunciate', `Download fermo da ${pl(S.preferenze.fermo_massimo, 'giorno', 'giorni')}`, S.rinunciati]];
+  testo($('#elenchi'), gruppi.filter(g => g[2].length).map(([nome, sotto, l]) => `<details class="gruppo"><summary class="voce4"><div><h2>${nome}</h2><p class="m">${sotto}</p></div><span class="val">${l.length}</span>${FRECCIA}</summary><ul>${l.map(t => `<li><a href="${esc(t.link)}" target="_blank" rel="noreferrer">${esc(t.nome)}</a><span>${G(t.byte)}${l === S.lasciati || l === S.rinunciati ? bottone('ripensa', t, 'Rimetti', 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
     + (S.caricati_in_tutto ? `<div class="voce4"><div><h2>Caricati</h2><p class="m">Dati dati agli altri finora</p></div><span class="val">${G(S.caricati_in_tutto)}</span></div>` : ''));
 }
 /* ---------- fonti e modalità ---------- */
@@ -307,7 +310,7 @@ const semplice = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/
 const rarita = f => f.rari === null ? 'Non ancora contati' : f.rari ? `${pl(f.rari, 'raro', 'rari')}, ${f.rari_gb ? f.rari_gb.toLocaleString('it-IT') : 'meno di 0,1'} GB` : 'Nessuno raro';
 function fonte(f) {
   const id = esc(f.id), nome = esc(f.nome);
-  return `<div class="fonte"><div><p><b style="font-weight:500">${nome}</b></p><p class="m" title="${esc(f.descrizione || f.titolo)}">${f.da}${f.descrizione || f.titolo !== f.nome ? `, ${esc(f.descrizione || f.titolo)}` : ''}</p></div><span class="r">${rarita(f)}</span>`
+  return `<div class="fonte"><div>${f.accesa ? `<input class="nomef" data-fnome="${id}" value="${nome}" maxlength="80" aria-label="Nome di ${nome}">` : `<p><b style="font-weight:500">${nome}</b></p>`}<p class="m" title="${esc(f.descrizione || f.titolo)}">${f.da}${f.descrizione || f.titolo !== f.nome ? `, ${esc(f.descrizione || f.titolo)}` : ''}</p></div><span class="r">${rarita(f)}</span>`
     + (f.accesa ? `<select data-fscelta="${id}" aria-label="Cosa prende prima da ${nome}">${Object.entries(MODI).map(([k, v]) => `<option value="${k}"${k === f.scelta ? ' selected' : ''}>${v}</option>`).join('')}</select>` : '<span></span>')
     + `<button class="sw" role="switch" data-fonte="${id}" aria-checked="${f.accesa}" aria-label="${nome}"${f.vietata ? ' disabled' : ''}></button></div>`;
 }
@@ -332,10 +335,19 @@ async function leggiFonti() {
     if (r.ok) { F = await r.json(); disegnaFonti(); }
   } catch { /* se lampone è spento lo dice rileggi() */ }
 }
+const REGOLE = [
+  ['Velocità e orari', 'Quanta connessione può usare', [['upload_giorno', 'Upload di giorno', 'Quanto può inviare', 'KB/s'], ['upload_notte', 'Upload di notte', 'Quanto può inviare', 'KB/s'],
+    ['notte_da', 'La notte comincia alle', 'Da 0 a 23', 'ore'], ['notte_a', 'La notte finisce alle', 'Da 0 a 24', 'ore'],
+    ['download', 'Download', '0 vuol dire senza limite', 'KB/s'], ['peer_massimi', 'Persone collegate', 'Al massimo, in tutto', '']]],
+  ['Regole', 'Cosa è raro e quando è al sicuro', [['raro_fino_a', 'È raro fino a', 'Copie complete in rete', 'copie'], ['altre_copie', 'È al sicuro con', 'Altre copie complete, oltre alla tua', 'copie'],
+    ['giorni_sicuro', 'Per quanto tempo', 'Giorni di fila con quelle copie', 'giorni'], ['custodia_minima', 'Tienilo almeno', 'Prima di proporre di lasciarlo', 'giorni'],
+    ['fermo_massimo', 'Rinuncia dopo', 'Se un download non avanza', 'giorni'], ['ore_lettura', 'Legge le fonti ogni', 'Più spesso, dati più freschi', 'ore', [3, 6, 12]]]]];
+$('#regole').innerHTML = REGOLE.map(([nome, sotto, voci]) => `<details class="gruppo"><summary class="voce4"><div><h2>${nome}</h2><p class="m">${sotto}</p></div>${FRECCIA}</summary>${voci.map(([k, n, s, u, scelte]) =>
+  `<div class="voce4"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${scelte ? `<select data-p="${k}" aria-labelledby="r-${k}">${scelte.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
 function disegnaPreferenze() {
   const p = S.preferenze;
   $('#psc').textContent = { rari: 'Chi ha una sola copia', richiesti: 'Chi ha più persone in attesa', numerosi: 'I più piccoli, per averne tanti' }[p.scelta];
-  $('#pse').textContent = { servono: 'Fino a 5 altre copie per 7 giorni', sempre: 'Non propone mai di lasciarli', obiettivo: `Fino a ${volte()} volte il suo peso` }[p.seed];
+  $('#pse').textContent = { servono: `Fino a ${p.altre_copie} altre copie per ${pl(p.giorni_sicuro, 'giorno', 'giorni')}`, sempre: 'Non propone mai di lasciarli', obiettivo: `Fino a ${volte()} volte il suo peso` }[p.seed];
   for (const e of D.querySelectorAll('[data-p]')) if (e !== D.activeElement || e.tagName === 'SELECT') e.value = e.dataset.p === 'obiettivo' ? volte() : p[e.dataset.p];
   for (const e of D.querySelectorAll('[data-psw]')) e.setAttribute('aria-checked', p[e.dataset.psw]);
   for (const e of D.querySelectorAll('[data-ob]')) e.hidden = p.seed !== 'obiettivo';
@@ -356,12 +368,16 @@ D.addEventListener('input', e => {
   if (e.target.id === 'fq') { Object.assign(fo, { cerca: e.target.value, quante: 12 }); disegnaFonti(); }
 });
 D.addEventListener('change', e => {
-  const { p, fscelta } = e.target.dataset, v = e.target.value;
+  const { p, fscelta, fnome } = e.target.dataset, v = e.target.value;
+  if (fnome) { cambiaFonte(fnome, { nome: v.trim() || F.find(f => f.id === fnome).titolo }, { azione: 'nome_fonte', nome: v }); return; }
   if (fscelta) cambiaFonte(fscelta, { scelta: v }, { azione: 'scelta_fonte', scelta: v });
   else if (p === 'obiettivo') {
     const n = +v.trim().replace(',', '.');
     if (n > 0 && n <= 100) preferisci({ obiettivo: Math.round(n * 100) / 100 }); else { di('Scrivi un numero tra 0,1 e 100'); e.target.value = volte(); }
-  } else if (p) preferisci({ [p]: v });
+  } else if (p === 'scelta' || p === 'seed') preferisci({ [p]: v });
+  else if (p) {  // tutti gli altri sono numeri interi: i limiti li controlla il server
+    if (/^\d{1,6}$/.test(v.trim())) preferisci({ [p]: +v }); else { di('Scrivi un numero intero'); e.target.value = S.preferenze[p]; }
+  }
 });
 D.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'fq' && LINK.test(fo.cerca)) aggiungiFonte(); });
 function aggiungiFonte() {
@@ -372,6 +388,7 @@ function clicFonti(d) {
   if ('aggiungi' in d) aggiungiFonte();
   else if ('ftutte' in d) { $('#fq').value = ''; Object.assign(fo, { cerca: '', tutte: !!d.ftutte, quante: 12 }); }
   else if ('faltre' in d) fo.quante += 24;
+  else if ('prefpart' in d) manda({ azione: 'preferenze_partenza' }, di);
   else if (d.fonte) { const accesa = !F.find(f => f.id === d.fonte).accesa; cambiaFonte(d.fonte, { accesa }, { azione: 'fonte', accesa: accesa ? 'si' : 'no' }); }
   else if (d.psw) preferisci({ [d.psw]: !S.preferenze[d.psw] }, d.psw === 'automatico' && !S.preferenze.automatico ? 'Ora scarica e lascia da solo' : undefined);
   else return false;
@@ -507,9 +524,11 @@ D.addEventListener('click', e => {
     di(`${nomeDi(d.no)} rifiutata`, () => decidi('annulla', [d.no]));
     decidi('rifiuta', [d.no]);
   } else if (d.rip) { zitto(); decidi('annulla', [d.rip]); if (!S.rifiutati.length) st.rif = false; }
+  else if (d.ferma || d.riparti) { manda({ azione: d.ferma ? 'ferma' : 'riparti', id: d.ferma || d.riparti }, di); return; }
+  else if (d.ripensa) { manda({ azione: 'ripensa', id: d.ripensa }, di); return; }
   else if (d.conf) st.conf = d.conf;
   else if (d.noconf) st.conf = null;
-  else if (d.via) { st.conf = st.sel = null; manda({ azione: 'lascia', id: d.via }, di); }
+  else if (d.via) { st.conf = st.sel = null; manda({ azione: 'togli', id: d.via }, di); }
   else if ('disfa' in d) { const f = detto; zitto(); f?.(); }
   else if ('rif' in d) st.rif = !st.rif;
   else if ('pausa' in d) { const azione = S.pausa ? 'riprendi' : 'pausa'; S = { ...S, pausa: !S.pausa }; manda({ azione }); }

@@ -63,11 +63,11 @@ class MotoreFinto:
     def stato(self):
         return self.dentro
 
-    def ferma(self, download, tutto):
-        self.fermi = (download, tutto)
+    def ferma(self, download, tutto, fermi=()):
+        self.fermi, self.a_mano = (download, tutto), list(fermi)
 
-    def limiti(self, kbs, peer):
-        self.lim = (kbs, peer)
+    def limiti(self, kbs, peer, download=0):
+        self.lim, self.giu = (kbs, peer), download
 
     def firma(self, h):
         self.firmati = getattr(self, "firmati", []) + [h]
@@ -669,6 +669,59 @@ class FontiEModalita(Base):
         self.cambia("preferenze", automatico="si")
         self.cv.giro(ora + 1)
         self.assertEqual(self.scelti("custodito"), ["a"])
+
+    def test_numeri_dalla_pagina(self):
+        ora = self.pronta(up("a", 4), up("b", 1))
+        self.assertEqual(self.scelti(), ["b"])
+        self.cambia("preferenze", raro_fino_a="4", upload_giorno="700", upload_notte="700", download="2000", peer_massimi="50")
+        self.assertEqual(self.scelti(), ["b", "a"])
+        self.assertEqual((self.m.lim, self.m.giu), ((700, 50), 2000))
+        self.cambia("preferenze", ore_lettura="3")
+        self.assertTrue(self.cv.lettura_dovuta(ora + 3 * ORA))
+        self.assertEqual(stato.costruisci(self.cv, ora)["preferenze"]["upload_giorno"], 700)
+        for storto in ({"raro_fino_a": "0"}, {"ore_lettura": "5"}, {"notte_da": "24"}, {"upload_giorno": "-1"}, {"download": "1e3"}, {"altre_copie": ""}):
+            self.assertRaises(ConfigErrata, self.cambia, "preferenze", **storto)
+        self.cambia("preferenze_partenza")
+        self.assertEqual(self.scelti(), ["b"])
+        self.assertEqual(self.m.lim[1], CONF.peer_massimi)
+
+    def test_notte_che_passa_la_mezzanotte(self):
+        c = replace(CONF, notte_da=23, notte_a=6, upload_giorno=1, upload_notte=2)
+        self.assertEqual([c.upload_kbs(h) for h in (22, 23, 0, 5, 6)], [1, 2, 2, 2, 1])
+
+    def test_nome_di_una_fonte(self):
+        self.pronta(up("a", 1))
+        self.cambia("nome_fonte", id=RACC, nome="  Vecchi   giornali ")
+        self.assertEqual(stato.costruisci(self.cv, T0 + 24 * ORA)["prossimi"][0]["raccolta"], "Vecchi giornali")
+        self.cambia("nome_fonte", id=RACC, nome="")
+        self.assertEqual(self.cv.conf.nomi[RACC], CONF.nomi[RACC])
+        self.assertRaises(ConfigErrata, self.cambia, "nome_fonte", id=RACC, nome="x" * 81)
+
+    def test_avvisi_spenti(self):
+        ora = self.pronta(up("a", 1))
+        self.cambia("preferenze", avvisi="no")
+        self.avvisi.clear()
+        self.cv.giro(ora)
+        self.assertEqual(self.avvisi, [])
+
+    def test_ferma_togli_e_rimetti_uno_solo(self):
+        ora = self.custodisci()
+        self.assertEqual(self.cv.comando("ferma", "a", ora), "Fermato")
+        self.assertEqual(self.m.a_mano, ["a"])
+        self.cv.giro(ora + 600)
+        self.assertEqual(self.cv.a.scelte("custodito")[0]["fermo"], 0)
+        self.assertEqual(self.cv.comando("riparti", "a", ora), "Ripartito")
+        self.assertEqual(self.m.a_mano, [])
+        self.m.su = False
+        self.assertIn("non ho cancellato", self.cv.comando("togli", "a", ora))
+        self.assertEqual(self.scelti("custodito"), ["a"])
+        self.m.su = True
+        self.cv.comando("togli", "a", ora)
+        self.assertEqual((self.m.tolti, self.scelti("lasciato")), (["a"], ["a"]))
+        self.cv.comando("ripensa", "a", ora)
+        self.assertEqual(self.scelti(), ["a"])
+        for azione in ("ferma", "togli", "ripensa"):
+            self.assertIn("non trovata", self.cv.comando(azione, "a", ora))
 
     def test_link(self):
         r = self.cv.fonti.riconosci

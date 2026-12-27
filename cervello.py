@@ -8,21 +8,14 @@ from itertools import zip_longest
 
 from academic import PREFISSO
 from config import GB, ConfigErrata, controlla_spazio
-from fonti import Fonti, ordina
+from fonti import DI_CONF, Fonti, ordina
 from motore import MotoreErrore
 
 ORA, GIORNO = 3600, 86400
-OGNI_LETTURA = 6 * ORA
 TIENI_COLLEGATI = 90 * GIORNO
 RIPROVA = ORA / 2
-FRESCA = 13 * ORA              # oltre, i dati sono vecchi: non prendo e non lascio nulla
 FINESTRA = 36 * ORA            # dove cerco le letture basse
 DISTANZA = 23.5 * ORA          # tra la prima e l'ultima lettura bassa ("su 24 ore")
-CUSTODIA_MINIMA = 14 * GIORNO
-AL_SICURO_DA = 7 * GIORNO
-ALTRI_MINIMI = 5
-LETTURE_MINIME_SICURO = 20     # su circa 28 in 7 giorni
-FERMO_MASSIMO = 7 * GIORNO
 MOTIVI_NO = "scelta non trovata o già cambiata"
 log = logging.getLogger("custode")
 
@@ -52,15 +45,24 @@ class Cervello:
     @property
     def conf(self):
         """custode.conf, con sopra i valori salvati dalla pagina."""
-        da_solo = self.fonti.preferenze()["automatico"]
-        return replace(self.partenza, **self.scelti_da_te,
+        p = self.fonti.preferenze()
+        da_solo = p["automatico"]
+        return replace(self.partenza, **self.scelti_da_te, **{k: p[k] for k in DI_CONF if p[k] is not None},
+                       nomi={**self.partenza.nomi, **self.fonti.nomi()},
                        approvate=self.fonti.approvate(self.partenza.approvate, self.partenza.vietate),
                        automatico=self.partenza.automatico if da_solo is None else da_solo)
 
     # ---------- letture ----------
+    def ogni_lettura(self):
+        return self.fonti.preferenze()["ore_lettura"] * ORA
+
+    def fresca(self):
+        """Oltre questa età i dati sono vecchi: non prendo e non lascio nulla."""
+        return 2 * self.ogni_lettura() + ORA
+
     def lettura_dovuta(self, ora):
         u = self.a.ultima_lettura()
-        return ora >= float(self.a.nota("riprova_dopo", 0)) and (not u or ora - u["ts"] >= OGNI_LETTURA)
+        return ora >= float(self.a.nota("riprova_dopo", 0)) and (not u or ora - u["ts"] >= self.ogni_lettura())
 
     def lettura_riuscita(self, ora, uploads, raccolte):
         with self.blocco:
@@ -76,7 +78,7 @@ class Cervello:
 
     def dati_freschi(self, ora):
         u = self.a.ultima_lettura()
-        return bool(u) and ora - u["ts"] <= FRESCA
+        return bool(u) and ora - u["ts"] <= self.fresca()
 
     # ---------- spazio ----------
     def libero(self):
@@ -132,12 +134,12 @@ class Cervello:
         """provvisori=True salta le 24 ore di storia: serve solo per l'anteprima nella pagina."""
         conf = conf or self.conf
         decisi = {s["hash"] for s in self.a.scelte("approvato", "custodito", "rifiutato", "lasciato", "rinunciato")}
-        buoni = []
+        buoni, raro = [], range(1, self.fonti.preferenze()["raro_fino_a"] + 1)
         for t in self.ammessi():
-            if t["hash"] in decisi or t["seeder"] not in (1, 2, 3) or t["byte"] > conf.massimo_per_torrent:
+            if t["hash"] in decisi or t["seeder"] not in raro or t["byte"] > conf.massimo_per_torrent:
                 continue
             storia = self.a.storia(t["hash"], ora - FINESTRA)
-            basse = [s["ts"] for s in storia if s["seeder"] in (1, 2, 3)]
+            basse = [s["ts"] for s in storia if s["seeder"] in raro]
             if provvisori or (len(basse) >= 3 and basse[-1] - basse[0] >= DISTANZA):
                 buoni.append({**t, "storia": storia})
         # Ogni fonte può avere la sua modalità: le liste si alternano, così nessuna passa sempre per ultima.
@@ -200,6 +202,14 @@ class Cervello:
         with self.blocco:
             if azione == "preferenze":
                 self.fonti.salva_preferenze(d)
+                self.giro(ora)  # velocità e orari valgono subito
+                fatto = "Salvato"
+            elif azione == "preferenze_partenza":
+                self.fonti.torna_alla_partenza()
+                self.giro(ora)
+                fatto = "Tornato ai valori di partenza"
+            elif azione == "nome_fonte":
+                self.fonti.rinomina(slug, d.get("nome", ""))
                 fatto = "Salvato"
             elif azione == "scelta_fonte":
                 self.fonti.scegli(slug, d.get("scelta", ""))
@@ -254,6 +264,26 @@ class Cervello:
                 if self._lascia(chiesti[hash_], ora, "lasciato", da_solo=False):
                     return "Lasciato"
                 return "Segnato: lo lascio appena posso, al massimo uno al giorno"
+            if azione in ("ferma", "riparti"):
+                ok = self.a.scrivi("UPDATE scelte SET pausa=? WHERE hash=? AND stato='custodito'", int(azione == "ferma"), hash_)
+                self.giro(ora)
+                return MOTIVI_NO if not ok else "Fermato" if azione == "ferma" else "Ripartito"
+            if azione == "togli":  # lo hai chiesto tu e hai confermato: subito, senza le attese di _lascia
+                s = next((s for s in self.a.scelte("custodito") if s["hash"] == hash_), None)
+                if not s:
+                    return MOTIVI_NO
+                try:
+                    self.motore.rimuovi(hash_)
+                except (MotoreErrore, OSError) as e:
+                    log.warning("non tolto: %s", e)
+                    return "Il download non risponde, non ho cancellato niente"
+                self.a.scrivi("UPDATE scelte SET stato='lasciato', fine=?, chiede_lascio=0, pausa=0 WHERE hash=?", ora, hash_)
+                self.proponi(ora)
+                return "Tolto, i file sono cancellati"
+            if azione == "ripensa":
+                ok = self.a.scrivi("DELETE FROM scelte WHERE hash=? AND stato IN ('lasciato','rinunciato')", hash_)
+                self.proponi(ora)
+                return "Rimesso tra i possibili" if ok else MOTIVI_NO
             return "Comando sconosciuto"
 
     def in_pausa(self):
@@ -276,8 +306,10 @@ class Cervello:
             poco = libero is None or libero < self.conf.liberi_minimi + (GB if era_poco else 0)
             if pronto:
                 try:
-                    self.motore.ferma(download=poco, tutto=self.in_pausa())
-                    self.motore.limiti(self.conf.upload_kbs(time.localtime(ora).tm_hour), self.conf.peer_massimi)
+                    self.motore.ferma(download=poco, tutto=self.in_pausa(),
+                                      fermi=[s["hash"] for s in self.a.scelte("custodito") if s["pausa"]])
+                    self.motore.limiti(self.conf.upload_kbs(time.localtime(ora).tm_hour), self.conf.peer_massimi,
+                                       self.fonti.preferenze()["download"])
                     self._aggiorna_custoditi(ora, 0 if poco or self.in_pausa() else passati)
                     self._firma()
                     if not self.in_pausa():
@@ -304,7 +336,7 @@ class Cervello:
                 continue
             avanza = s["mancano"] is None or m["mancano"] < s["mancano"]
             completo = s["completo"] or (ora if m["mancano"] == 0 else None)
-            fermo = 0 if avanza or completo else s["fermo"] + passati
+            fermo = 0 if avanza or completo else s["fermo"] + (0 if s["pausa"] else passati)
             self.a.scrivi("UPDATE scelte SET mancano=?, caricati=?, completo=?, fermo=? WHERE hash=?",
                           m["mancano"], m["caricati"], completo, fermo, s["hash"])
 
@@ -340,17 +372,19 @@ class Cervello:
 
     def altri_custodi(self, s, ora):
         """Copie complete oltre alla mia, dall'ultima lettura. None se non lo so."""
-        storia = self.a.storia(s["hash"], ora - FRESCA)
+        storia = self.a.storia(s["hash"], ora - self.fresca())
         if not storia or storia[-1]["seeder"] is None or storia[-1]["ts"] != self.a.ultima_lettura()["ts"]:
             return None
         return max(0, storia[-1]["seeder"] - (1 if s["completo"] else 0))
 
     def al_sicuro(self, s, ora):
-        if not s["completo"] or ora - s["completo"] < CUSTODIA_MINIMA or self.altri_custodi(s, ora) is None:
+        p = self.fonti.preferenze()
+        if not s["completo"] or ora - s["completo"] < p["custodia_minima"] * GIORNO or self.altri_custodi(s, ora) is None:
             return False
-        storia = self.a.storia(s["hash"], ora - AL_SICURO_DA)
-        return (len(storia) >= LETTURE_MINIME_SICURO
-                and all(x["seeder"] is not None and x["seeder"] - 1 >= ALTRI_MINIMI for x in storia))
+        storia = self.a.storia(s["hash"], ora - p["giorni_sicuro"] * GIORNO)
+        attese = p["giorni_sicuro"] * GIORNO / self.ogni_lettura()  # qualcuna può mancare, il 30%
+        return (len(storia) >= attese * 0.7
+                and all(x["seeder"] is not None and x["seeder"] - 1 >= p["altre_copie"] for x in storia))
 
     def puo_andare(self, s, ora):
         """Se proporre di lasciarlo, secondo la modalità di condivisione scelta nella pagina."""
@@ -370,7 +404,7 @@ class Cervello:
                 continue
             if s["si_lascio"]:  # il motivo non c'è più, quindi nemmeno il sì
                 self.a.scrivi("UPDATE scelte SET si_lascio=0 WHERE hash=?", s["hash"])
-            if not s["completo"] and s["fermo"] >= FERMO_MASSIMO:
+            if not s["completo"] and s["fermo"] >= self.fonti.preferenze()["fermo_massimo"] * GIORNO:
                 self._lascia(s, ora, "rinunciato")
             elif self.puo_andare(s, ora):
                 if self.conf.automatico:
@@ -399,6 +433,8 @@ class Cervello:
 
     # ---------- avvisi: solo frasi fisse, mai nomi ----------
     def _avvisi(self, ora, poco, pronto):
+        if not self.fonti.preferenze()["avvisi"]:
+            return
         u = self.a.ultima_lettura()
         self._una_volta("spazio", poco, "Custode: poco spazio sul disco, niente download")
         self._una_volta("sciop", bool(u) and ora - u["ts"] > GIORNO, "Custode: SciOp non risponde da un giorno")

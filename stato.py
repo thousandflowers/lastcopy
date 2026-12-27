@@ -3,8 +3,9 @@ import datetime
 
 from dataclasses import replace
 
-from cervello import GIORNO, ORA, OGNI_LETTURA
+from cervello import GIORNO, ORA
 from academic import PREFISSO
+from fonti import DI_CONF
 from motore import MotoreErrore
 
 
@@ -61,6 +62,7 @@ def costruisci(cv, ora):
                                              a.collegati_per_ora(s["hash"], ora - GIORNI_COLLEGATI * GIORNO)],
                            storia_rete=[[int(r["ts"]), r["seeder"], r["attesa"]] for r in
                                         a.storia(s["hash"], ora - GIORNI_RETE * GIORNO)],
+                           fermato=bool(s["pausa"]),
                            detto_si=bool(s["si_lascio"]), caricati=s["caricati"], chiede_di_lasciare=bool(s["chiede_lascio"]))
                      for s in a.scelte("custodito")]
         semplici = lambda *stati: [_voce(s, perche=s["motivo"], quando=_iso(s["fine"] or s["dal"] or s["proposta"]))
@@ -77,12 +79,12 @@ def costruisci(cv, ora):
             "errore": a.nota("errore_config") or a.nota("errore_sciop") or a.nota("errore_academic") or None,
             "letture": prima["n"],
             "ultima_lettura": _iso(ultima and ultima["ts"]),
-            "prossima_lettura": _iso(ultima and ultima["ts"] + OGNI_LETTURA),
+            "prossima_lettura": _iso(ultima and ultima["ts"] + cv.ogni_lettura()),
             "prime_scelte_dal": _iso(prima["ts"] + 24 * ORA) if prima["ts"] and cv.storia_corta() else None,
             "spazio": {"libero_sul_disco": cv.libero(), "minimo_libero": conf.liberi_minimi,
                        "occupato_o_promesso": sum(s["byte"] for s in impegnati), "massimo": conf.massimo_totale},
             "caricati_in_tutto": a.una("SELECT COALESCE(SUM(caricati),0) n FROM scelte")["n"],
-            "preferenze": {**cv.fonti.preferenze(), "automatico": conf.automatico},
+            "preferenze": {**cv.fonti.preferenze(), "automatico": conf.automatico, **{k: getattr(conf, k) for k in DI_CONF}},
             "fonti_accese": len(conf.approvate),
             "impostazioni": {"valori": _spazio(conf), "partenza": _spazio(cv.partenza),
                              "cambiate": bool(cv.scelti_da_te), "capienza_disco": cv.disco()[1]},

@@ -11,10 +11,10 @@ CREATE TABLE IF NOT EXISTS raccolte(slug TEXT PRIMARY KEY, titolo TEXT, minaccia
 CREATE TABLE IF NOT EXISTS scelte(hash TEXT PRIMARY KEY, stato TEXT NOT NULL, posto INTEGER, motivo TEXT,
   proposta REAL, dal REAL, completo REAL, fine REAL, mancano INTEGER, caricati INTEGER DEFAULT 0,
   fermo REAL DEFAULT 0, chiede_lascio INTEGER DEFAULT 0, avvisato INTEGER DEFAULT 0,
-  si_lascio INTEGER DEFAULT 0);
+  si_lascio INTEGER DEFAULT 0, pausa INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS collegati(hash TEXT, ts INTEGER, peer INTEGER,
   PRIMARY KEY(hash, ts)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS fonti(slug TEXT PRIMARY KEY, accesa INTEGER, scelta TEXT);
+CREATE TABLE IF NOT EXISTS fonti(slug TEXT PRIMARY KEY, accesa INTEGER, scelta TEXT, nome TEXT);
 CREATE TABLE IF NOT EXISTS catalogo(slug TEXT PRIMARY KEY, titolo TEXT, descrizione TEXT, torrent INTEGER,
   rari INTEGER, rari_byte INTEGER, letto REAL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS note(chiave TEXT PRIMARY KEY, valore TEXT);
@@ -26,10 +26,11 @@ class Archivio:
         self.db = sqlite3.connect(percorso, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
-        if "si_lascio" not in [c["name"] for c in self.righe("PRAGMA table_info(scelte)")]:
-            self.scrivi("ALTER TABLE scelte ADD COLUMN si_lascio INTEGER DEFAULT 0")
-        if "leggibile" not in [c["name"] for c in self.righe("PRAGMA table_info(torrent)")]:
-            self.scrivi("ALTER TABLE torrent ADD COLUMN leggibile TEXT")
+        # Colonne arrivate dopo: un archivio vecchio le riceve qui, senza perdere niente.
+        for tabella, colonna, tipo in (("scelte", "si_lascio", "INTEGER DEFAULT 0"), ("scelte", "pausa", "INTEGER DEFAULT 0"),
+                                       ("torrent", "leggibile", "TEXT"), ("fonti", "nome", "TEXT")):
+            if colonna not in [c["name"] for c in self.righe(f"PRAGMA table_info({tabella})")]:
+                self.scrivi(f"ALTER TABLE {tabella} ADD COLUMN {colonna} {tipo}")
 
     def righe(self, sql, *a):
         return [dict(r) for r in self.db.execute(sql, a)]
