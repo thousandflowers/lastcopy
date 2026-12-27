@@ -563,6 +563,11 @@ class TransmissionVero(unittest.TestCase):
         self.m.ferma(download=True, tutto=False)  # disco pieno: si ferma anche lui
         self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["a"]}))
 
+    def test_vpn_spenta(self):
+        self.assertTrue(self.m.pronto())
+        self.m.vpn = "wg-non-esiste"
+        self.assertRaises(MotoreErrore, self.m.pronto)
+
     def test_spento(self):
         self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste", "/c").pronto)
 
@@ -1354,7 +1359,8 @@ class Installazione(unittest.TestCase):
     def test_valori_impossibili(self):
         for storto in ({"indirizzo": "192.168.1.5"}, {"indirizzo": "casa"}, {"rete": "10.0.0.7/24"}, {"porta": 80}, {"porta": "8100;reboot"},
                        {"disco": "/"}, {"disco": "srv"}, {"disco": "/srv/$(reboot)"}, {"disco": "/srv/../etc"}, {"disco": "/srv/mio disco"},
-                       {"disco": "/home/pi/disco"}, {"porta_torrent": 70000}):
+                       {"disco": "/home/pi/disco"}, {"porta_torrent": 70000}, {"vpn": "wg-vpn"}, {"vpn": "lo", "vpn_dns": "10.1.1.1"},
+                       {"vpn": "wg vpn", "vpn_dns": "10.1.1.1"}, {"vpn": "wg-vpn", "vpn_dns": "casa"}):
             with self.subTest(storto):
                 self.assertRaises(ConfigErrata, self.casa, **storto)
 
@@ -1369,6 +1375,15 @@ class Installazione(unittest.TestCase):
         self.assertIn("mnt-usb\\x2d1.mount", tutto["custode.service"])
         s = json.loads(tutto["scarica.json"])
         self.assertEqual((s["peer-port"], s["download-dir"]), (50000, "/mnt/usb-1/custode"))
+
+    def test_vpn(self):
+        self.assertEqual(self.casa().vpn, "")  # facoltativa, anche in un file che non ne parla
+        prepara.genera_vpn(self.casa(vpn="wg-vpn", vpn_dns="10.1.1.1"), self.d, 997)
+        self.assertEqual(self.leggi("resolv.conf"), "nameserver 10.1.1.1\n")
+        testo = self.leggi("vpn.conf")
+        self.assertIn("RestrictNetworkInterfaces=wg-vpn\n", testo)
+        self.assertIn("After=wg-quick@wg-vpn.service\n", testo)
+        self.assertEqual(testo.count("uidrange 997-997 "), 4)
 
     def test_transmission_gia_installato_cambia_solo_se_serve(self):
         casa = self.casa()

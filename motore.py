@@ -1,7 +1,8 @@
-"""Il pezzo che scarica e condivide. Per aggiungere la VPN si cambia solo questo file (e il servizio che avvia)."""
+"""Il pezzo che scarica e condivide. La VPN, se c'è, la impone il servizio (custode-vpn.conf): qui si guarda solo se è accesa."""
 import base64
 import http.client
 import json
+import os
 import re
 import socket
 import urllib.error
@@ -109,11 +110,11 @@ def _controlla(dati):
 
 
 class Transmission:
-    """Il Transmission di Custode (custode-scarica.service), non quello di casa. Oggi esce senza VPN."""
+    """Il Transmission di Custode (custode-scarica.service), non quello di casa."""
     configurato = True
-    vpn = False
 
-    def __init__(self, presa, cartella, scarica=scarica_torrent, annuncio=None):
+    def __init__(self, presa, cartella, scarica=scarica_torrent, annuncio=None, vpn=""):
+        self.vpn = vpn
         self.annuncio = annuncio
         self.presa, self.cartella, self.scarica, self.sessione = presa, cartella, scarica, ""
 
@@ -145,6 +146,8 @@ class Transmission:
                                                    "rateDownload", "status", "peersConnected", "metadataPercentComplete"])["torrents"]
 
     def pronto(self):
+        if self.vpn and not os.path.exists(f"/sys/class/net/{self.vpn}"):
+            raise MotoreErrore("la VPN è spenta")
         self._chiedi("session-get", fields=["version"])
         return True
 

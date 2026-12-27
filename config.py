@@ -20,6 +20,8 @@ class Casa:
     rete: str
     disco: str
     porta_torrent: int
+    vpn: str = ""
+    vpn_dns: str = ""
 
     @property
     def cartella(self):
@@ -110,6 +112,16 @@ def _disco(testo):
     return testo
 
 
+def _vpn(nome, dns):
+    if not nome:
+        return {}
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}", nome) or nome == "lo":
+        raise ValueError("vpn deve essere il nome di un'interfaccia, per esempio wg-vpn")
+    if not dns:
+        raise ValueError("con vpn serve anche vpn_dns, l'indirizzo del DNS della VPN")
+    return {"vpn": nome, "vpn_dns": str(ipaddress.IPv4Address(dns))}
+
+
 def leggi_casa(percorso):
     c = configparser.ConfigParser(interpolation=None)
     try:
@@ -120,7 +132,8 @@ def leggi_casa(percorso):
         if indirizzo not in rete:
             raise ValueError("indirizzo non fa parte di rete")
         return Casa(indirizzo=str(indirizzo), porta=_porta(v["porta"]), rete=str(rete),
-                    disco=_disco(v["disco"]), porta_torrent=_porta(v["porta_torrent"]))
+                    disco=_disco(v["disco"]), porta_torrent=_porta(v["porta_torrent"]),
+                    **_vpn(*(c["casa"].get(k, "").strip() for k in ("vpn", "vpn_dns"))))
     except (OSError, KeyError, ValueError, configparser.Error) as e:
         raise ConfigErrata(f"custode.conf, [casa]: {e}. Correggi e rilancia installa.sh") from e
 

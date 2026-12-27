@@ -6,6 +6,11 @@ if read -r rete indirizzo porta < /etc/custode/firewall; then
 fi
 disco=$(sed -n 's/^disco *= *//p' /etc/custode/custode.conf)
 rm -f /etc/systemd/system/custode.service /etc/systemd/system/custode-scarica.service /etc/systemd/system/custode-riempitivi.*
+if [ -e /etc/systemd/system/custode-scarica.service.d/vpn.conf ]; then
+  rm -f /etc/systemd/system/custode-scarica.service.d/vpn.conf
+  rmdir /etc/systemd/system/custode-scarica.service.d
+  for v in 4 6; do for p in 5100 5101; do ip "-$v" rule del pref "$p" 2>/dev/null; done; done
+fi
 systemctl daemon-reload
 rm -rf /opt/custode /etc/custode /var/lib/custode /var/lib/custode-scarica
 userdel custode

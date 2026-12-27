@@ -1,5 +1,5 @@
 [Unit]
-Description=Custode: scarica e condivide (Transmission separato, senza VPN)
+Description=Custode: scarica e condivide (Transmission separato)
 After=network-online.target
 Wants=network-online.target
 # Senza il disco USB non parte: non deve riempire la scheda SD.

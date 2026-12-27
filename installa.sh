@@ -16,6 +16,15 @@ VALORI=$(prepara valori "$CONF")
 eval "$VALORI"
 mountpoint -q "$DISCO" || echo "Attenzione: in $DISCO non è montato nessun disco. Custode non scarica finché non c'è."
 
+if [ -n "$VPN" ]; then
+  ferma() { echo "Custode: $1. Non ho cambiato niente."; exit 1; }
+  [ -e "/sys/class/net/$VPN" ] || ferma "l'interfaccia $VPN non c'è, accendi prima la VPN"
+  ip -4 route show table 7100 2>/dev/null | grep -q "^default.* $VPN" || ferma "manca Table = 7100 nella configurazione di $VPN"
+  # Alcuni kernel non sanno bloccare le interfacce, e systemd lo ignora: provo, invece di fidarmi.
+  systemd-run --quiet --wait --pipe -p RestrictNetworkInterfaces=lo -p WorkingDirectory="$PWD" \
+    python3 -B prepara.py bloccato "$CONF" || ferma "questo sistema non sa bloccare il traffico fuori dalla VPN"
+fi
+
 install -d -m 755 /opt/custode
 install -m 644 academic.py argomenti.py argomenti.json archivio.py cervello.py config.py custode.py fonti.py motore.py riempitivi.py sciop.py siti.py stato.py tracker.py web.py \
   pagina.html pagina.js adotta.html adotta.js carattere.woff2 /opt/custode/
@@ -53,6 +62,19 @@ else
   esac
 fi
 install -m 644 "$NUOVI/custode.service" "$NUOVI/custode-scarica.service" "$NUOVI/custode-riempitivi.service" custode-riempitivi.timer /etc/systemd/system/
+
+AGGIUNTA=/etc/systemd/system/custode-scarica.service.d/vpn.conf
+if [ -n "$VPN" ]; then
+  if ! cmp -s "$NUOVI/vpn.conf" "$AGGIUNTA" || ! cmp -s "$NUOVI/resolv.conf" /etc/custode/resolv.conf; then
+    systemctl stop custode-scarica
+    install -D -m 644 "$NUOVI/vpn.conf" "$AGGIUNTA"
+    install -m 644 "$NUOVI/resolv.conf" /etc/custode/resolv.conf
+  fi
+elif [ -e "$AGGIUNTA" ]; then
+  systemctl stop custode-scarica
+  rm -f "$AGGIUNTA" /etc/custode/resolv.conf
+  for v in 4 6; do for p in 5100 5101; do ip "-$v" rule del pref "$p" 2>/dev/null || true; done; done
+fi
 
 # La regola di adesso resta scritta, così se cambi indirizzo o disinstalli tolgo proprio quella.
 REGOLA="$RETE $INDIRIZZO $PORTA"

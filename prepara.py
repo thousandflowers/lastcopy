@@ -3,13 +3,16 @@
 prepara.py completa CONF             riempie indirizzo e rete se mancano
 prepara.py valori CONF               stampa i valori per lo script
 prepara.py genera CONF CARTELLA      scrive servizi e scarica.json
+prepara.py bloccato CONF             riesce solo se da qui non esce niente in rete
 prepara.py transmission CONF FILE    esce con 3 se le impostazioni di Transmission vanno cambiate
 prepara.py transmission CONF FILE si le cambia (a Transmission fermo: quando si spegne riscrive il file)
 """
 import ipaddress
 import json
 import os
+import pwd
 import re
+import socket
 import subprocess
 import sys
 
@@ -81,6 +84,24 @@ def genera(casa, dove):
             f.write(testo)
 
 
+def genera_vpn(casa, dove, uid):
+    with open(f"{QUI}/custode-vpn.conf", encoding="utf-8") as f:
+        testo = f.read().replace("@VPN@", casa.vpn).replace("@UID@", str(uid))
+    for nome, contenuto in (("vpn.conf", testo), ("resolv.conf", f"nameserver {casa.vpn_dns}\n")):
+        with open(f"{dove}/{nome}", "w", encoding="utf-8") as f:
+            f.write(contenuto)
+
+
+def bloccato():
+    """True se da qui non esce niente. Il pacchetto è per un indirizzo riservato agli esempi: non arriva a nessuno."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.sendto(b"x", ("192.0.2.1", 9))
+        except PermissionError:
+            return True
+    return False
+
+
 def aggiorna_transmission(impostazioni, casa):
     """Le impostazioni nuove, None se vanno già bene. I nomi hanno - oppure _ a seconda della versione."""
     nuove = dict(impostazioni)
@@ -95,9 +116,13 @@ def main(cosa, conf, *resto):
         return completa(conf)
     casa = leggi_casa(conf)
     if cosa == "valori":  # leggi_casa lascia passare solo caratteri innocui per la shell
-        print(f"INDIRIZZO={casa.indirizzo} PORTA={casa.porta} RETE={casa.rete} DISCO={casa.disco}")
+        print(f"INDIRIZZO={casa.indirizzo} PORTA={casa.porta} RETE={casa.rete} DISCO={casa.disco} VPN={casa.vpn}")
     elif cosa == "genera":
         genera(casa, *resto)
+        if casa.vpn:
+            genera_vpn(casa, *resto, pwd.getpwnam("custode").pw_uid)
+    elif cosa == "bloccato":
+        sys.exit(0 if bloccato() else 1)
     elif cosa == "transmission":
         with open(resto[0], encoding="utf-8") as f:
             nuove = aggiorna_transmission(json.load(f), casa)

@@ -94,7 +94,8 @@ def servizio():
     segreti = leggi_segreti(f"{CONF}/segreti.conf")
     chiave = segreti["academic"]
     motore = Transmission(SOCKET, casa.cartella, scarica=partial(scarica_torrent, cookie=chiave),
-                          annuncio=partial(annuncio_personale, cookie=chiave) if chiave else None)
+                          annuncio=partial(annuncio_personale, cookie=chiave) if chiave else None,
+                          vpn=casa.vpn)
     cv = Cervello(Archivio(f"{DATI}/custode.db"), motore, ntfy(segreti["canale_ntfy"]), partial(spazio, casa.disco),
                   leggi_conf(f"{CONF}/custode.conf"))
     server = crea_server((casa.indirizzo, casa.porta), cv, segreti["password"], [casa.rete])

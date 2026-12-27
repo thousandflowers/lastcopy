@@ -74,6 +74,7 @@ Lo script trova da solo l'indirizzo del computer e la sua rete, e li scrive in `
 | `rete` | Chi può aprirla. Vale anche per la regola del firewall |
 | `disco` | Dove è montato il disco |
 | `porta_torrent` | La porta su cui arrivano gli altri |
+| `vpn`, `vpn_dns` | Facoltativi, vedi [Usare una VPN](#usare-una-vpn) |
 
 Lo script crea l'utente `custode`, installa Transmission se manca, genera la password e avvia i servizi. Attenzione: blocca il servizio di sistema `transmission-daemon`, perché Custode ne usa uno suo.
 
@@ -105,6 +106,25 @@ Se hai cambiato `porta_torrent`, usa quel numero.
 
 La pagina dice com'è andata, alla voce **Raggiungibile da fuori**. Il controllo parte due volte al giorno e lo fa il servizio del progetto Transmission, che per provare la porta vede il tuo indirizzo IP. Se IPv4 resta chiusa anche con la porta aperta, è probabile che il tuo operatore usi un indirizzo condiviso (CGNAT): in quel caso conta su IPv6.
 
+### Usare una VPN
+
+In partenza Custode esce dalla rete di casa. Con una VPN WireGuard i torrent passano solo da lì, e **se la VPN cade non esce più niente**. Per continuare a farti raggiungere scegli un servizio che dà una porta in entrata.
+
+1. Metti il file del tuo servizio in `/etc/wireguard/wg-vpn.conf`. Nella parte `[Interface]` togli la riga `DNS`, segnati l'indirizzo, e aggiungi:
+
+   ```ini
+   Table = 7100
+   PostUp = systemctl --no-block try-restart custode-scarica
+   ```
+
+   La prima riga lascia il resto del Raspberry fuori dalla VPN. La seconda fa ripartire i torrent quando la VPN torna.
+2. Accendila: `sudo systemctl enable --now wg-quick@wg-vpn`
+3. In `/etc/custode/custode.conf`, sezione `[casa]`: `vpn = wg-vpn`, `vpn_dns =` l'indirizzo segnato prima, `porta_torrent =` la porta che ti ha dato il servizio.
+4. Apri quella porta solo sulla VPN: `sudo ufw allow in on wg-vpn to any port PORTA`
+5. Rilancia `sudo sh installa.sh`. Se il blocco non funziona sul tuo sistema, lo script si ferma e lo dice.
+
+Il blocco riguarda i torrent. Le letture dei siti passano dalla VPN quando è accesa, dalla rete di casa quando è spenta. Per tornare indietro svuota `vpn` e rilancia `installa.sh`.
+
 ## Configurazione
 
 Quasi tutto si cambia dalla pagina: spazio, velocità, orari, regole, nomi e fonti. I valori salvati lì hanno la precedenza su `/etc/custode/custode.conf`, che contiene quelli di partenza e viene riletto ogni 5 minuti. Fa eccezione `[casa]`: dopo una modifica rilancia `installa.sh`.
@@ -113,7 +133,7 @@ Le fonti in `vietate` restano spente comunque: si cambiano solo dal file.
 
 ## Sicurezza
 
-- **Senza VPN.** Come con ogni torrent, chi partecipa vede il tuo indirizzo IP.
+- **Senza VPN, in partenza.** Come con ogni torrent, chi partecipa vede il tuo indirizzo IP. Si può [usare una VPN](#usare-una-vpn).
 - La pagina risponde solo alla rete di casa. Guardare è libero, ogni modifica chiede la password.
 - La pagina usa HTTP, non HTTPS: non esporla su internet.
 - Il servizio che decide può solo leggere il disco. Quello che scarica scrive solo nella cartella `custode` del disco.
