@@ -1524,7 +1524,8 @@ class Installazione(unittest.TestCase):
         for storto in ({"indirizzo": "192.168.1.5"}, {"indirizzo": "casa"}, {"rete": "10.0.0.7/24"}, {"porta": 80}, {"porta": "8100;reboot"},
                        {"disco": "/"}, {"disco": "srv"}, {"disco": "/srv/$(reboot)"}, {"disco": "/srv/../etc"}, {"disco": "/srv/mio disco"},
                        {"disco": "/home/pi/disco"}, {"porta_torrent": 70000}, {"vpn": "wg-vpn"}, {"vpn": "lo", "vpn_dns": "10.1.1.1"},
-                       {"vpn": "wg vpn", "vpn_dns": "10.1.1.1"}, {"vpn": "wg-vpn", "vpn_dns": "casa"}):
+                       {"vpn": "wg vpn", "vpn_dns": "10.1.1.1"}, {"vpn": "wg-vpn", "vpn_dns": "casa"},
+                       {"letture_solo_vpn": "si"}, {"vpn": "wg-vpn", "vpn_dns": "10.1.1.1", "letture_solo_vpn": "forse"}):
             with self.subTest(storto):
                 self.assertRaises(ConfigErrata, self.casa, **storto)
 
@@ -1548,6 +1549,9 @@ class Installazione(unittest.TestCase):
         self.assertIn("RestrictNetworkInterfaces=wg-vpn\n", testo)
         self.assertIn("After=wg-quick@wg-vpn.service\n", testo)
         self.assertEqual(testo.count("uidrange 997-997 "), 4)
+        self.assertNotIn("letture.conf", os.listdir(self.d))
+        prepara.genera_vpn(self.casa(vpn="wg-vpn", vpn_dns="10.1.1.1", letture_solo_vpn="si"), self.d, 997)
+        self.assertEqual(self.leggi("letture.conf").count("uidrange 997-997 unreachable"), 2)
 
     def test_transmission_gia_installato_cambia_solo_se_serve(self):
         casa = self.casa()

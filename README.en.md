@@ -79,7 +79,7 @@ The script finds the computer's address and network by itself and writes them to
 | `rete` | The network allowed to open it. Also used for the firewall rule |
 | `disco` | Where the disk is mounted |
 | `porta_torrent` | The port other people connect to |
-| `vpn`, `vpn_dns` | Optional, see [Using a VPN](#using-a-vpn) |
+| `vpn`, `vpn_dns`, `letture_solo_vpn` | Optional, see [Using a VPN](#using-a-vpn) |
 
 The script creates the `custode` user, installs Transmission if it is missing, generates the password and starts the services. Note: it blocks the system's `transmission-daemon` service, because Custode uses its own.
 
@@ -127,7 +127,7 @@ By default Custode uses your home connection. With a WireGuard VPN, torrents onl
 4. Open that port on the VPN only: `sudo ufw allow in on wg-vpn to any port PORT`
 5. Run `sudo sh installa.sh` again. If the block does not work on your system, the script stops and says so.
 
-The block covers the torrents. Site readings go through the VPN when it is up, and through your home connection when it is down. To go back, empty `vpn` and run `installa.sh` again.
+The block covers the torrents. Site readings and alerts go through the VPN when it is up, and through your home connection when it is down. To send them **only** through the VPN, set `letture_solo_vpn = si`: if the VPN drops they stop too, so you will not get the phone alert either. The page stays reachable from home. The `custode-chiave` command always uses your home connection. To go back, empty `vpn` and run `installa.sh` again.
 
 ## Configuration
 
@@ -174,7 +174,7 @@ There are two separate services: `custode` decides and shows the page, `custode-
 | `copia.py` | The nightly copy of the history |
 | `config.py` | Reads and checks `custode.conf` and `segreti.conf` |
 | `chiave.py` | The `custode-chiave` command, for the Academic Torrents account |
-| `custode-vpn.conf` | The VPN block, used only if you set one |
+| `custode-vpn.conf`, `custode-letture.conf` | The VPN block, used only if you set one |
 | `prepara.py` | For `installa.sh`: reads `[casa]` and prepares services and firewall |
 | `riempitivi.py` | Recovers the space used by all-zero files in some torrents |
 

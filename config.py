@@ -22,6 +22,7 @@ class Casa:
     porta_torrent: int
     vpn: str = ""
     vpn_dns: str = ""
+    letture_solo_vpn: bool = False
 
     @property
     def cartella(self):
@@ -116,14 +117,19 @@ def _disco(testo):
     return testo
 
 
-def _vpn(nome, dns):
+def _vpn(nome, dns, letture):
+    if letture.lower() not in ("", "no", "si", "sì"):
+        raise ValueError("letture_solo_vpn deve essere si o no")
+    solo = letture.lower() in ("si", "sì")
     if not nome:
+        if solo:
+            raise ValueError("letture_solo_vpn = si ha bisogno di vpn")
         return {}
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}", nome) or nome == "lo":
         raise ValueError("vpn deve essere il nome di un'interfaccia, per esempio wg-vpn")
     if not dns:
         raise ValueError("con vpn serve anche vpn_dns, l'indirizzo del DNS della VPN")
-    return {"vpn": nome, "vpn_dns": str(ipaddress.IPv4Address(dns))}
+    return {"vpn": nome, "vpn_dns": str(ipaddress.IPv4Address(dns)), "letture_solo_vpn": solo}
 
 
 def leggi_casa(percorso):
@@ -137,7 +143,7 @@ def leggi_casa(percorso):
             raise ValueError("indirizzo non fa parte di rete")
         return Casa(indirizzo=str(indirizzo), porta=_porta(v["porta"]), rete=str(rete),
                     disco=_disco(v["disco"]), porta_torrent=_porta(v["porta_torrent"]),
-                    **_vpn(*(c["casa"].get(k, "").strip() for k in ("vpn", "vpn_dns"))))
+                    **_vpn(*(c["casa"].get(k, "").strip() for k in ("vpn", "vpn_dns", "letture_solo_vpn"))))
     except (OSError, KeyError, ValueError, configparser.Error) as e:
         raise ConfigErrata(f"custode.conf, [casa]: {e}. Correggi e rilancia installa.sh") from e
 

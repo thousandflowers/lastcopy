@@ -77,7 +77,7 @@ Lo script trova da solo l'indirizzo del computer e la sua rete, e li scrive in `
 | `rete` | Chi può aprirla. Vale anche per la regola del firewall |
 | `disco` | Dove è montato il disco |
 | `porta_torrent` | La porta su cui arrivano gli altri |
-| `vpn`, `vpn_dns` | Facoltativi, vedi [Usare una VPN](#usare-una-vpn) |
+| `vpn`, `vpn_dns`, `letture_solo_vpn` | Facoltativi, vedi [Usare una VPN](#usare-una-vpn) |
 
 Lo script crea l'utente `custode`, installa Transmission se manca, genera la password e avvia i servizi. Attenzione: blocca il servizio di sistema `transmission-daemon`, perché Custode ne usa uno suo.
 
@@ -126,7 +126,7 @@ In partenza Custode esce dalla rete di casa. Con una VPN WireGuard i torrent pas
 4. Apri quella porta solo sulla VPN: `sudo ufw allow in on wg-vpn to any port PORTA`
 5. Rilancia `sudo sh installa.sh`. Se il blocco non funziona sul tuo sistema, lo script si ferma e lo dice.
 
-Il blocco riguarda i torrent. Le letture dei siti passano dalla VPN quando è accesa, dalla rete di casa quando è spenta. Per tornare indietro svuota `vpn` e rilancia `installa.sh`.
+Il blocco riguarda i torrent. Le letture dei siti e gli avvisi passano dalla VPN quando è accesa, dalla rete di casa quando è spenta. Per farli passare **solo** dalla VPN metti `letture_solo_vpn = si`: se la VPN cade si fermano anche loro, quindi non ti arriva nemmeno l'avviso sul telefono. La pagina resta raggiungibile da casa. Il comando `custode-chiave` esce sempre dalla rete di casa. Per tornare indietro svuota `vpn` e rilancia `installa.sh`.
 
 ## Configurazione
 
@@ -173,7 +173,7 @@ Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è 
 | `copia.py` | La copia notturna dello storico |
 | `config.py` | Legge e controlla `custode.conf` e `segreti.conf` |
 | `chiave.py` | Il comando `custode-chiave`, per l'account Academic Torrents |
-| `custode-vpn.conf` | Il blocco della VPN, usato solo se la imposti |
+| `custode-vpn.conf`, `custode-letture.conf` | Il blocco della VPN, usato solo se la imposti |
 | `prepara.py` | Per `installa.sh`: legge `[casa]` e prepara servizi e firewall |
 | `riempitivi.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
 

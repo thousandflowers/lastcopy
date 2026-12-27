@@ -77,6 +77,14 @@ elif [ -e "$AGGIUNTA" ]; then
   for v in 4 6; do for p in 5100 5101; do ip "-$v" rule del pref "$p" 2>/dev/null || true; done; done
 fi
 
+LETTURE=/etc/systemd/system/custode.service.d/letture.conf
+if [ -e "$NUOVI/letture.conf" ]; then
+  install -D -m 644 "$NUOVI/letture.conf" "$LETTURE"
+elif [ -e "$LETTURE" ]; then
+  rm -f "$LETTURE"
+  for v in 4 6; do ip "-$v" rule del pref 5102 2>/dev/null || true; done
+fi
+
 # La regola di adesso resta scritta, così se cambi indirizzo o disinstalli tolgo proprio quella.
 REGOLA="$RETE $INDIRIZZO $PORTA"
 if [ -e /etc/custode/firewall ] && [ "$(cat /etc/custode/firewall)" != "$REGOLA" ]; then
