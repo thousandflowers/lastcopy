@@ -1212,6 +1212,21 @@ class FileRovinati(Base):
             self.cv.giro(dopo + 1200 + i * ORA)
         self.assertEqual((self.m.tolti, self.scelti("custodito")), ([], ["a", "b"]))
 
+    def test_interrotto_da_una_pausa_non_vale(self):
+        dopo = self.ora + 300 + 30 * GIORNO
+        for ferma, riparti in (("pausa", "riprendi"), ("ferma", "riparti")):
+            self.cv.giro(dopo)
+            self.assertEqual(self.m.riletti[-1], "a")
+            self.cv.comando(ferma, "a", dopo + 60)
+            self.m.dentro["a"]["in_controllo"] = False  # Transmission, fermandosi, smette di rileggere
+            self.cv.giro(dopo + 300)
+            self.cv.comando(riparti, "a", dopo + 400)
+            self.assertIsNone(self.voce("a", dopo)["controllato"])
+            self.m.dentro["b"]["in_controllo"] = False
+            self.cv.a.scrivi("UPDATE scelte SET in_controllo=NULL")
+            self.m.dentro["a"]["in_controllo"] = False
+            dopo += 600
+
     def test_mai_in_pausa_o_se_spento(self):
         self.cv.fonti.salva_preferenze({"ricontrollo": "0"})
         self.cv.giro(self.ora + 90 * GIORNO)

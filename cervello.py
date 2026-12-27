@@ -345,6 +345,8 @@ class Cervello:
                                        self.fonti.preferenze()["download"])
                     self._aggiorna_custoditi(ora, 0 if poco or self.in_pausa() else passati)
                     self._firma()
+                    # Fermarlo interrompe la rilettura: quella non vale, si rifà.
+                    self.a.scrivi("UPDATE scelte SET in_controllo=NULL WHERE in_controllo AND (pausa OR ?)", int(guasto or self.in_pausa()))
                     if not (guasto or self.in_pausa()):
                         self._ricontrolla(ora)
                     if not self.in_pausa():
