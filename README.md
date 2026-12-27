@@ -27,6 +27,21 @@ Si sceglie dalla pagina, anche fonte per fonte:
 - **Più numerosi:** prima i più piccoli.
 - **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.
 
+### Quanto condivide
+
+- **Finché servono** (di partenza): fino a quando l'archivio è al sicuro, come al punto 5.
+- **Per sempre:** non propone mai di lasciarlo.
+- **Fino a un obiettivo:** fino a ridare un certo numero di volte il suo peso. In partenza tiene comunque gli archivi ancora rari.
+
+### Quando ti avvisa
+
+La pagina mostra sempre lo stato. Sul telefono arriva un avviso se:
+
+- c'è una proposta o una scelta da guardare;
+- il disco non risponde, ha segnato errori o è quasi pieno;
+- ci sono file rovinati;
+- il download è fermo, SciOp non risponde da un giorno, o lo storico non viene copiato da tre giorni.
+
 ### Cosa non fa
 
 - Non prende niente da fonti spente o vietate.
@@ -63,9 +78,15 @@ La pagina `/adotta` fa tre domande (cosa ti interessa, quanto spazio hai, come v
 
 Serve un Linux con systemd, `apt` e `ufw` (per esempio Raspberry Pi OS), Python 3 e un disco sempre montato (in partenza `/srv/storage`).
 
-Dalla cartella del codice, sul Raspberry:
+In partenza Custode usa fino a 200 GB e ne lascia liberi 50. Se il disco è più piccolo, abbassa i valori dalla pagina.
+
+Provato su un Raspberry Pi 3B e su una macchina virtuale con Debian 13.
+
+Sul Raspberry:
 
 ```sh
+git clone https://github.com/thousandflowers/custode.git
+cd custode
 sudo sh installa.sh
 ```
 
@@ -79,7 +100,9 @@ Lo script trova da solo l'indirizzo del computer e la sua rete, e li scrive in `
 | `porta_torrent` | La porta su cui arrivano gli altri |
 | `vpn`, `vpn_dns`, `letture_solo_vpn` | Facoltativi, vedi [Usare una VPN](#usare-una-vpn) |
 
-Lo script crea l'utente `custode`, installa Transmission se manca, genera la password e avvia i servizi. Attenzione: blocca il servizio di sistema `transmission-daemon`, perché Custode ne usa uno suo.
+Lo script crea l'utente `custode`, installa Transmission se manca, genera la password e avvia i servizi.
+
+**Se usi già Transmission:** lo script blocca il servizio di sistema `transmission-daemon`, perché Custode ne usa uno suo. Il tuo continua fino al prossimo riavvio, poi non riparte. Per riaverlo: `sudo systemctl unmask transmission-daemon`. Le versioni in Docker non vengono toccate.
 
 Per leggere la password della pagina:
 
@@ -89,13 +112,13 @@ sudo grep password /etc/custode/segreti.conf
 
 Infine apri l'indirizzo che lo script stampa alla fine. Le prime proposte arrivano dopo circa un giorno di letture.
 
-Per aggiornare, copia il codice nuovo e rilancia `installa.sh`: configurazione, password e archivi restano.
+Per aggiornare: `git pull`, poi di nuovo `sudo sh installa.sh`. Configurazione, password e archivi restano, e lo storico viene copiato prima del cambio.
 
 ### Facoltativo
 
 - **Account Academic Torrents:** `sudo custode-chiave` chiede la chiave API, la prova e la salva. I torrent custoditi risultano così ospitati dal tuo account.
 - **Avvisi sul telefono:** in `/etc/custode/segreti.conf`, `canale_ntfy` è il canale da seguire nell'app [ntfy](https://ntfy.sh). Gli avvisi sono frasi fisse, senza nomi di archivi.
-- **Connessioni in arrivo:** vedi sotto.
+- **Connessioni in arrivo:** vedi [Farsi raggiungere da fuori](#farsi-raggiungere-da-fuori).
 
 ### Farsi raggiungere da fuori
 
@@ -126,7 +149,11 @@ In partenza Custode esce dalla rete di casa. Con una VPN WireGuard i torrent pas
 4. Apri quella porta solo sulla VPN: `sudo ufw allow in on wg-vpn to any port PORTA`
 5. Rilancia `sudo sh installa.sh`. Se il blocco non funziona sul tuo sistema, lo script si ferma e lo dice.
 
-Il blocco riguarda i torrent. Le letture dei siti e gli avvisi passano dalla VPN quando è accesa, dalla rete di casa quando è spenta. Per farli passare **solo** dalla VPN metti `letture_solo_vpn = si`: se la VPN cade si fermano anche loro, quindi non ti arriva nemmeno l'avviso sul telefono. La pagina resta raggiungibile da casa. Il comando `custode-chiave` esce sempre dalla rete di casa. Per tornare indietro svuota `vpn` e rilancia `installa.sh`.
+Quando la VPN torna, i torrent ripartono da soli in una ventina di secondi.
+
+Il blocco riguarda i torrent. Le letture dei siti e gli avvisi passano dalla VPN quando è accesa, dalla rete di casa quando è spenta. Per farli passare **solo** dalla VPN metti `letture_solo_vpn = si`: se la VPN cade si fermano anche loro, quindi non ti arriva nemmeno l'avviso sul telefono. La pagina resta raggiungibile da casa. Il comando `custode-chiave` esce sempre dalla rete di casa.
+
+Per tornare indietro svuota `vpn`, rimetti `letture_solo_vpn = no` e rilancia `installa.sh`.
 
 ## Configurazione
 
@@ -144,7 +171,15 @@ sudo install -m 600 -o custode -g custode /srv/storage/custode-copie/custode-AAA
 sudo systemctl start custode
 ```
 
-Non contengono password né chiavi: quelle stanno in `segreti.conf`, da salvare a parte.
+Se il disco è montato altrove, cambia il percorso. Le copie non contengono password né chiavi: quelle stanno in `segreti.conf`, da salvare a parte.
+
+## Se qualcosa non va
+
+- **La pagina non si apre:** `systemctl status custode`, poi `journalctl -u custode -n 30`.
+- **"Download spento":** `systemctl status custode-scarica`. Se usi la VPN, controlla anche `systemctl status wg-quick@wg-vpn`.
+- **"Il disco non risponde":** `journalctl -u custode -n 30` dice perché: staccato, non montato o in sola lettura. Riattaccato e montato il disco, Custode riparte da solo.
+- **"Il disco ha segnato degli errori":** salva ciò che ti serve, poi controlla il disco da smontato con `fsck`.
+- **Nessuna proposta:** è normale nel primo giorno. Dopo, guarda se le fonti accese hanno archivi rari e se c'è spazio.
 
 ## Sicurezza
 

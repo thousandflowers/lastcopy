@@ -29,6 +29,21 @@ You choose this on the page, even source by source:
 - **Più numerosi** (most items): smallest first.
 - **Più utili per GB** (most useful per GB): weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
 
+### How long it shares
+
+- **Finché servono** (while needed, the default): until the archive is safe, as in step 5.
+- **Per sempre** (forever): it never proposes letting it go.
+- **Fino a un obiettivo** (up to a target): until it has given back its size a certain number of times. By default it still keeps archives that are rare.
+
+### When it alerts you
+
+The page always shows the current state. You get a phone alert if:
+
+- there is a proposal or a choice to look at;
+- the disk does not respond, has recorded errors or is almost full;
+- some files are damaged;
+- downloading has stopped, SciOp has not answered for a day, or the history has not been backed up for three days.
+
 ### What it does not do
 
 - It takes nothing from sources that are off or forbidden.
@@ -65,9 +80,15 @@ The `/adotta` page asks three questions (what interests you, how much space you 
 
 You need Linux with systemd, `apt` and `ufw` (for example Raspberry Pi OS), Python 3, and a disk that is always mounted (`/srv/storage` by default).
 
-From the code folder, on the Raspberry Pi:
+By default Custode uses up to 200 GB and keeps 50 GB free. If your disk is smaller, lower the values from the page.
+
+Tested on a Raspberry Pi 3B and on a virtual machine with Debian 13.
+
+On the Raspberry Pi:
 
 ```sh
+git clone https://github.com/thousandflowers/custode.git
+cd custode
 sudo sh installa.sh
 ```
 
@@ -81,7 +102,9 @@ The script finds the computer's address and network by itself and writes them to
 | `porta_torrent` | The port other people connect to |
 | `vpn`, `vpn_dns`, `letture_solo_vpn` | Optional, see [Using a VPN](#using-a-vpn) |
 
-The script creates the `custode` user, installs Transmission if it is missing, generates the password and starts the services. Note: it blocks the system's `transmission-daemon` service, because Custode uses its own.
+The script creates the `custode` user, installs Transmission if it is missing, generates the password and starts the services.
+
+**If you already use Transmission:** the script blocks the system's `transmission-daemon` service, because Custode uses its own. Yours keeps running until the next reboot, then does not start again. To get it back: `sudo systemctl unmask transmission-daemon`. Docker versions are not touched.
 
 To read the page password:
 
@@ -91,7 +114,7 @@ sudo grep password /etc/custode/segreti.conf
 
 Then open the address the script prints at the end. The first proposals arrive after about a day of readings.
 
-To update, copy the new code and run `installa.sh` again. Settings, password and archives stay.
+To update: `git pull`, then `sudo sh installa.sh` again. Settings, password and archives stay, and the history is backed up before the change.
 
 ### Optional
 
@@ -127,7 +150,11 @@ By default Custode uses your home connection. With a WireGuard VPN, torrents onl
 4. Open that port on the VPN only: `sudo ufw allow in on wg-vpn to any port PORT`
 5. Run `sudo sh installa.sh` again. If the block does not work on your system, the script stops and says so.
 
-The block covers the torrents. Site readings and alerts go through the VPN when it is up, and through your home connection when it is down. To send them **only** through the VPN, set `letture_solo_vpn = si`: if the VPN drops they stop too, so you will not get the phone alert either. The page stays reachable from home. The `custode-chiave` command always uses your home connection. To go back, empty `vpn` and run `installa.sh` again.
+When the VPN comes back, the torrents restart by themselves in about twenty seconds.
+
+The block covers the torrents. Site readings and alerts go through the VPN when it is up, and through your home connection when it is down. To send them **only** through the VPN, set `letture_solo_vpn = si`: if the VPN drops they stop too, so you will not get the phone alert either. The page stays reachable from home. The `custode-chiave` command always uses your home connection.
+
+To go back, empty `vpn`, set `letture_solo_vpn = no` and run `installa.sh` again.
 
 ## Configuration
 
@@ -145,7 +172,15 @@ sudo install -m 600 -o custode -g custode /srv/storage/custode-copie/custode-YYY
 sudo systemctl start custode
 ```
 
-They contain no passwords or keys: those are in `segreti.conf`, which you should save separately.
+If your disk is mounted elsewhere, change the path. The copies contain no passwords or keys: those are in `segreti.conf`, which you should save separately.
+
+## If something goes wrong
+
+- **The page does not open:** `systemctl status custode`, then `journalctl -u custode -n 30`.
+- **"Download spento" (downloads off):** `systemctl status custode-scarica`. If you use a VPN, also check `systemctl status wg-quick@wg-vpn`.
+- **"Il disco non risponde" (the disk does not respond):** `journalctl -u custode -n 30` says why: unplugged, not mounted or read-only. Once the disk is plugged in and mounted again, Custode restarts by itself.
+- **"Il disco ha segnato degli errori" (the disk recorded errors):** save what you need, then check the disk with `fsck` while it is unmounted.
+- **No proposals:** this is normal on the first day. After that, check whether your sources have rare archives and whether there is space.
 
 ## Security
 
