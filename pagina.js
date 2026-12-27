@@ -190,7 +190,7 @@ function vesti(e, t, i) {
   const d = q('.det');
   d.hidden = !aperta;
   if (aperta && t.mia) testo(d.lastChild, storico(t));
-  if (aperta) testo(d.firstChild, `<p>${motivo(t)}</p><p class="m">${esc(t.file)}, <a href="${esc(t.link)}" target="_blank" rel="noreferrer">apri su SciOp</a></p>`);
+  if (aperta) testo(d.firstChild, `<p>${motivo(t)}</p><p class="m">${esc(t.file)}, <a href="${esc(t.link)}" target="_blank" rel="noreferrer">apri su ${esc(t.fonte)}</a></p>`);
 }
 function scorri(cambia) {
   const chi = [...lista.children, ...D.querySelectorAll('.sotto')].filter(e => !e._via);

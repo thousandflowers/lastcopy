@@ -6,6 +6,8 @@ import socket
 import urllib.parse
 import urllib.request
 
+from academic import PREFISSO
+
 SOCKET = "/run/custode-scarica/rpc.sock"
 CARTELLA = "/srv/storage/custode"
 TORRENT_MASSIMO = 50_000_000  # byte del file .torrent
@@ -56,7 +58,9 @@ def _prendi(url):
         return risposta.read(TORRENT_MASSIMO + 1)
 
 
-def scarica_torrent(s, base="https://sciop.net"):
+def scarica_torrent(s, base="https://sciop.net", academic="https://academictorrents.com"):
+    if s.get("raccolta", "").startswith(PREFISSO):
+        return _controlla(_prendi(f"{academic}/download/{urllib.parse.quote(s['hash'])}.torrent"))
     try:
         t = json.loads(_prendi(f"{base}/api/v1/uploads/{urllib.parse.quote(s['corto'])}"))["torrent"]
         # L'indirizzo usa il codice v2 quando c'è, anche se lo sciame si riconosce dal v1.
@@ -64,6 +68,10 @@ def scarica_torrent(s, base="https://sciop.net"):
         dati = _prendi(f"{base}/torrents/{urllib.parse.quote(codice)}/{urllib.parse.quote(nome)}")
     except (ValueError, KeyError, TypeError, AttributeError) as e:
         raise MotoreErrore(f"SciOp: risposta inattesa, {type(e).__name__}") from e
+    return _controlla(dati)
+
+
+def _controlla(dati):
     if len(dati) > TORRENT_MASSIMO or not dati.startswith(b"d"):
         raise MotoreErrore("file .torrent non valido")
     return dati
@@ -116,7 +124,7 @@ class Transmission:
         if t.get("hashString") != scelta["hash"]:
             if nuovo:
                 self.rimuovi(nuovo["hashString"])
-            raise MotoreErrore("SciOp ha dato un torrent diverso da quello scelto")
+            raise MotoreErrore("il torrent ricevuto è diverso da quello scelto")
 
     def rimuovi(self, hash_):
         """Toglie il torrent e SOLO i suoi file, che stanno in una cartella tutta sua."""

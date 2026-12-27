@@ -12,6 +12,8 @@ import urllib.parse
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import academic
+import custode
 import sciop
 import stato
 from archivio import Archivio
@@ -481,6 +483,70 @@ class TransmissionVero(unittest.TestCase):
 
     def test_spento(self):
         self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste").pronto)
+
+
+class Academic(Base):
+    """Un sito finto che risponde come academictorrents.com."""
+    H = "8b89d5825ca251ea355277d1f6e014891aa24875"
+    CSV = ("TYPE,NAME,INFOHASH,SIZEBYTES,MIRRORS,DOWNLOADERS,TIMESCOMPLETED,DATEADDED,DATEMODIFIED\n"
+           f'Dataset,"Marte, mosaico",{H.upper()},45537078919,3,2,304,1,2\n'
+           "Dataset,rotto,zzz,10,1,0,0,1,2\nDataset,senza numero,8b202f57d4bf3304c10fcd11bdee224c3a9ff16f,5,?,0,0,1,2\n")
+
+    def setUp(self):
+        super().setUp()
+        self.pagine, prova = {"/collection/nasa.csv": self.CSV, f"/download/{self.H}.torrent": "d4:infoe"}, self
+
+        class G(BaseHTTPRequestHandler):
+            def do_GET(self):
+                corpo = prova.pagine.get(self.path)
+                self.send_response(200 if corpo is not None else 404)
+                self.end_headers()
+                self.wfile.write((corpo or "").encode())
+
+            def log_message(self, *a):
+                pass
+        s = ThreadingHTTPServer(("127.0.0.1", 0), G)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        self.base = f"http://127.0.0.1:{s.server_port}"
+
+    def leggi(self, *approvate):
+        return academic.leggi(approvate, self.base, 0)
+
+    def test_legge_solo_le_sue_e_scarta_le_righe_rotte(self):
+        voci, raccolte = self.leggi("academic/nasa", RACC)
+        self.assertEqual([(v["hash"], v["seeder"], v["attesa"], v["nome"]) for v in voci],
+                         [(self.H, 3, 2, "Marte, mosaico"), ("8b202f57d4bf3304c10fcd11bdee224c3a9ff16f", None, 0, "senza numero")])
+        self.assertEqual([r["slug"] for r in raccolte], ["academic/nasa"])
+        self.assertEqual(self.leggi(RACC), ([], []))
+
+    def test_errore_se_manca_o_cambia_formato(self):
+        self.assertRaises(academic.AcademicErrore, self.leggi, "academic/nasa", "academic/assente")
+        self.pagine["/collection/nasa.csv"] = "<html>manutenzione</html>"
+        self.assertRaises(academic.AcademicErrore, self.leggi, "academic/nasa")
+
+    def test_insieme_a_sciop(self):
+        vera = academic.leggi
+        self.addCleanup(setattr, academic, "leggi", vera)
+        academic.leggi = lambda _: ([up("a", 9, raccolta="academic/nasa"), up("b", 1, raccolta="academic/nasa")], [])
+        uploads, _ = custode.con_academic(self.cv, [up("a", 1)], [])
+        self.assertEqual([(u["hash"], u["seeder"]) for u in uploads], [("a", 1), ("b", 1)])
+
+        def giu(_):
+            raise academic.AcademicErrore("spento")
+        academic.leggi = giu
+        self.assertEqual(len(custode.con_academic(self.cv, [up("a", 1)], [])[0]), 1)
+        self.assertIn("spento", stato.costruisci(self.cv, T0)["errore"])
+
+    def test_scarica_il_file_e_mostra_il_link_giusto(self):
+        s = {"hash": self.H, "corto": self.H, "raccolta": "academic/nasa"}
+        self.assertEqual(scarica_torrent(s, academic=self.base), b"d4:infoe")
+        self.cv.partenza = replace(CONF, approvate=frozenset({"academic/nasa", RACC}))
+        self.letture(*[[up("a", 1, raccolta="academic/nasa"), up("b", 1)]] * 5)
+        voci = {v["id"]: (v["fonte"], v["link"]) for v in stato.costruisci(self.cv, T0 + 24 * ORA)["prossimi"]}
+        self.assertEqual(voci, {"a": ("Academic Torrents", "https://academictorrents.com/details/a"),
+                                "b": ("SciOp", "https://sciop.net/uploads/b")})
 
 
 class Collegati(Base):

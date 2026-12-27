@@ -4,6 +4,7 @@ import datetime
 from dataclasses import replace
 
 from cervello import GIORNO, ORA, OGNI_LETTURA
+from academic import PREFISSO
 from motore import MotoreErrore
 
 
@@ -13,6 +14,12 @@ GIORNI_RETE = 30
 
 def _iso(ts):
     return datetime.datetime.fromtimestamp(ts).astimezone().isoformat(timespec="minutes") if ts else None
+
+
+def _fonte(t):
+    if t["raccolta"].startswith(PREFISSO):
+        return {"fonte": "Academic Torrents", "link": f"https://academictorrents.com/details/{t['hash']}"}
+    return {"fonte": "SciOp", "link": f"https://sciop.net/uploads/{t['corto']}"}
 
 
 def _spazio(c):
@@ -38,7 +45,7 @@ def costruisci(cv, ora):
         def _voce(t, **altro):
             return {"id": t["hash"], "nome": t["leggibile"] or t["nome"], "file": t["nome"], "byte": t["byte"],
                     "raccolta": cv.conf.nomi.get(t["raccolta"]) or t["titolo"] or t["raccolta"],
-                    "link": f"https://sciop.net/uploads/{t['corto']}", "seeder": a.ultimo_seeder(t["hash"]),
+                    **_fonte(t), "seeder": a.ultimo_seeder(t["hash"]),
                     "in_attesa": adesso.get(t["hash"], {}).get("attesa", 0), **altro}
         vpn = ("attiva" if cv.motore.vpn else "senza VPN") if pronto else ("non attiva" if cv.motore.configurato else "non ancora scelta")
         prima = a.una("SELECT MIN(ts) ts, COUNT(*) n FROM letture")
@@ -67,7 +74,7 @@ def costruisci(cv, ora):
             "acceso": pronto,
             "modalita": "automatico" if cv.conf.automatico else "proponi",
             "pausa": cv.in_pausa(),
-            "errore": a.nota("errore_config") or a.nota("errore_sciop") or None,
+            "errore": a.nota("errore_config") or a.nota("errore_sciop") or a.nota("errore_academic") or None,
             "letture": prima["n"],
             "ultima_lettura": _iso(ultima and ultima["ts"]),
             "prossima_lettura": _iso(ultima and ultima["ts"] + OGNI_LETTURA),

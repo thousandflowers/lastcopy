@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.request
 
+import academic
 import sciop
 import stato
 from archivio import Archivio
@@ -47,6 +48,20 @@ def ntfy(canale):
     return avvisa
 
 
+def con_academic(cv, uploads, raccolte):
+    """Aggiunge Academic Torrents. Se non risponde si va avanti con SciOp: le sue proposte tornano alla lettura dopo."""
+    try:
+        altri, collezioni = academic.leggi(cv.conf.approvate)
+        cv.a.annota("errore_academic", "")
+    except academic.AcademicErrore as e:
+        log.warning("Academic Torrents non letto: %s", e)
+        cv.a.annota("errore_academic", f"Academic Torrents non letto, {e}")
+        return uploads, raccolte
+    # Lo stesso torrent può stare in tutti e due: vale SciOp, che controlla più tracker.
+    gia = {u["hash"] for u in uploads}
+    return uploads + [u for u in altri if u["hash"] not in gia], raccolte + collezioni
+
+
 def un_giro(cv):
     ora = time.time()
     try:
@@ -57,7 +72,7 @@ def un_giro(cv):
         cv.a.annota("errore_config", e)
     if cv.lettura_dovuta(ora):
         try:
-            uploads, raccolte = sciop.leggi()
+            uploads, raccolte = con_academic(cv, *sciop.leggi())
             cv.lettura_riuscita(ora, uploads, raccolte)
             log.info("lettura salvata: %d torrent", len(uploads))
         except sciop.SciopErrore as e:
