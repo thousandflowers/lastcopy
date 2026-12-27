@@ -82,6 +82,8 @@ def costruisci(cv, ora):
             "spazio": {"libero_sul_disco": cv.libero(), "minimo_libero": cv.conf.liberi_minimi,
                        "occupato_o_promesso": sum(s["byte"] for s in impegnati), "massimo": cv.conf.massimo_totale},
             "caricati_in_tutto": a.una("SELECT COALESCE(SUM(caricati),0) n FROM scelte")["n"],
+            "preferenze": {**cv.fonti.preferenze(), "automatico": cv.conf.automatico},
+            "fonti_accese": len(cv.conf.approvate),
             "impostazioni": {"valori": _spazio(cv.conf), "partenza": _spazio(cv.partenza),
                              "cambiate": bool(cv.scelti_da_te), "capienza_disco": cv.disco()[1]},
             "da_lasciare_per_spazio": [_voce(s, altri_custodi=cv.altri_custodi(s, ora), detto_si=bool(s["si_lascio"]))

@@ -542,7 +542,7 @@ class Academic(Base):
         self.assertEqual(self.leggi(RACC), ([], []))
 
     def test_errore_se_manca_o_cambia_formato(self):
-        self.assertRaises(academic.AcademicErrore, self.leggi, "academic/nasa", "academic/assente")
+        self.assertEqual(len(self.leggi("academic/nasa", "academic/assente")[0]), 2)  # cancellata: si salta
         self.pagine["/collection/nasa.csv"] = "<html>manutenzione</html>"
         self.assertRaises(academic.AcademicErrore, self.leggi, "academic/nasa")
 
@@ -606,6 +606,109 @@ class Academic(Base):
         voci = {v["id"]: (v["fonte"], v["link"]) for v in stato.costruisci(self.cv, T0 + 24 * ORA)["prossimi"]}
         self.assertEqual(voci, {"a": ("Academic Torrents", "https://academictorrents.com/details/a"),
                                 "b": ("SciOp", "https://sciop.net/uploads/b")})
+
+
+class FontiEModalita(Base):
+    ALTRA = "noaa-altra"
+
+    def pronta(self, *uploads, conf=CONF):
+        self.cv.partenza = conf
+        for i in range(5):
+            self.cv.lettura_riuscita(T0 + i * 6 * ORA, list(uploads), [{"slug": s, "titolo": s, "minaccia": "", "fonte_online": 1}
+                                                                       for s in (RACC, self.ALTRA)])
+        return T0 + 24 * ORA
+
+    def cambia(self, azione, ora=T0 + 24 * ORA, **d):
+        return self.cv.cambia_fonti(azione, d, ora)
+
+    def test_modalita_di_scelta(self):
+        self.pronta(up("raro", 1, 9), up("cercato", 3, 8, 50), up("piccolo", 2, 1))
+        self.assertEqual(self.scelti(), ["raro", "cercato", "piccolo"][:1] + ["cercato", "piccolo"])
+        self.cambia("preferenze", scelta="richiesti")
+        self.assertEqual(self.scelti()[0], "cercato")
+        self.cambia("preferenze", scelta="numerosi")
+        self.assertEqual(self.scelti(), ["piccolo", "cercato", "raro"])
+        for storto in ({"scelta": "x"}, {"seed": ""}, {"obiettivo": "0"}, {"obiettivo": "nan"}, {"obiettivo": "101"}, {"automatico": "1"}):
+            self.assertRaises(ConfigErrata, self.cambia, "preferenze", **storto)
+
+    def test_modalita_per_fonte_si_alternano(self):
+        self.pronta(up("a1", 1, 9), up("a2", 1, 10), up("b1", 3, 1, raccolta=self.ALTRA), up("b2", 1, 5, raccolta=self.ALTRA))
+        self.assertEqual(self.scelti(), ["a1", "a2"])
+        self.assertEqual(self.cambia("fonte", id=self.ALTRA, accesa="si"), "Fonte accesa")
+        self.cambia("scelta_fonte", id=self.ALTRA, scelta="numerosi")
+        self.assertEqual(self.scelti(), ["a1", "b1", "a2", "b2"])
+        self.cambia("fonte", id=RACC, accesa="no")
+        self.assertEqual(self.scelti(), ["b1", "b2"])
+        self.assertRaises(ConfigErrata, self.cambia, "fonte", id="inventata", accesa="si")
+        self.assertRaises(ConfigErrata, self.cambia, "scelta_fonte", id=RACC, scelta="boh")
+
+    def test_vietata_non_si_accende(self):
+        self.pronta(up("b", 1, raccolta=self.ALTRA), conf=replace(CONF, vietate=frozenset({self.ALTRA})))
+        self.assertRaises(ConfigErrata, self.cambia, "fonte", id=self.ALTRA, accesa="si")
+
+    def test_condivisione(self):
+        ora = self.custodisci(seeder=3)
+        self.m.dentro["a"].update(mancano=0, caricati=3 * GB)
+        self.letture(*[[up("a", 3)]] * 1, da=ora + 300)
+        self.cv.giro(ora + 600)
+        puo = lambda: self.cv.puo_andare(self.cv.a.scelte("custodito")[0], ora + 600)
+        self.assertFalse(puo())
+        self.cambia("preferenze", seed="obiettivo", obiettivo="2,5")
+        self.assertFalse(puo())  # ridato il triplo, ma restano solo 2 altre copie
+        self.cambia("preferenze", tieni_rari="no")
+        self.assertTrue(puo())
+        self.cambia("preferenze", obiettivo="4")
+        self.assertFalse(puo())
+        self.cambia("preferenze", seed="sempre", obiettivo="1")
+        self.assertFalse(puo())
+
+    def test_fai_da_solo(self):
+        ora = self.pronta(up("a", 1))
+        self.cv.giro(ora)
+        self.assertEqual(self.scelti("custodito"), [])
+        self.cambia("preferenze", automatico="si")
+        self.cv.giro(ora + 1)
+        self.assertEqual(self.scelti("custodito"), ["a"])
+
+    def test_link(self):
+        r = self.cv.fonti.riconosci
+        self.assertEqual(r("https://academictorrents.com/collection/nasa-datasets"), "academic/nasa-datasets")
+        self.assertEqual(r(" academictorrents.com/collection/space-data--image-archives.csv?x=1 "), "academic/space-data--image-archives")
+        self.assertEqual(r("https://sciop.net/datasets/noaa-altra/"), "noaa-altra")
+        for storto in ("", "nasa", "https://altro.com/collection/x", "https://academictorrents.com.altro.com/collection/x",
+                       "https://academictorrents.com/collection/../login.php", "file:///etc/passwd"):
+            self.assertRaises(ConfigErrata, r, storto)
+
+    def test_catalogo_e_aggiungi(self):
+        veri = academic.catalogo, academic.collezione
+        self.addCleanup(lambda: (setattr(academic, "catalogo", veri[0]), setattr(academic, "collezione", veri[1])))
+        academic.catalogo = lambda: [{"slug": "academic/x", "titolo": "X", "descrizione": "prova", "torrent": 2}]
+        chieste = []
+
+        def collezione(slug):
+            chieste.append(slug)
+            if slug == "academic/assente":
+                raise academic.Sparita("x")
+            return [up("a", 1, 2), up("b", 9, 3)]
+        academic.collezione = collezione
+        self.pronta(up("c", 2, 4))
+        for i in range(4):
+            self.cv.fonti.aggiorna_catalogo(T0 + i)
+        self.assertEqual(chieste, ["academic/x"])
+        self.cambia("aggiungi_fonte", link="https://academictorrents.com/collection/nuova")
+        self.assertRaises(ConfigErrata, self.cambia, "aggiungi_fonte", link="https://academictorrents.com/collection/assente")
+        voci = {f["id"]: (f["rari"], f["rari_gb"], f["accesa"]) for f in self.cv.fonti.elenco(self.cv.conf)}
+        self.assertEqual(voci, {RACC: (1, 4.0, True), "academic/x": (1, 2.0, False), "academic/nuova": (1, 2.0, True)})
+
+    def test_legge_la_pagina_del_catalogo(self):
+        riga = ('<tr><td><a href="/collection/nasa"><b>Dati &amp; NASA</b></a><div class="coll-descr">Marte <b>e</b> Luna</div></td>'
+                "<td>2020-09-04</td><td>13</td><td>215.82GB</td></tr>")
+        vero = academic._prendi
+        self.addCleanup(setattr, academic, "_prendi", vero)
+        academic._prendi = lambda url: riga
+        self.assertEqual(academic.catalogo(), [{"slug": "academic/nasa", "titolo": "Dati & NASA", "descrizione": "Marte e Luna", "torrent": 13}])
+        academic._prendi = lambda url: "<html>"
+        self.assertRaises(academic.AcademicErrore, academic.catalogo)
 
 
 class Collegati(Base):

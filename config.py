@@ -13,6 +13,7 @@ class ConfigErrata(ValueError):
 @dataclass(frozen=True)
 class Conf:
     approvate: frozenset
+    vietate: frozenset
     massimo_totale: int
     massimo_per_torrent: int
     liberi_minimi: int
@@ -67,6 +68,7 @@ def leggi_conf(percorso):
             if v is None or not 0 <= v < 1e6:
                 raise ValueError(f"{k} manca o non è valido")
         return Conf(approvate=frozenset(set(c["raccolte"]["approvate"].split()) - vietate),
+                    vietate=frozenset(vietate),
                     automatico=modalita == "automatico", pausa=pausa != "no",
                     nomi=dict(c["nomi"]) if c.has_section("nomi") else {},
                     **{k: int(v * GB) for k, v in numeri.items()}, **orari)

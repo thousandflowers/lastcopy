@@ -1,19 +1,30 @@
 """Legge le collezioni di Academic Torrents: un CSV per collezione, con copie complete e persone in attesa."""
 import csv
+import html
 import http.client
 import io
+import logging
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
+BASE = "https://academictorrents.com"
 PREFISSO = "academic/"  # distingue le sue collezioni dalle raccolte di SciOp
 BYTE_MASSIMI = 5_000_000
 COLONNE = {"NAME", "INFOHASH", "SIZEBYTES", "MIRRORS", "DOWNLOADERS"}
 
 
+log = logging.getLogger("custode")
+
+
 class AcademicErrore(Exception):
     pass
+
+
+class Sparita(AcademicErrore):
+    """La collezione non esiste."""
 
 
 def _numero(testo):
@@ -29,22 +40,60 @@ def normalizza(riga, raccolta):
             "seeder": _numero(riga["MIRRORS"]), "attesa": _numero(riga["DOWNLOADERS"]) or 0, "valido": True}
 
 
-def leggi(approvate, base="https://academictorrents.com", pausa=2):
-    """Solo le collezioni approvate. O tutte, o un errore: mai dati a metà."""
-    voci, raccolte = [], []
+def titolo(raccolta):
+    return raccolta.removeprefix(PREFISSO).replace("-", " ").capitalize()
+
+
+def _prendi(url):
+    r = urllib.request.Request(url, headers={"User-Agent": "custode/1.0"})
+    with urllib.request.urlopen(r, timeout=60) as risposta:
+        return risposta.read(BYTE_MASSIMI).decode("utf-8", "replace")
+
+
+def collezione(raccolta, base=BASE):
+    """Tutti i torrent di una collezione. O completa, o un errore."""
+    slug = raccolta.removeprefix(PREFISSO)
     try:
-        for raccolta in sorted(r for r in approvate if r.startswith(PREFISSO)):
-            slug = raccolta.removeprefix(PREFISSO)
-            r = urllib.request.Request(f"{base}/collection/{urllib.parse.quote(slug, safe='')}.csv",
-                                       headers={"User-Agent": "custode/1.0"})
-            with urllib.request.urlopen(r, timeout=60) as risposta:
-                righe = csv.DictReader(io.StringIO(risposta.read(BYTE_MASSIMI).decode("utf-8", "replace")))
-                if not COLONNE <= set(righe.fieldnames or ()):
-                    raise AcademicErrore(f"{slug}: elenco in un formato che non conosco")
-                voci += [v for v in (normalizza(x, raccolta) for x in righe) if v]
-            raccolte.append({"slug": raccolta, "titolo": slug.replace("-", " ").capitalize(), "minaccia": "",
-                             "fonte_online": None})
-            time.sleep(pausa)
+        righe = csv.DictReader(io.StringIO(_prendi(f"{base}/collection/{urllib.parse.quote(slug, safe='')}.csv")))
+        if not COLONNE <= set(righe.fieldnames or ()):
+            raise AcademicErrore(f"{slug}: elenco in un formato che non conosco")
+        return [v for v in (normalizza(x, raccolta) for x in righe) if v]
+    except urllib.error.HTTPError as e:
+        raise (Sparita if e.code == 404 else AcademicErrore)(f"{slug}: errore {e.code}") from e
     except (OSError, http.client.HTTPException, csv.Error, ValueError, TypeError) as e:
-        raise AcademicErrore(f"{type(e).__name__}: {e}") from e
+        raise AcademicErrore(f"{slug}: {type(e).__name__}") from e
+
+
+def catalogo(base=BASE):
+    """Le collezioni pubbliche, dalla pagina che le elenca."""
+    try:
+        pagina = _prendi(f"{base}/collections.php")
+    except (OSError, http.client.HTTPException) as e:
+        raise AcademicErrore(f"catalogo: {type(e).__name__}") from e
+    pulito = lambda x: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", x))).strip()
+    trovate = {}
+    for riga in re.findall(r"(?s)<tr>(.*?)</tr>", pagina):
+        m = re.search(r'href="/collection/([^"/?]+)"><b>(.*?)</b>', riga)
+        if m:
+            d = re.search(r'(?s)class="coll-descr">(.*?)</div>', riga)
+            celle = [pulito(c) for c in re.findall(r"(?s)<td.*?</td>", riga)]
+            slug = PREFISSO + urllib.parse.unquote(m[1])
+            trovate[slug] = {"slug": slug, "titolo": pulito(m[2]), "descrizione": pulito(d[1])[:300] if d else "",
+                             "torrent": next((_numero(c) for c in celle if _numero(c) is not None), None)}
+    if not trovate:
+        raise AcademicErrore("catalogo: pagina in un formato che non conosco")
+    return list(trovate.values())
+
+
+def leggi(approvate, base=BASE, pausa=2):
+    """Solo le collezioni approvate. O tutte, o un errore: mai dati a metà. Una collezione cancellata si salta."""
+    voci, raccolte = [], []
+    for raccolta in sorted(r for r in approvate if r.startswith(PREFISSO)):
+        try:
+            voci += collezione(raccolta, base)
+        except Sparita as e:
+            log.warning("saltata, non esiste più: %s", e)
+            continue
+        raccolte.append({"slug": raccolta, "titolo": titolo(raccolta), "minaccia": "", "fonte_online": None})
+        time.sleep(pausa)
     return voci, raccolte

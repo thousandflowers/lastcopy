@@ -4,8 +4,11 @@ import logging
 import threading
 import time
 from dataclasses import replace
+from itertools import zip_longest
 
+from academic import PREFISSO
 from config import GB, ConfigErrata, controlla_spazio
+from fonti import Fonti, ordina
 from motore import MotoreErrore
 
 ORA, GIORNO = 3600, 86400
@@ -42,13 +45,17 @@ class Cervello:
         self.a, self.motore, self.partenza = archivio, motore, conf
         self._avvisa, self._spazio = avvisa, spazio
         self.scelti_da_te = json.loads(archivio.nota("impostazioni") or "{}")
+        self.fonti = Fonti(archivio)
         self.blocco = threading.RLock()
         self._ultimo_giro = None
 
     @property
     def conf(self):
         """custode.conf, con sopra i valori salvati dalla pagina."""
-        return replace(self.partenza, **self.scelti_da_te)
+        da_solo = self.fonti.preferenze()["automatico"]
+        return replace(self.partenza, **self.scelti_da_te,
+                       approvate=self.fonti.approvate(self.partenza.approvate, self.partenza.vietate),
+                       automatico=self.partenza.automatico if da_solo is None else da_solo)
 
     # ---------- letture ----------
     def lettura_dovuta(self, ora):
@@ -133,8 +140,12 @@ class Cervello:
             basse = [s["ts"] for s in storia if s["seeder"] in (1, 2, 3)]
             if provvisori or (len(basse) >= 3 and basse[-1] - basse[0] >= DISTANZA):
                 buoni.append({**t, "storia": storia})
-        # Prima chi ha un solo seeder, poi chi ha più persone in attesa.
-        return sorted(buoni, key=lambda t: (t["seeder"] != 1, -t["attesa"], t["seeder"], t["byte"], t["hash"]))
+        # Ogni fonte può avere la sua modalità: le liste si alternano, così nessuna passa sempre per ultima.
+        generale, per_fonte, liste = self.fonti.preferenze()["scelta"], self.fonti.scelte_per_fonte(), {}
+        for t in buoni:
+            liste.setdefault(per_fonte.get(t["raccolta"], generale), []).append(t)
+        pronte = [ordina(liste[k], k) for k in sorted(liste, key=lambda k: k != generale)]
+        return [t for fila in zip_longest(*pronte) for t in fila if t]
 
     def _riempi(self, lista, conf):
         """Prende in ordine; chi non entra lascia il posto ai più piccoli che seguono."""
@@ -178,6 +189,28 @@ class Cervello:
             fatto = "Salvato" if nuovi else "Tornato ai valori di partenza"
             if self.da_lasciare(ora):
                 return fatto + ". Occupo più del nuovo massimo: nell'elenco vedi cosa lascerei, aspetto il tuo sì"
+            return fatto
+
+    def cambia_fonti(self, azione, d, ora):
+        """Fonti e modalità dalla pagina. ConfigErrata se il valore non va."""
+        slug = d.get("id", "")
+        if azione == "aggiungi_fonte":
+            slug = self.fonti.riconosci(d.get("link", ""))
+            self.fonti.scopri(slug, ora)  # può metterci un po': fuori dal blocco
+        with self.blocco:
+            if azione == "preferenze":
+                self.fonti.salva_preferenze(d)
+                fatto = "Salvato"
+            elif azione == "scelta_fonte":
+                self.fonti.scegli(slug, d.get("scelta", ""))
+                fatto = "Salvato"
+            else:
+                accesa = azione == "aggiungi_fonte" or d.get("accesa") == "si"
+                self.fonti.accendi(slug, accesa, self.partenza.vietate)
+                fatto = ("Fonte spenta, quello che hai già preso resta" if not accesa
+                         else "Fonte accesa, prime proposte tra circa un giorno" if slug.startswith(PREFISSO)
+                         else "Fonte accesa")
+            self.proponi(ora)
             return fatto
 
     def senza_seeder(self):
@@ -318,17 +351,27 @@ class Cervello:
         return (len(storia) >= LETTURE_MINIME_SICURO
                 and all(x["seeder"] is not None and x["seeder"] - 1 >= ALTRI_MINIMI for x in storia))
 
+    def puo_andare(self, s, ora):
+        """Se proporre di lasciarlo, secondo la modalità di condivisione scelta nella pagina."""
+        p = self.fonti.preferenze()
+        if p["seed"] == "servono":
+            return self.al_sicuro(s, ora)
+        if p["seed"] == "sempre" or not s["completo"] or s["caricati"] < p["obiettivo"] * s["byte"]:
+            return False
+        altri = self.altri_custodi(s, ora)
+        return not p["tieni_rari"] or (altri is not None and altri >= 3)
+
     def _valuta_lasci(self, ora):
         per_spazio = {s["hash"] for s in self.da_lasciare(ora)}
         for s in self.a.scelte("custodito"):
-            if s["si_lascio"] and (s["hash"] in per_spazio or self.al_sicuro(s, ora)):
+            if s["si_lascio"] and (s["hash"] in per_spazio or self.puo_andare(s, ora)):
                 self._lascia(s, ora, "lasciato", da_solo=False)
                 continue
             if s["si_lascio"]:  # il motivo non c'è più, quindi nemmeno il sì
                 self.a.scrivi("UPDATE scelte SET si_lascio=0 WHERE hash=?", s["hash"])
             if not s["completo"] and s["fermo"] >= FERMO_MASSIMO:
                 self._lascia(s, ora, "rinunciato")
-            elif self.al_sicuro(s, ora):
+            elif self.puo_andare(s, ora):
                 if self.conf.automatico:
                     self._lascia(s, ora, "lasciato")
                 else:

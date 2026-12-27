@@ -79,6 +79,7 @@ def un_giro(cv):
         except sciop.SciopErrore as e:
             cv.lettura_fallita(ora, str(e))
     cv.giro(time.time())
+    cv.fonti.aggiorna_catalogo(time.time())
 
 
 def servizio():

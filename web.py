@@ -72,6 +72,10 @@ def crea_server(indirizzo, cervello, password, reti):
                 return self._rispondi(200, json.dumps(s, ensure_ascii=False, indent=1), JSON)
             if percorso == "/avanzamento.json":
                 return self._rispondi(200, json.dumps(stato.avanzamento(cervello)), JSON)
+            if percorso == "/fonti.json":
+                with cervello.blocco:
+                    elenco = cervello.fonti.elenco(cervello.conf)
+                return self._rispondi(200, json.dumps(elenco, ensure_ascii=False), JSON)
             if percorso not in FILE:
                 return self._rispondi(404, "Non c'è")
             nome, tipo = FILE[percorso]
@@ -102,6 +106,8 @@ def crea_server(indirizzo, cervello, password, reti):
             try:
                 if azione in ("salva", "ripristina"):
                     messaggio = cervello.salva_impostazioni(d if azione == "salva" else None, ora)
+                elif azione in ("preferenze", "fonte", "scelta_fonte", "aggiungi_fonte"):
+                    messaggio = cervello.cambia_fonti(azione, d, ora)
                 else:
                     messaggio = cervello.comando(azione, d.get("id", ""), ora)
             except ConfigErrata as e:

@@ -23,7 +23,6 @@ const scala = () => (libero() === null ? (st.tot + st.lib) * GB : libero() + som
 const pieno = t => t.completo ? 100 : Math.min(99, Math.floor(100 * (1 - t.mancano / t.byte)));
 const quota = t => t.completo ? 1 : 1 - t.mancano / t.byte;
 const rapida = v => v < 1e6 ? `${Math.round(v / 1e3)} KB/s` : `${(v / 1e6).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MB/s`;
-const ordine = (a, b) => (a.seeder !== 1) - (b.seeder !== 1) || b.in_attesa - a.in_attesa || a.seeder - b.seeder || a.byte - b.byte || (a.id < b.id ? -1 : 1);
 
 /* Anteprima: gli stessi conti di _riempi in cervello.py. Dopo Salva vale la risposta del server. */
 function riempi() {
@@ -53,7 +52,7 @@ function voci() {
     stato: t.detto_si ? 'esce' : via.has(t.id) ? 'ecc' : t.chiede_di_lasciare ? 'sicura' : t.completo ? 'mia' : 'arriva' }));
   const altre = [...S.in_attesa.map(t => ({ ...t, stato: 'detta' })),
     ...(prova || S.provvisori ? riempi() : S.prossimi).map(t => ({ ...t, stato: nuova(t) }))];
-  return [...mie.sort((a, b) => b.byte - a.byte), ...altre.sort(ordine).map(t => ({ ...t, mia: false, pieno: 0, quota: 0, copie: t.seeder }))];
+  return [...mie.sort((a, b) => b.byte - a.byte), ...altre.map(t => ({ ...t, mia: false, pieno: 0, quota: 0, copie: t.seeder }))];
 }
 
 /* ---------- parole ---------- */
@@ -64,14 +63,18 @@ function primeScelte() {
   if (quando <= oggi) return 'Prime scelte alla prossima lettura';
   return `Prime scelte ${quando.toDateString() === oggi.toDateString() ? 'oggi' : 'domani'} dopo le ${ora(S.prime_scelte_dal)}`;
 }
+const PRIMA = { rari: 'Prima quelle con una sola copia, poi le più cercate, finché ci stanno.', richiesti: 'Prima quelle con più persone in attesa, finché ci stanno.', numerosi: 'Prima le più piccole, così ce ne stanno di più.' };
+const volte = () => S.preferenze.obiettivo.toLocaleString('it-IT');
+const finoA = t => ({ servono: 'Resta finché in rete non ci sono 5 altre copie complete per 7 giorni di fila.', sempre: 'Resta per sempre.',
+  obiettivo: `Hai ridato ${G(t.caricati)} su ${G(t.byte * S.preferenze.obiettivo)}.${S.preferenze.tieni_rari ? ' Se è ancora rara, resta comunque.' : ''}` })[S.preferenze.seed];
 function titolo(v) {
   const di = s => v.filter(t => t.stato === s), nuove = di('nuova').length + di('poi').length, ecc = di('ecc').length;
   const sicura = di('sicura')[0], arrivano = di('arriva'), arriva = arrivano[0], coda = di('detta').length;
   if (S.pausa) return ['In pausa', 'Le letture continuano. Download e condivisione sono fermi.'];
   if (S.vpn === 'non attiva') return ['Download spento', 'Download e condivisione sono fermi. Ripartono da soli appena il servizio risponde.'];
   if (ecc && !cambiato()) return [pl(ecc, 'raccolta non ci sta', 'raccolte non ci stanno'), 'Scegli se lasciarle o ridare spazio a Custode. Intanto resta tutto sul disco.'];
-  if (nuove) return [pl(nuove, 'raccolta da approvare', 'raccolte da approvare'), 'Prima quelle con una sola copia, poi le più cercate, finché ci stanno.'];
-  if (sicura) return [`${sicura.nome} ha abbastanza copie`, 'Puoi lasciarla e fare posto a una più rara.'];
+  if (nuove) return [pl(nuove, 'raccolta da approvare', 'raccolte da approvare'), PRIMA[S.preferenze.scelta]];
+  if (sicura) return [`${sicura.nome} ha ${S.preferenze.seed === 'servono' ? 'abbastanza copie' : 'raggiunto l\'obiettivo'}`, 'Puoi lasciarla e fare posto a una più rara.'];
   if (S.provvisori && !coda && !S.custoditi.length) return [primeScelte(), 'Queste raccolte sono provvisorie: servono cinque letture in 24 ore.'];
   if (arriva) {
     const fatti = somma(arrivano, t => t.byte - t.mancano), v = somma(arrivano, t => t.velocita);
@@ -90,9 +93,9 @@ const motivo = t => st.conf === t.id
     poi: () => 'Entra nelle scelte se salvi questi valori.',
     forse: () => `Scelta provvisoria, dai numeri di adesso. Letture fatte: ${S.letture} su 5.`,
     detta: () => attiva() ? 'Approvata. Il download parte entro 5 minuti, se c\'è posto.' : 'Approvata. Il download parte appena il servizio è acceso.',
-    mia: () => `${daGiorni(t)} Resta finché in rete non ci sono 5 altre copie complete per 7 giorni di fila.`,
+    mia: () => `${daGiorni(t)} ${finoA(t)}`,
     arriva: () => `Scaricati ${G(t.byte - t.mancano)} su ${G(t.byte)}.${fermo() ? ' Riprende da qui.' : ''}`,
-    sicura: () => `${daGiorni(t)} Ha ${t.copie} altre copie complete, quindi puoi fare posto a una più rara. Se non fai niente, resta.`,
+    sicura: () => S.preferenze.seed === 'obiettivo' ? `${daGiorni(t)} Hai ridato ${G(t.caricati)}: obiettivo raggiunto. Se non fai niente, resta.` : `${daGiorni(t)} Ha ${t.copie} altre copie complete, quindi puoi fare posto a una più rara. Se non fai niente, resta.`,
     ecc: () => `Con lo spazio scelto non ci stanno tutte, e questa è tra le più al sicuro.${t.copie < 3 ? ' Attenzione: è comunque tra le ultime copie rimaste.' : ''} Niente si cancella senza il tuo sì.`,
     esce: () => 'Hai detto sì. La lascio appena posso, al massimo una al giorno.',
   })[t.stato]();
@@ -267,7 +270,7 @@ function disegnaElenco(v, vivi) {
       prima = e;
       if (nuovo && muovi()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 60, easing: MOTO, fill: 'backwards' });
     });
-    const vuota = $('.vuota');
+    const vuota = lista.querySelector('.vuota');
     if (!v.length && !vuota) lista.insertAdjacentHTML('beforeend', '<p class="vuota">Nessuna raccolta sta in questo spazio</p>');
     else if (v.length) vuota?.remove();
     const rf = S.rifiutati;
@@ -294,6 +297,86 @@ function disegnaSotto() {
     ['Lasciate', 'Ormai al sicuro', S.lasciati], ['Rinunciate', 'Download fermo da 7 giorni', S.rinunciati]];
   testo($('#elenchi'), gruppi.filter(g => g[2].length).map(([nome, sotto, l]) => `<details class="gruppo"><summary class="voce4"><div><h2>${nome}</h2><p class="m">${sotto}</p></div><span class="val">${l.length}</span>${FRECCIA}</summary><ul>${l.map(t => `<li><a href="${esc(t.link)}" target="_blank" rel="noreferrer">${esc(t.nome)}</a><span>${G(t.byte)}</span></li>`).join('')}</ul></details>`).join('')
     + (S.caricati_in_tutto ? `<div class="voce4"><div><h2>Caricati</h2><p class="m">Dati dati agli altri finora</p></div><span class="val">${G(S.caricati_in_tutto)}</span></div>` : ''));
+}
+/* ---------- fonti e modalità ---------- */
+let F = null;                                    // il catalogo mandato dal server
+const fo = { cerca: '', tutte: false, quante: 12 };
+const MODI = { '': 'Come le altre', rari: 'Più rari', richiesti: 'Più richiesti', numerosi: 'Più numerosi' };
+const LINK = /(academictorrents\.com\/collection|sciop\.net\/datasets)\/./i;
+const semplice = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const rarita = f => f.rari === null ? 'Non ancora contati' : f.rari ? `${pl(f.rari, 'raro', 'rari')}, ${f.rari_gb ? f.rari_gb.toLocaleString('it-IT') : 'meno di 0,1'} GB` : 'Nessuno raro';
+function fonte(f) {
+  const id = esc(f.id), nome = esc(f.nome);
+  return `<div class="fonte"><div><p><b style="font-weight:500">${nome}</b></p><p class="m" title="${esc(f.descrizione || f.titolo)}">${f.da}${f.descrizione || f.titolo !== f.nome ? `, ${esc(f.descrizione || f.titolo)}` : ''}</p></div><span class="r">${rarita(f)}</span>`
+    + (f.accesa ? `<select data-fscelta="${id}" aria-label="Cosa prende prima da ${nome}">${Object.entries(MODI).map(([k, v]) => `<option value="${k}"${k === f.scelta ? ' selected' : ''}>${v}</option>`).join('')}</select>` : '<span></span>')
+    + `<button class="sw" role="switch" data-fonte="${id}" aria-checked="${f.accesa}" aria-label="${nome}"${f.vietata ? ' disabled' : ''}></button></div>`;
+}
+function disegnaFonti() {
+  if (!F) return;
+  const link = LINK.test(fo.cerca), parole = link ? [] : semplice(fo.cerca).split(/\s+/).filter(Boolean);
+  const trovate = F.filter(f => parole.length ? parole.every(p => semplice(`${f.nome} ${f.titolo} ${f.descrizione} ${f.da}`).includes(p)) : fo.tutte || f.accesa)
+    .sort((a, b) => (b.rari ?? -1) - (a.rari ?? -1) || a.nome.localeCompare(b.nome));
+  $('#fn').textContent = `${F.filter(f => f.accesa).length} accese su ${F.length}`;
+  $('[data-aggiungi]').hidden = !link;
+  D.querySelectorAll('[data-ftutte]').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.ftutte === (fo.tutte || !!parole.length)));
+  const fuoco = D.activeElement?.closest?.('#flista') && D.activeElement.dataset;
+  testo($('#flista'), link ? '<p class="vuota">Premi Aggiungi per accendere questa fonte</p>' : trovate.length ? trovate.slice(0, fo.quante).map(fonte).join('') : '<p class="vuota">Nessuna fonte con questo nome</p>');
+  if (fuoco) [...D.querySelectorAll('#flista [data-fonte],#flista [data-fscelta]')].find(e => (fuoco.fonte && e.dataset.fonte === fuoco.fonte) || (fuoco.fscelta && e.dataset.fscelta === fuoco.fscelta))?.focus();
+  const altre = $('[data-faltre]');
+  altre.hidden = link || trovate.length <= fo.quante;
+  altre.textContent = `Mostra altre ${Math.min(24, trovate.length - fo.quante)}`;
+}
+async function leggiFonti() {
+  try {
+    const r = await fetch('/fonti.json');
+    if (r.ok) { F = await r.json(); disegnaFonti(); }
+  } catch { /* se lampone è spento lo dice rileggi() */ }
+}
+function disegnaPreferenze() {
+  const p = S.preferenze;
+  $('#psc').textContent = { rari: 'Chi ha una sola copia', richiesti: 'Chi ha più persone in attesa', numerosi: 'I più piccoli, per averne tanti' }[p.scelta];
+  $('#pse').textContent = { servono: 'Fino a 5 altre copie per 7 giorni', sempre: 'Non propone mai di lasciarli', obiettivo: `Fino a ${volte()} volte il suo peso` }[p.seed];
+  for (const e of D.querySelectorAll('[data-p]')) if (e !== D.activeElement || e.tagName === 'SELECT') e.value = e.dataset.p === 'obiettivo' ? volte() : p[e.dataset.p];
+  for (const e of D.querySelectorAll('[data-psw]')) e.setAttribute('aria-checked', p[e.dataset.psw]);
+  for (const e of D.querySelectorAll('[data-ob]')) e.hidden = p.seed !== 'obiettivo';
+}
+function preferisci(cambi, disfa) {
+  const prima = S.preferenze;
+  S = { ...S, preferenze: { ...prima, ...cambi } };
+  const testi = c => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v === true ? 'si' : v === false ? 'no' : v]));
+  manda({ azione: 'preferenze', ...testi(cambi) }, x => di(disfa ?? x, disfa ? () => preferisci(Object.fromEntries(Object.keys(cambi).map(k => [k, prima[k]]))) : null));
+  disegna();
+}
+function cambiaFonte(id, cambi, dati) {
+  F = F.map(f => f.id === id ? { ...f, ...cambi } : f);
+  manda({ id, ...dati }, di);
+  disegnaFonti();
+}
+D.addEventListener('input', e => {
+  if (e.target.id === 'fq') { Object.assign(fo, { cerca: e.target.value, quante: 12 }); disegnaFonti(); }
+});
+D.addEventListener('change', e => {
+  const { p, fscelta } = e.target.dataset, v = e.target.value;
+  if (fscelta) cambiaFonte(fscelta, { scelta: v }, { azione: 'scelta_fonte', scelta: v });
+  else if (p === 'obiettivo') {
+    const n = +v.trim().replace(',', '.');
+    if (n > 0 && n <= 100) preferisci({ obiettivo: Math.round(n * 100) / 100 }); else { di('Scrivi un numero tra 0,1 e 100'); e.target.value = volte(); }
+  } else if (p) preferisci({ [p]: v });
+});
+D.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'fq' && LINK.test(fo.cerca)) aggiungiFonte(); });
+function aggiungiFonte() {
+  di('Controllo la fonte');
+  manda({ azione: 'aggiungi_fonte', link: fo.cerca }, x => { $('#fq').value = fo.cerca = ''; fo.tutte = false; di(x); });
+}
+function clicFonti(d) {
+  if ('aggiungi' in d) aggiungiFonte();
+  else if ('ftutte' in d) { $('#fq').value = ''; Object.assign(fo, { cerca: '', tutte: !!d.ftutte, quante: 12 }); }
+  else if ('faltre' in d) fo.quante += 24;
+  else if (d.fonte) { const accesa = !F.find(f => f.id === d.fonte).accesa; cambiaFonte(d.fonte, { accesa }, { azione: 'fonte', accesa: accesa ? 'si' : 'no' }); }
+  else if (d.psw) preferisci({ [d.psw]: !S.preferenze[d.psw] }, d.psw === 'automatico' && !S.preferenze.automatico ? 'Ora scarica e lascia da solo' : undefined);
+  else return false;
+  disegnaFonti();
+  return true;
 }
 function disegnaSalva(v) {
   const e = $('#salva'), c = cambiato();
@@ -324,6 +407,7 @@ function disegna() {
   if (!morto) { legenda(v); disegnaDisco(v, vivi); }
   disegnaElenco(v, vivi);
   disegnaSotto();
+  disegnaPreferenze();
   disegnaSalva(v);
   st.onda = false;
 }
@@ -389,6 +473,7 @@ function manda(dati, fatto) {
       else r = await x.json();
     } catch { /* problema è già scritto */ }
     inVolo--;
+    if (/font|preferenze/.test(dati.azione)) leggiFonti();
     if (!r) { di(problema); if (!inVolo) await rileggi(); return; }
     if (!r.ok) di(r.messaggio[0].toUpperCase() + r.messaggio.slice(1));
     else fatto?.(r.messaggio);
@@ -410,6 +495,7 @@ D.addEventListener('click', e => {
   const b = e.target.closest('button'), r = e.target.closest('[data-r]');
   if (e.target.closest('a') || (!b && (!r || e.target.closest('.det')))) return;
   const d = b ? b.dataset : { va: r.dataset.r };
+  if (clicFonti(d)) return;
   if (d.si) { zitto(); decidi('approva', [d.si]); }
   else if ('tutte' in d) {
     const ids = S.prossimi.map(t => t.id);
@@ -514,4 +600,5 @@ setInterval(async () => {
   } catch { /* se lampone è spento lo dice rileggi() */ }
 }, 3000);
 zitto();
+leggiFonti();
 Promise.all([rileggi(), D.fonts.ready]).then(() => { senzaMoto(disegna); requestAnimationFrame(() => { vivo = true; D.body.classList.add('vivo'); }); });
