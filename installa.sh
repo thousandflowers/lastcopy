@@ -74,6 +74,7 @@ if [ -n "$VPN" ]; then
 elif [ -e "$AGGIUNTA" ]; then
   systemctl stop custode-scarica
   rm -f "$AGGIUNTA" /etc/custode/resolv.conf
+  rmdir --ignore-fail-on-non-empty "${AGGIUNTA%/*}"
   for v in 4 6; do for p in 5100 5101; do ip "-$v" rule del pref "$p" 2>/dev/null || true; done; done
 fi
 
@@ -82,6 +83,7 @@ if [ -e "$NUOVI/letture.conf" ]; then
   install -D -m 644 "$NUOVI/letture.conf" "$LETTURE"
 elif [ -e "$LETTURE" ]; then
   rm -f "$LETTURE"
+  rmdir --ignore-fail-on-non-empty "${LETTURE%/*}"
   for v in 4 6; do ip "-$v" rule del pref 5102 2>/dev/null || true; done
 fi
 
@@ -97,7 +99,8 @@ echo "$REGOLA" > /etc/custode/firewall
 systemctl daemon-reload
 systemctl enable custode custode-scarica
 systemctl enable --now custode-riempitivi.timer custode-copia.timer
-systemctl start custode-copia  # prima che la versione nuova tocchi lo storico
+# Prima che la versione nuova tocchi lo storico.
+systemctl start custode-copia || echo "Attenzione: la copia dello storico non è riuscita. Controlla il disco: journalctl -u custode-copia"
 systemctl start custode-scarica  # se scarica già, non lo interrompo
 systemctl restart custode
 echo "Pagina: http://$INDIRIZZO:$PORTA"

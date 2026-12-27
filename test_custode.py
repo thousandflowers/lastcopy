@@ -207,7 +207,8 @@ class SaluteDisco(Base):
         self.assertIsNone(disco.guasto("/srv/a b", self.finto(dove="/srv/a\\040b")))
         self.assertEqual(disco.guasto(q, self.finto(dove="/srv/altro")), "non è montato")
         self.assertEqual(disco.guasto(q, self.finto(c_e=False)), "è stato staccato")
-        self.assertIn("sola lettura", disco.guasto(q, self.finto(opzioni="ro,errors=remount-ro")))
+        for opzioni in ("ro,errors=remount-ro", "rw,errors=remount-ro,emergency_ro"):
+            self.assertIn("sola lettura", disco.guasto(q, self.finto(opzioni=opzioni)))
 
     def test_errori(self):
         self.assertEqual([disco.errori("/srv/storage", self.finto(errori=n)) for n in (None, 0, 3)], [0, 0, 3])

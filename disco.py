@@ -3,6 +3,10 @@ import os
 import re
 
 
+# Dal 6.x, dopo un errore ext4 lascia scritto "rw" e aggiunge emergency_ro.
+BLOCCATO = {"ro", "emergency_ro", "shutdown"}
+
+
 def _montato(disco, radice):
     """(numero del dispositivo, nome, opzioni del filesystem) dell'ultimo montaggio lì, None se non c'è."""
     trovato = None
@@ -25,7 +29,7 @@ def guasto(disco, radice=""):
     if not numero.startswith("0:") and not os.path.exists(f"{radice}/sys/dev/block/{numero}"):
         return "è stato staccato"
     # Le opzioni del filesystem, non quelle del servizio, che vede sempre il disco in sola lettura.
-    if "ro" in opzioni:
+    if BLOCCATO.intersection(opzioni):
         return "è passato in sola lettura, di solito per un errore"
     return None
 

@@ -46,6 +46,7 @@ class Cervello:
         self.fonti = Fonti(archivio)
         self.blocco = threading.RLock()
         self._ultimo_giro = None
+        self._guasto = ""
         self._porta_dopo = 0
 
     @property
@@ -95,7 +96,9 @@ class Cervello:
         try:
             return self._spazio()
         except OSError as e:
-            log.warning("%s", e)
+            if str(e) != self._guasto:  # la pagina chiede ogni pochi secondi: lo scrivo una volta
+                log.error("%s", e)
+            self._guasto = str(e)
             return None, None
 
     def _entra(self, byte, conf, occupato, da_scaricare):
