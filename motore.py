@@ -8,6 +8,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import siti
 from academic import PREFISSO
 
 SOCKET = "/run/custode-scarica/rpc.sock"
@@ -70,6 +71,9 @@ def scarica_torrent(s, base="https://sciop.net", academic="https://academictorre
     if s.get("raccolta", "").startswith(PREFISSO):
         # Senza ".torrent" in fondo: con quello il sito dà una copia in cache, uguale per tutti e senza il tuo account.
         return _controlla(_prendi(f"{academic}/download/{urllib.parse.quote(s['hash'])}", cookie))
+    sito = siti.di(s.get("raccolta", ""))
+    if sito:
+        return _controlla(_prendi(sito.file(s)))
     try:
         t = json.loads(_prendi(f"{base}/api/v1/uploads/{urllib.parse.quote(s['corto'])}"))["torrent"]
         # L'indirizzo usa il codice v2 quando c'è, anche se lo sciame si riconosce dal v1.

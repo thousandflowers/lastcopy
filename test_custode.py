@@ -4,7 +4,9 @@ import http.client
 import json
 import os
 import shutil
+import socket
 import socketserver
+import struct
 import tempfile
 import threading
 import unittest
@@ -16,7 +18,9 @@ import academic
 import chiave
 import custode
 import sciop
+import siti
 import stato
+import tracker
 from archivio import Archivio
 from cervello import GIORNO, ORA, Cervello
 from config import GB, ConfigErrata, leggi_conf, leggi_segreti
@@ -733,6 +737,8 @@ class FontiEModalita(Base):
             self.assertRaises(ConfigErrata, r, storto)
 
     def test_catalogo_e_aggiungi(self):
+        self.addCleanup(setattr, siti, "SITI", siti.SITI)
+        siti.SITI = ()
         veri = academic.catalogo, academic.collezione
         self.addCleanup(lambda: (setattr(academic, "catalogo", veri[0]), setattr(academic, "collezione", veri[1])))
         academic.catalogo = lambda: [{"slug": "academic/x", "titolo": "X", "descrizione": "prova", "torrent": 2}]
@@ -762,6 +768,131 @@ class FontiEModalita(Base):
         self.assertEqual(academic.catalogo(), [{"slug": "academic/nasa", "titolo": "Dati & NASA", "descrizione": "Marte e Luna", "torrent": 13}])
         academic._prendi = lambda url: "<html>"
         self.assertRaises(academic.AcademicErrore, academic.catalogo)
+
+
+class TrackerFinto:
+    """Un tracker UDP che risponde le copie scritte in numeri."""
+    def __init__(self, prova, numeri, a_meta=False):
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.s.bind(("127.0.0.1", 0))
+        self.porta, self.numeri, self.a_meta = self.s.getsockname()[1], numeri, a_meta
+        threading.Thread(target=self.gira, daemon=True).start()
+        prova.addCleanup(self.s.close)
+
+    def gira(self):
+        while True:
+            try:
+                d, chi = self.s.recvfrom(4096)
+            except OSError:
+                return
+            _, azione, codice = struct.unpack(">QII", d[:16])
+            r = struct.pack(">II", azione, codice)
+            if azione == 0:
+                r += struct.pack(">Q", 99)
+            else:
+                hh = [d[i:i + 20].hex() for i in range(16, len(d), 20)]
+                r += b"".join(struct.pack(">III", *self.numeri.get(h, (0, 0, 0))) for h in hh[:1 if self.a_meta else None])
+            self.s.sendto(r, chi)
+
+
+class QuattroSiti(Base):
+    H = ["%040x" % n for n in range(1, 101)]
+
+    def test_tracker(self):
+        t = TrackerFinto(self, {self.H[0]: (2, 9, 5), self.H[99]: (7, 0, 1)})
+        r = tracker.copie("127.0.0.1", t.porta, self.H, 2)  # più di 70: due richieste
+        self.assertEqual((len(r), r[self.H[0]], r[self.H[99]], r[self.H[1]]), (100, (2, 5), (7, 1), (0, 0)))
+        rotto = TrackerFinto(self, {}, a_meta=True)
+        self.assertRaises(OSError, tracker.copie, "127.0.0.1", rotto.porta, self.H[:3], 2)
+
+    def risponde(self, pagine):
+        """Al posto della rete. Le chiavi sono pezzi di indirizzo."""
+        chiesti = []
+
+        def leggi(url, massimo=0):
+            chiesti.append(url)
+            for k, v in pagine.items():
+                if url.endswith(k):
+                    return v if isinstance(v, bytes) else v.encode()
+            raise siti.SitoErrore("non c'è")
+        for modulo, nome, nuovo in ((siti, "_leggi", leggi), (siti, "PAUSA", 0)):
+            self.addCleanup(setattr, modulo, nome, getattr(modulo, nome))
+            setattr(modulo, nome, nuovo)
+        return chiesti
+
+    def copie(self, numeri):
+        self.addCleanup(setattr, tracker, "copie", tracker.copie)
+        tracker.copie = lambda host, porta, hh: {h: numeri.get(h, (0, 0)) for h in hh}
+
+    def test_arch(self):
+        riga = (f'<tr><td><a href="magnet:?xt=urn:btih:{self.H[0]}&amp;dn=archlinux-2016.06.01-x86_64.iso"></a></td><td>2016-06-01</td>'
+                '<td><a href="/releng/releases/2016.06.01/">2016.06.01</a></td><td>4.5</td><td>No</td><td>1.5\xa0GB</td></tr>')
+        self.risponde({"/releases/": "<table>" + riga})
+        self.copie({self.H[0]: (2, 1)})
+        v = siti.di("arch/versioni").collezione(self.cv.a, "arch/versioni", T0)
+        self.assertEqual([(x["hash"], x["nome"], x["byte"], x["seeder"], x["attesa"]) for x in v],
+                         [(self.H[0], "archlinux-2016.06.01-x86_64.iso", int(1.5 * 2**30), 2, 1)])
+        self.assertEqual(siti.di("arch/versioni").file(v[0]), "https://archlinux.org/releng/releases/2016.06.01/torrent/")
+
+    def test_lichess_apre_ogni_file_una_volta_sola(self):
+        import hashlib
+        info = b"d6:lengthi42e4:name1:xe"
+        chiesti = self.risponde({"lichess.org/": '<a href="atomic/a_1.pgn.zst.torrent"><a href="horde/b.pgn.zst.torrent">',
+                                 "a_1.pgn.zst.torrent": b"d8:announce3:udp4:info" + info + b"8:url-list1:ue"})
+        self.copie({})
+        s, r = siti.di("lichess/atomic"), "lichess/atomic"
+        v = s.collezione(self.cv.a, r, T0)
+        self.assertEqual([(x["hash"], x["byte"], x["nome"]) for x in v], [(hashlib.sha1(info).hexdigest(), 42, "a_1")])
+        self.assertEqual(len(chiesti), 2)
+        s.collezione(self.cv.a, r, T0 + GIORNO)
+        self.assertEqual(len(chiesti), 2)  # elenco in memoria
+        s.collezione(self.cv.a, r, T0 + 8 * GIORNO)
+        self.assertEqual(len(chiesti), 3)  # riletto l'elenco, non il file
+        self.assertEqual(len(s.gruppi()), 2)
+
+    def test_openface_filtra(self):
+        buono = {"repo_id": "x/y", "repo_type": "model", "license": "mit", "infohash_v1": self.H[0], "infohash_v2": "a" * 64,
+                 "total_size_bytes": 5, "tags": [], "security": {"has_pickle_files": False}}
+        cattivi = [{"license": "other"}, {"repo_id": "x/y-Uncensored"}, {"security": {"has_pickle_files": True}},
+                   {"repo_type": "dataset"}, {"infohash_v1": None}, {"infohash_v2": "../x"}]
+        righe = [json.dumps({"manifest": {**buono, **c}}).encode() for c in [{}, *cattivi]]
+
+        class R(list):
+            __enter__, __exit__ = lambda s: s, lambda s, *a: None
+        self.addCleanup(setattr, siti, "_apri", siti._apri)
+        siti._apri = lambda url: R(righe)
+        self.assertEqual(siti.OpenFace().elenco("modelli", {}), [(self.H[0], "a" * 64, "x/y", 5)])
+
+    def test_linuxtracker_pagine_e_copie_esterne(self):
+        def riga(h, copie):
+            return (f'<tr>\n<td><a class="torrent-name" href="/torrents/{h}/">Uno &amp; due</a></td><td>X</td><td>oggi</td>'
+                    f"<td>7.5 GB</td><td><strong>{copie}</strong></td><td><strong>1</strong><small>+2 ext</small></td></tr>")
+        chiesti = self.risponde({"category=5&page=1": "<table>" + riga(self.H[0], "1</strong><small>+1 ext</small><strong>") + "?category=5&page=2",
+                                 "category=5&page=2": "<table>" + riga(self.H[1], "0")})
+        v = siti.di("linuxtracker/5").collezione(self.cv.a, "linuxtracker/5", T0)
+        self.assertEqual([(x["hash"], x["seeder"], x["attesa"], x["nome"]) for x in v],
+                         [(self.H[0], 2, 3, "Uno & due"), (self.H[1], 0, 3, "Uno & due")])
+        self.assertEqual(len(chiesti), 2)
+        self.assertRaises(siti.SitoErrore, siti.di("linuxtracker/x").collezione, self.cv.a, "linuxtracker/../x", T0)
+
+    def test_un_sito_giu_non_ferma_gli_altri(self):
+        self.risponde({"category=5&page=1": "<table>"})
+        voci, raccolte, errori = siti.leggi(self.cv.a, {"arch/versioni", "linuxtracker/5", RACC, "academic/x"}, T0)
+        self.assertEqual((voci, [r["slug"] for r in raccolte], len(errori)), ([], ["linuxtracker/5"], 1))
+
+    def test_dal_catalogo_alla_proposta(self):
+        self.addCleanup(setattr, siti, "leggi", siti.leggi)
+        self.cv.a.scrivi("INSERT INTO catalogo(slug,titolo,descrizione,letto) VALUES('arch/versioni','Arch','',1)")
+        self.assertIn("un giorno", self.cv.cambia_fonti("fonte", {"id": "arch/versioni", "accesa": "si"}, T0))
+        siti.leggi = lambda a, approvate, ora: ([up(self.H[0], 1, raccolta="arch/versioni")]
+                                                if "arch/versioni" in approvate else [], [], ["Arch: prova"])
+        for i in range(5):
+            self.cv.lettura_riuscita(T0 + i * 6 * ORA, *custode.con_siti(self.cv, [up("a", 1)], [], T0))
+        s = stato.costruisci(self.cv, T0 + 24 * ORA)
+        self.assertEqual({v["id"]: v["fonte"] for v in s["prossimi"]}, {"a": "SciOp", self.H[0]: "Arch Linux"})
+        self.assertIn("Arch: prova", s["errore"])
+        voce = next(f for f in self.cv.fonti.elenco(self.cv.conf) if f["id"] == "arch/versioni")
+        self.assertEqual((voce["da"], voce["accesa"]), ("Arch Linux", True))
 
 
 class Collegati(Base):

@@ -196,7 +196,7 @@ function vesti(e, t, i) {
     testo(d.querySelector('.storia'), storico(t));
     testo(d.querySelector('.cmd'), bottone(t.fermato ? 'riparti' : 'ferma', t, t.fermato ? 'Riprendi' : 'Ferma') + bottone('conf', t, 'Togli dal disco', 'bq'));
   }
-  if (aperta) testo(d.firstChild, `<p>${motivo(t)}</p><p class="m">${esc(t.file)}, <a href="${esc(t.link)}" target="_blank" rel="noreferrer">apri su ${esc(t.fonte)}</a></p>`);
+  if (aperta) testo(d.firstChild, `<p>${motivo(t)}</p><p class="m">${t.file === t.nome ? '' : esc(t.file) + ', '}<a href="${esc(t.link)}" target="_blank" rel="noreferrer">apri su ${esc(t.fonte)}</a></p>`);
 }
 function scorri(cambia) {
   const chi = [...lista.children, ...D.querySelectorAll('.sotto')].filter(e => !e._via);

@@ -14,6 +14,7 @@ from functools import partial
 
 import academic
 import sciop
+import siti
 import stato
 from archivio import Archivio
 from cervello import Cervello, gb
@@ -63,6 +64,14 @@ def con_academic(cv, uploads, raccolte):
     return uploads + [u for u in altri if u["hash"] not in gia], raccolte + collezioni
 
 
+def con_siti(cv, uploads, raccolte, ora):
+    """Aggiunge LinuxTracker, Lichess, OpenFace e Arch Linux, solo per i gruppi accesi."""
+    altri, gruppi, errori = siti.leggi(cv.a, cv.conf.approvate, ora)
+    cv.a.annota("errore_siti", "; ".join(sorted(set(errori))))
+    gia = {u["hash"] for u in uploads}
+    return uploads + [u for u in altri if u["hash"] not in gia], raccolte + gruppi
+
+
 def un_giro(cv):
     ora = time.time()
     try:
@@ -73,7 +82,7 @@ def un_giro(cv):
         cv.a.annota("errore_config", e)
     if cv.lettura_dovuta(ora):
         try:
-            uploads, raccolte = con_academic(cv, *sciop.leggi())
+            uploads, raccolte = con_siti(cv, *con_academic(cv, *sciop.leggi()), ora)
             cv.lettura_riuscita(ora, uploads, raccolte)
             log.info("lettura salvata: %d torrent", len(uploads))
         except sciop.SciopErrore as e:

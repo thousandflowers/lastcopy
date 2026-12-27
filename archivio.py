@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS collegati(hash TEXT, ts INTEGER, peer INTEGER,
 CREATE TABLE IF NOT EXISTS fonti(slug TEXT PRIMARY KEY, accesa INTEGER, scelta TEXT, nome TEXT);
 CREATE TABLE IF NOT EXISTS catalogo(slug TEXT PRIMARY KEY, titolo TEXT, descrizione TEXT, torrent INTEGER,
   rari INTEGER, rari_byte INTEGER, letto REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS elenchi(raccolta TEXT, hash TEXT, corto TEXT, nome TEXT, byte INTEGER,
+  PRIMARY KEY(raccolta, hash)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS note(chiave TEXT PRIMARY KEY, valore TEXT);
 """
 
@@ -64,6 +66,13 @@ class Archivio:
                                  for u in uploads])
             self.db.executemany("INSERT OR REPLACE INTO raccolte VALUES(?,?,?,?)",
                                 [(r["slug"], r["titolo"], r["minaccia"], r["fonte_online"]) for r in raccolte])
+
+    def salva_elenco(self, raccolta, voci):
+        """Sostituisce l'elenco di una raccolta, tutto o niente."""
+        with self.db:
+            self.db.execute("DELETE FROM elenchi WHERE raccolta=?", (raccolta,))
+            self.db.executemany("INSERT OR IGNORE INTO elenchi(raccolta,hash,corto,nome,byte) VALUES(?,?,?,?,?)",
+                                [(raccolta, *v) for v in voci if v[3]])
 
     def storia(self, hash_, da):
         return self.righe("SELECT l.ts, v.seeder, v.attesa FROM voci v JOIN letture l ON l.id=v.lettura "

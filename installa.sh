@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 id custode >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin custode
 install -d -m 755 /opt/custode
 install -d -m 750 -g custode /etc/custode
-install -m 644 academic.py archivio.py cervello.py config.py custode.py fonti.py motore.py riempitivi.py sciop.py stato.py web.py \
+install -m 644 academic.py archivio.py cervello.py config.py custode.py fonti.py motore.py riempitivi.py sciop.py siti.py stato.py tracker.py web.py \
   pagina.html pagina.js carattere.woff2 /opt/custode/
 install -m 755 disinstalla.sh /opt/custode/
 install -m 755 chiave.py /usr/local/sbin/custode-chiave

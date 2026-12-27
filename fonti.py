@@ -4,6 +4,7 @@ import logging
 import re
 
 import academic
+import siti
 from academic import PREFISSO
 from config import GB, ConfigErrata
 
@@ -107,7 +108,7 @@ class Fonti:
         self.a.scrivi(f"UPDATE fonti SET {campo}=? WHERE slug=?", valore, slug)
 
     def esiste(self, slug):
-        tabella = "catalogo" if slug.startswith(PREFISSO) else "raccolte"
+        tabella = "catalogo" if slug.startswith(PREFISSO) or siti.di(slug) else "raccolte"
         return bool(self.a.una(f"SELECT slug FROM {tabella} WHERE slug=?", slug))
 
     def accendi(self, slug, accesa, vietate):
@@ -121,6 +122,11 @@ class Fonti:
         if not self.esiste(slug) or scelta not in ("", *SCELTE):
             raise ConfigErrata("fonte o modalità sconosciuta")
         self._cambia(slug, "scelta", scelta or None)
+
+    @staticmethod
+    def _sito(slug):
+        sito = siti.di(slug)
+        return sito.nome if sito else "Academic Torrents" if slug.startswith(PREFISSO) else "SciOp"
 
     def riconosci(self, link):
         """Un link incollato -> slug. Accetta solo i due siti che custode sa leggere."""
@@ -159,21 +165,36 @@ class Fonti:
                                   c["slug"], c["titolo"], c["descrizione"], c["torrent"])
                 self.a.annota("catalogo_letto", ora)
                 return
+            for sito in siti.SITI:
+                chiave = "catalogo_letto:" + sito.prefisso
+                if ora - float(self.a.nota(chiave, 0)) > CATALOGO_OGNI:
+                    self.a.annota(chiave, ora - CATALOGO_OGNI + 3600)  # se non risponde, riprovo tra un'ora
+                    for gruppo, titolo, descrizione in sito.gruppi():
+                        self.a.scrivi("INSERT INTO catalogo(slug,titolo,descrizione,letto) VALUES(?,?,?,0) "
+                                      "ON CONFLICT(slug) DO UPDATE SET titolo=excluded.titolo, descrizione=excluded.descrizione",
+                                      sito.prefisso + gruppo, titolo, descrizione)
+                    self.a.annota(chiave, ora)
+                    return
             vecchia = self.a.una("SELECT * FROM catalogo WHERE letto<? ORDER BY letto LIMIT 1", ora - CATALOGO_OGNI)
             if vecchia:
                 # Segnata prima di provare: se una non si legge, non blocca le altre fino alla settimana dopo.
                 self.a.scrivi("UPDATE catalogo SET letto=? WHERE slug=?", ora, vecchia["slug"])
                 self._segna(vecchia["slug"], vecchia["titolo"], vecchia["descrizione"],
-                            academic.collezione(vecchia["slug"]), ora)
+                            self._collezione(vecchia["slug"], ora), ora)
         except academic.AcademicErrore as e:
             log.warning("catalogo: %s", e)
-            self.a.annota("catalogo_letto", max(float(self.a.nota("catalogo_letto", 0)), ora - CATALOGO_OGNI + 3600))
+            if str(e).startswith("catalogo"):
+                self.a.annota("catalogo_letto", max(float(self.a.nota("catalogo_letto", 0)), ora - CATALOGO_OGNI + 3600))
+
+    def _collezione(self, slug, ora):
+        sito = siti.di(slug)
+        return sito.collezione(self.a, slug, ora) if sito else academic.collezione(slug)
 
     def elenco(self, conf):
         """Tutto ciò che si può accendere, SciOp e Academic Torrents insieme."""
         per_fonte, sciop, fino_a = self.scelte_per_fonte(), {}, self.preferenze()["raro_fino_a"]
         for t in self.a.presenti():
-            if not t["raccolta"].startswith(PREFISSO):
+            if not t["raccolta"].startswith(PREFISSO) and not siti.di(t["raccolta"]):
                 f = sciop.setdefault(t["raccolta"], {"torrent": 0, "rari": 0, "rari_byte": 0, "titolo": t["titolo"]})
                 raro = bool(t["seeder"]) and t["seeder"] <= fino_a
                 f["torrent"] += 1
@@ -182,7 +203,7 @@ class Fonti:
         righe = [{"slug": s, "descrizione": "", **f} for s, f in sciop.items()] + self.a.righe("SELECT * FROM catalogo")
         return [{"id": f["slug"], "nome": conf.nomi.get(f["slug"]) or f["titolo"] or f["slug"],
                  "titolo": f["titolo"] or f["slug"], "descrizione": f["descrizione"] or "",
-                 "da": "Academic Torrents" if f["slug"].startswith(PREFISSO) else "SciOp", "torrent": f["torrent"],
+                 "da": self._sito(f["slug"]), "torrent": f["torrent"],
                  "rari": f["rari"], "rari_gb": None if f["rari_byte"] is None else round(f["rari_byte"] / GB, 1),
                  "accesa": f["slug"] in conf.approvate, "vietata": f["slug"] in conf.vietate,
                  "scelta": per_fonte.get(f["slug"], "")} for f in righe]

@@ -6,6 +6,7 @@ import time
 from dataclasses import replace
 from itertools import zip_longest
 
+import siti
 from academic import PREFISSO
 from config import GB, ConfigErrata, controlla_spazio
 from fonti import DI_CONF, Fonti, ordina
@@ -218,7 +219,7 @@ class Cervello:
                 accesa = azione == "aggiungi_fonte" or d.get("accesa") == "si"
                 self.fonti.accendi(slug, accesa, self.partenza.vietate)
                 fatto = ("Fonte spenta, quello che hai già preso resta" if not accesa
-                         else "Fonte accesa, prime proposte tra circa un giorno" if slug.startswith(PREFISSO)
+                         else "Fonte accesa, prime proposte tra circa un giorno" if slug.startswith(PREFISSO) or siti.di(slug)
                          else "Fonte accesa")
             self.proponi(ora)
             return fatto

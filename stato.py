@@ -4,6 +4,7 @@ import datetime
 from dataclasses import replace
 
 from cervello import GIORNO, ORA
+import siti
 from academic import PREFISSO
 from fonti import DI_CONF
 from motore import MotoreErrore
@@ -20,6 +21,9 @@ def _iso(ts):
 def _fonte(t):
     if t["raccolta"].startswith(PREFISSO):
         return {"fonte": "Academic Torrents", "link": f"https://academictorrents.com/details/{t['hash']}"}
+    sito = siti.di(t["raccolta"])
+    if sito:
+        return {"fonte": sito.nome, "link": sito.pagina(t)}
     return {"fonte": "SciOp", "link": f"https://sciop.net/uploads/{t['corto']}"}
 
 
@@ -76,7 +80,7 @@ def costruisci(cv, ora):
             "acceso": pronto,
             "modalita": "automatico" if conf.automatico else "proponi",
             "pausa": cv.in_pausa(),
-            "errore": a.nota("errore_config") or a.nota("errore_sciop") or a.nota("errore_academic") or None,
+            "errore": a.nota("errore_config") or a.nota("errore_sciop") or a.nota("errore_academic") or a.nota("errore_siti") or None,
             "letture": prima["n"],
             "ultima_lettura": _iso(ultima and ultima["ts"]),
             "prossima_lettura": _iso(ultima and ultima["ts"] + cv.ogni_lettura()),
