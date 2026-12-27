@@ -1,5 +1,7 @@
 # Custode
 
+[English](README.en.md)
+
 Custode tiene in vita archivi pubblici che rischiano di sparire. Cerca i torrent rimasti con pochissime copie complete, li scarica su un disco di casa e li condivide finché servono.
 
 Gira su un Raspberry Pi 3B, in Python, senza librerie da installare. Si comanda da una pagina web visibile solo nella rete di casa.
