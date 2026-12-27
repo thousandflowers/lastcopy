@@ -13,6 +13,7 @@ import urllib.request
 from functools import partial
 
 import academic
+import disco as salute
 import sciop
 import siti
 import stato
@@ -29,8 +30,9 @@ log = logging.getLogger("custode")
 
 
 def spazio(disco):
-    if not os.path.ismount(disco):
-        raise OSError("disco non montato")
+    guasto = salute.guasto(disco)
+    if guasto:
+        raise OSError(f"il disco {guasto}")
     s = os.statvfs(disco)
     return s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize
 
@@ -97,7 +99,7 @@ def servizio():
                           annuncio=partial(annuncio_personale, cookie=chiave) if chiave else None,
                           vpn=casa.vpn)
     cv = Cervello(Archivio(f"{DATI}/custode.db"), motore, ntfy(segreti["canale_ntfy"]), partial(spazio, casa.disco),
-                  leggi_conf(f"{CONF}/custode.conf"))
+                  leggi_conf(f"{CONF}/custode.conf"), errori_disco=partial(salute.errori, casa.disco))
     server = crea_server((casa.indirizzo, casa.porta), cv, segreti["password"], [casa.rete])
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log.info("pagina su http://%s:%d", casa.indirizzo, casa.porta)

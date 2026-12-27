@@ -36,8 +36,9 @@ def frase(c, storia, posto):
 
 
 class Cervello:
-    def __init__(self, archivio, motore, avvisa, spazio, conf):
-        """spazio() -> (byte liberi, byte totali) del disco, OSError se non è montato."""
+    def __init__(self, archivio, motore, avvisa, spazio, conf, errori_disco=lambda: 0):
+        """spazio() -> (byte liberi, byte totali) del disco, OSError se non si può usare. errori_disco() -> quanti."""
+        self.errori_disco = errori_disco
         self.a, self.motore, self.partenza = archivio, motore, conf
         self._avvisa, self._spazio = avvisa, spazio
         self.scelti_da_te = json.loads(archivio.nota("impostazioni") or "{}")
@@ -92,7 +93,8 @@ class Cervello:
     def disco(self):
         try:
             return self._spazio()
-        except OSError:
+        except OSError as e:
+            log.warning("%s", e)
             return None, None
 
     def _entra(self, byte, conf, occupato, da_scaricare):
@@ -321,10 +323,11 @@ class Cervello:
             libero, pronto = self.libero(), self.motore_pronto()
             # Un GB di margine per ripartire, così non accende e spegne di continuo.
             era_poco = self.a.nota("avviso:spazio") == "si"
-            poco = libero is None or libero < self.conf.liberi_minimi + (GB if era_poco else 0)
+            guasto = libero is None
+            poco = guasto or libero < self.conf.liberi_minimi + (GB if era_poco else 0)
             if pronto:
                 try:
-                    self.motore.ferma(download=poco, tutto=self.in_pausa(),
+                    self.motore.ferma(download=poco, tutto=guasto or self.in_pausa(),
                                       fermi=[s["hash"] for s in self.a.scelte("custodito") if s["pausa"]])
                     self.motore.limiti(self.conf.upload_kbs(time.localtime(ora).tm_hour), self.conf.peer_massimi,
                                        self.fonti.preferenze()["download"])
@@ -337,7 +340,7 @@ class Cervello:
                 except (MotoreErrore, OSError) as e:
                     log.warning("motore: %s", e)
                     pronto = False
-            self._avvisi(ora, poco, pronto)
+            self._avvisi(ora, poco, pronto, guasto)
 
     def vivi(self):
         """Lo stato del motore, con quanto manca nella misura di SciOp, che non conta i riempitivi."""
@@ -482,14 +485,16 @@ class Cervello:
         return True
 
     # ---------- avvisi: solo frasi fisse, mai nomi ----------
-    def _avvisi(self, ora, poco, pronto):
+    def _avvisi(self, ora, poco, pronto, guasto):
         if not self.fonti.preferenze()["avvisi"]:
             return
         u = self.a.ultima_lettura()
-        self._una_volta("spazio", poco, "Custode: poco spazio sul disco, niente download")
+        self._una_volta("disco", guasto, "Custode: il disco non risponde, è tutto fermo")
+        self._una_volta("errori_disco", self.errori_disco() > 0, "Custode: il disco ha segnato degli errori, va controllato")
+        self._una_volta("spazio", poco and not guasto, "Custode: poco spazio sul disco, niente download")
         self._una_volta("sciop", bool(u) and ora - u["ts"] > GIORNO, "Custode: SciOp non risponde da un giorno")
         if self.motore.configurato:
-            self._una_volta("vpn", not pronto, "Custode: il download non risponde, è tutto fermo")
+            self._una_volta("vpn", not pronto and not guasto, "Custode: il download non risponde, è tutto fermo")
         if self.a.una("SELECT 1 x FROM scelte WHERE stato='proposto' AND avvisato=0"):
             if self._avvisa("Custode: c'è una scelta da guardare"):
                 self.a.scrivi("UPDATE scelte SET avvisato=1 WHERE stato='proposto'")

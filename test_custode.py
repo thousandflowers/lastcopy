@@ -19,6 +19,7 @@ import academic
 import argomenti
 import chiave
 import custode
+import disco
 import prepara
 import sciop
 import siti
@@ -175,6 +176,49 @@ class SpazioFinito(Base):
         self.cv._spazio = via
         self.letture(*[[up("a", 1)]] * 5)
         self.assertEqual(self.scelti(), [])
+
+
+class SaluteDisco(Base):
+    def finto(self, opzioni="rw", numero="8:1", c_e=True, errori=None, dove="/srv/storage"):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        def scrivi(nome, testo):
+            os.makedirs(os.path.dirname(d.name + nome), exist_ok=True)
+            with open(d.name + nome, "w", encoding="utf-8") as f:
+                f.write(testo)
+        scrivi("/proc/self/mountinfo", "20 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n"
+               f"564 530 {numero} / {dove} ro,nosuid shared:370 master:212 - ext4 /dev/sda1 {opzioni}\n")
+        if c_e:
+            scrivi("/sys/dev/block/8:1", "")
+        if errori is not None:
+            scrivi("/sys/fs/ext4/sda1/errors_count", f"{errori}\n")
+        return d.name
+
+    def test_guasto(self):
+        q = "/srv/storage"
+        self.assertIsNone(disco.guasto(q, self.finto()))  # il servizio lo vede in sola lettura: è normale
+        self.assertIsNone(disco.guasto(q, self.finto(numero="0:44", c_e=False)))
+        self.assertIsNone(disco.guasto("/srv/a b", self.finto(dove="/srv/a\\040b")))
+        self.assertEqual(disco.guasto(q, self.finto(dove="/srv/altro")), "non è montato")
+        self.assertEqual(disco.guasto(q, self.finto(c_e=False)), "è stato staccato")
+        self.assertIn("sola lettura", disco.guasto(q, self.finto(opzioni="ro,errors=remount-ro")))
+
+    def test_errori(self):
+        self.assertEqual([disco.errori("/srv/storage", self.finto(errori=n)) for n in (None, 0, 3)], [0, 0, 3])
+        self.assertEqual(disco.errori("/srv/altro", self.finto(errori=3)), 0)
+
+    def test_ferma_tutto_e_avvisa_con_la_frase_giusta(self):
+        ora = self.custodisci()
+        self.cv._spazio = lambda: (_ for _ in ()).throw(OSError("il disco è stato staccato"))
+        self.avvisi.clear()
+        for i in (1, 2):
+            self.cv.giro(ora + i * 300)
+        self.assertEqual((self.m.fermi, self.avvisi), ((True, True), ["Custode: il disco non risponde, è tutto fermo"]))
+        self.cv._spazio = lambda: (500 * GB, 1000 * GB)
+        self.cv.errori_disco = lambda: 2
+        self.cv.giro(ora + 900)
+        self.assertEqual((self.m.fermi, self.avvisi[1:]), ((False, False), ["Custode: il disco ha segnato degli errori, va controllato"]))
+        self.assertEqual(stato.costruisci(self.cv, ora + 900)["errori_disco"], 2)
 
 
 class ApiSpenta(Base):

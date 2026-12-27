@@ -464,7 +464,8 @@ function disegna() {
   testo($('#h'), esc(h), true); testo($('#hs'), esc(hs), !v.some(t => t.stato === 'arriva'));
   $('#tutte').classList.toggle('via', S.pausa || cambiato() || v.filter(t => t.stato === 'nuova').length < 2);
   const guaio = !S.risponde ? 'Lampone non risponde: questi dati potrebbero essere vecchi'
-    : morto ? 'Il disco non risponde: per ora niente download e niente modifiche allo spazio' : S.errore ? `Problema: ${S.errore}` : '';
+    : morto ? 'Il disco non risponde: download e condivisione sono fermi, e lo spazio non si può cambiare'
+    : S.errori_disco ? 'Il disco ha segnato degli errori: potrebbe rompersi. Controllalo e tieni una copia di ciò che ti serve' : S.errore ? `Problema: ${S.errore}` : '';
   $('#guaio').textContent = guaio; $('#guaio').hidden = !guaio;
   $('#disco').hidden = morto;
   if (!morto) { legenda(v); disegnaDisco(v, vivi); }

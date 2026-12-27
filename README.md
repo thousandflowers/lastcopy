@@ -31,6 +31,7 @@ Si sceglie dalla pagina, anche fonte per fonte:
 
 - Non prende niente da fonti spente o vietate.
 - Non scende sotto lo spazio da lasciare libero (50 GB in partenza): se manca posto, ferma i download.
+- Non lavora su un disco che non sta bene: se è staccato o in sola lettura ferma tutto, se il sistema ha segnato errori ti avvisa.
 - Non scarica se i dati sulle copie sono vecchi.
 - Da solo toglie al massimo un archivio al giorno, e mai un archivio completo se ci sono meno di altre 3 copie complete.
 
@@ -156,6 +157,7 @@ Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è 
 | `archivio.py` | Storico e scelte, in SQLite |
 | `web.py`, `stato.py` | Server della pagina e dati che mostra |
 | `pagina.*`, `adotta.*` | Le due pagine |
+| `disco.py` | Controlla che il disco stia bene |
 | `config.py` | Legge e controlla `custode.conf` e `segreti.conf` |
 | `chiave.py` | Il comando `custode-chiave`, per l'account Academic Torrents |
 | `custode-vpn.conf` | Il blocco della VPN, usato solo se la imposti |

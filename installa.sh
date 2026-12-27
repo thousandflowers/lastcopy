@@ -26,7 +26,7 @@ if [ -n "$VPN" ]; then
 fi
 
 install -d -m 755 /opt/custode
-install -m 644 academic.py argomenti.py argomenti.json archivio.py cervello.py config.py custode.py fonti.py motore.py riempitivi.py sciop.py siti.py stato.py tracker.py web.py \
+install -m 644 academic.py argomenti.py argomenti.json archivio.py cervello.py config.py custode.py disco.py fonti.py motore.py riempitivi.py sciop.py siti.py stato.py tracker.py web.py \
   pagina.html pagina.js adotta.html adotta.js carattere.woff2 carattere-licenza.txt LICENSE /opt/custode/
 install -m 755 disinstalla.sh /opt/custode/
 install -m 755 chiave.py /usr/local/sbin/custode-chiave

@@ -33,6 +33,7 @@ You choose this on the page, even source by source:
 
 - It takes nothing from sources that are off or forbidden.
 - It never goes below the space you want to keep free (50 GB by default). If space runs out, it stops downloading.
+- It does not work on an unhealthy disk: if it is unplugged or read-only it stops everything, and if the system has recorded errors it warns you.
 - It does not download if its data about copies is old.
 - By itself it removes at most one archive a day, and never a complete one if fewer than 3 other complete copies exist.
 
@@ -157,6 +158,7 @@ There are two separate services: `custode` decides and shows the page, `custode-
 | `archivio.py` | History and choices, in SQLite |
 | `web.py`, `stato.py` | The page's server and the data it shows |
 | `pagina.*`, `adotta.*` | The two pages |
+| `disco.py` | Checks that the disk is healthy |
 | `config.py` | Reads and checks `custode.conf` and `segreti.conf` |
 | `chiave.py` | The `custode-chiave` command, for the Academic Torrents account |
 | `custode-vpn.conf` | The VPN block, used only if you set one |
