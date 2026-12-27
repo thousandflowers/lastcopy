@@ -81,6 +81,10 @@ class MotoreFinto:
         return self.risposta_firma
 
     risposta_firma = None
+    viste = [50, 50]  # copie complete dette dai tracker
+
+    def copie(self, h):
+        return self.viste
 
 
 class Base(unittest.TestCase):
@@ -291,6 +295,26 @@ class SeederCheOscillano(Base):
         self.cv = self.nuovo(self.m)
         self.m.dentro.clear()
         self.custodia([8] * 50 + [4] + [8] * 10, auto)
+        self.assertEqual(self.m.tolti, [])
+
+    def test_copie_gonfiate_da_un_tracker_non_bastano(self):
+        for automatico in (True, False):
+            for viste, va in (([0, 1, 90], False), ([], False), ([4], False), ([0, 4, 4, 5, 6, 9], True), ([6], True)):
+                with self.subTest(automatico=automatico, viste=viste):
+                    self.m = MotoreFinto()
+                    self.m.viste = viste
+                    self.cv = self.nuovo(self.m)
+                    self.custodia([8] * 57, replace(CONF, automatico=automatico))
+                    chiede = [s["chiede_lascio"] for s in self.cv.a.scelte("custodito")]
+                    self.assertEqual((self.m.tolti, chiede), (["a"], []) if va and automatico else ([], [int(va)]))
+
+    def test_una_domanda_gia_fatta_non_va_e_viene(self):
+        ora = self.custodia([8] * 57) + 57 * 6 * ORA
+        self.m.viste = [4, 4]  # i tracker cambiano idea
+        self.cv.giro(ora + 600)
+        self.assertEqual(self.cv.a.scelte("custodito")[0]["chiede_lascio"], 1)
+        self.cv.partenza = replace(CONF, automatico=True)  # ma da solo non cancella
+        self.cv.giro(ora + 900)
         self.assertEqual(self.m.tolti, [])
 
     def test_avanzamento_dal_vivo(self):
@@ -506,6 +530,14 @@ class TransmissionVero(unittest.TestCase):
                          "sizeWhenDone": 10, "peersConnected": 4}]
         self.assertEqual(self.m.stato()["a"]["peer"], 4)
         self.assertIn("peersConnected", self.chiesti[-1][1]["fields"])
+
+    def test_copie_dai_tracker(self):
+        t = lambda host, n: {"host": host, "seederCount": n}
+        self.torrent = [{"trackerStats": [t("uno.org:80", 9), t("uno.org:443", 8), t("https://due.org:443", 4), t("muto.org:1", -1)]}]
+        self.assertEqual(self.m.copie("a"), [4, 9])  # uno.org conta una volta sola
+        self.assertEqual(self.chiesti[-1][1]["ids"], ["a"])
+        self.torrent = []
+        self.assertEqual(self.m.copie("a"), [])
 
     def test_magnet(self):
         self.m.scarica = lambda s: "magnet:?xt=urn:btih:a"

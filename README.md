@@ -12,7 +12,7 @@ Gira su un Raspberry Pi 3B, in Python, senza librerie da installare. Si comanda 
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
 3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. In modalità automatica fa da solo.
 4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno.
-5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila.
+5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 

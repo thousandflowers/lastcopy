@@ -45,6 +45,9 @@ class SenzaVPN:
     def firma(self, hash_):
         return None
 
+    def copie(self, hash_):
+        return []
+
 
 class _Presa(http.client.HTTPConnection):
     def __init__(self, percorso):
@@ -167,6 +170,16 @@ class Transmission:
         return {t["hashString"]: {"mancano": None if self._senza_elenco(t) else t["leftUntilDone"], "caricati": t["uploadedEver"],
                                   "velocita": t["rateDownload"], "totale": t["sizeWhenDone"],
                                   "peer": t["peersConnected"]} for t in self._torrent()}
+
+    def copie(self, hash_):
+        """Quante copie complete dice ogni tracker, dal più basso. Chi non risponde non c'è."""
+        viste = {}
+        for t in self._chiedi("torrent-get", ids=[hash_], fields=["trackerStats"])["torrents"]:
+            for r in t["trackerStats"]:
+                if r["seederCount"] >= 0:
+                    nome = r["host"].split("//")[-1].rsplit(":", 1)[0]  # lo stesso tracker può avere più porte
+                    viste[nome] = max(viste.get(nome, 0), r["seederCount"])
+        return sorted(viste.values())
 
     def ferma(self, download, tutto, fermi=()):
         """download=True ferma solo i download, tutto=True anche la condivisione, fermi = quelli fermati a mano."""

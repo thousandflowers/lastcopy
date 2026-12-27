@@ -65,7 +65,7 @@ function primeScelte() {
 }
 const PRIMA = { rari: 'Prima quelle con una sola copia, poi le più cercate, finché ci stanno.', richiesti: 'Prima quelle con più persone in attesa, finché ci stanno.', numerosi: 'Prima le più piccole, così ce ne stanno di più.', convenienti: 'Prima quelle che aiutano di più per ogni GB occupato.' };
 const volte = () => S.preferenze.obiettivo.toLocaleString('it-IT');
-const finoA = t => ({ servono: `Resta finché in rete non ci sono ${S.preferenze.altre_copie} altre copie complete per ${pl(S.preferenze.giorni_sicuro, 'giorno', 'giorni')} di fila.`, sempre: 'Resta per sempre.',
+const finoA = t => ({ servono: `Resta finché in rete non ci sono ${S.preferenze.altre_copie} altre copie complete per ${pl(S.preferenze.giorni_sicuro, 'giorno', 'giorni')} di fila, confermate dai tracker.`, sempre: 'Resta per sempre.',
   obiettivo: `Hai ridato ${G(t.caricati)} su ${G(t.byte * S.preferenze.obiettivo)}.${S.preferenze.tieni_rari ? ' Se è ancora rara, resta comunque.' : ''}` })[S.preferenze.seed];
 function titolo(v) {
   const di = s => v.filter(t => t.stato === s), nuove = di('nuova').length + di('poi').length, ecc = di('ecc').length;
