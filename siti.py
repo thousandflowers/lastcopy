@@ -1,8 +1,9 @@
-"""Gli altri siti da cui custode sa leggere: LinuxTracker, Lichess, OpenFace e Arch Linux.
+"""Gli altri siti da cui custode sa leggere: LinuxTracker, Lichess, OpenFace, Arch Linux e le vecchie copie di Wikipedia.
 
 Ogni sito ha dei gruppi (una distribuzione, una variante di scacchi...) che nella pagina si accendono come fonti.
 Gli elenchi cambiano poco e si tengono una settimana; le copie si chiedono ogni volta.
 """
+import base64
 import hashlib
 import html
 import http.client
@@ -11,6 +12,7 @@ import logging
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import tracker
@@ -72,6 +74,7 @@ class Sito:
     """Un sito con elenco stabile e copie chieste ai tracker."""
     prefisso = nome = ""
     tracker = ()
+    peso_a_parole = False  # True se il peso lo scrive una persona: quello vero si controlla quando arriva
 
     def gruppi(self):
         """[(gruppo, titolo, descrizione)]"""
@@ -82,8 +85,12 @@ class Sito:
         raise NotImplementedError
 
     def file(self, s):
-        """Indirizzo del file .torrent."""
+        """Indirizzo del file .torrent, oppure un link magnet."""
         raise NotImplementedError
+
+    def indirizzo(self, gruppo):
+        """La pagina di un gruppo, da aprire nel browser."""
+        return self.base
 
     def pagina(self, s):
         raise NotImplementedError
@@ -258,6 +265,9 @@ class LinuxTracker(Sito):
         return [{"hash": h, "corto": h, "raccolta": raccolta, "nome": nome, "leggibile": nome, "byte": byte,
                  "seeder": copie, "attesa": attesa, "valido": True} for h, nome, byte, copie, attesa in voci.values()]
 
+    def indirizzo(self, gruppo):
+        return f"{self.base}?q=&category={gruppo}"
+
     def file(self, s):
         return f"https://rss.linuxtracker.org/download/{s['hash']}.torrent"
 
@@ -265,7 +275,47 @@ class LinuxTracker(Sito):
         return f"{self.base}{s['hash']}/"
 
 
-SITI = (LinuxTracker(), Lichess(), OpenFace(), Arch())
+class Wikimedia(Sito):
+    """Vecchie copie di Wikipedia condivise dalle persone: solo link magnet, con il peso scritto a mano nella pagina."""
+    prefisso, nome = "wikimedia/", "Wikimedia"
+    tracker = (("tracker.opentrackr.org", 1337), ("tracker.torrent.eu.org", 451))
+    base = "https://meta.wikimedia.org/wiki/Data_dump_torrents"
+    peso_a_parole = True
+    PESO = re.compile(r"\(\s*([\d.,]+)\s*([KMGT])(?:i?B|o)\b")
+
+    def gruppi(self):
+        return [("copie", "Wikipedia, vecchie copie", "Le enciclopedie com'erano anni fa. Molte non sono più sul sito ufficiale")]
+
+    @staticmethod
+    def _hash(magnet):
+        m = re.search(r"urn:btih:(?:([0-9a-fA-F]{40})|([A-Za-z2-7]{32}))(?:&|$)", magnet)
+        return m and (m[1].lower() if m[1] else base64.b32decode(m[2].upper()).hex())
+
+    def elenco(self, gruppo, noti):
+        pagina, voci, fine = _leggi(self.base).decode("utf-8", "replace"), {}, 0
+        for m in re.finditer(r'href="(magnet:[^"]+)"', pagina):
+            magnet, prima = html.unescape(m[1]), _pulito(pagina[fine:m.start()])
+            fine = m.end()
+            h, pesi = self._hash(magnet), self.PESO.findall(prima)
+            if not h or not pesi:  # senza peso non so se ci sta
+                continue
+            nome = urllib.parse.parse_qs(magnet.partition("?")[2]).get("dn", [""])[0]
+            nome = nome if nome and nome != h else (re.findall(r"[a-z_]+wik\w*-\d{8}[\w.-]*", prima) or [h])[-1]
+            voci[h] = (h, h, nome[:200], misura(f"{pesi[-1][0]} {pesi[-1][1]}B"))
+        if not voci:
+            raise SitoErrore("Wikimedia: pagina in un formato che non conosco")
+        return list(voci.values())
+
+    def file(self, s):
+        # La pagina la può cambiare chiunque: dei suoi link tengo solo l'hash, i tracker li metto io.
+        tr = "".join("&tr=" + urllib.parse.quote(f"udp://{host}:{porta}/announce", safe="") for host, porta in self.tracker)
+        return f"magnet:?xt=urn:btih:{s['hash']}{tr}"
+
+    def pagina(self, s):
+        return self.base
+
+
+SITI = (LinuxTracker(), Lichess(), OpenFace(), Arch(), Wikimedia())
 
 
 def di(raccolta):

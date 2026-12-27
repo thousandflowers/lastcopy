@@ -67,13 +67,14 @@ def _prendi(url, cookie=""):
 
 
 def scarica_torrent(s, base="https://sciop.net", academic="https://academictorrents.com", cookie=""):
-    """cookie: la chiave API di Academic Torrents, così il torrent risulta ospitato dal tuo account."""
+    """I byte del file .torrent, oppure un link magnet. cookie: la chiave API di Academic Torrents, così il torrent risulta ospitato dal tuo account."""
     if s.get("raccolta", "").startswith(PREFISSO):
         # Senza ".torrent" in fondo: con quello il sito dà una copia in cache, uguale per tutti e senza il tuo account.
         return _controlla(_prendi(f"{academic}/download/{urllib.parse.quote(s['hash'])}", cookie))
     sito = siti.di(s.get("raccolta", ""))
     if sito:
-        return _controlla(_prendi(sito.file(s)))
+        indirizzo = sito.file(s)
+        return indirizzo if indirizzo.startswith("magnet:") else _controlla(_prendi(indirizzo))
     try:
         t = json.loads(_prendi(f"{base}/api/v1/uploads/{urllib.parse.quote(s['corto'])}"))["torrent"]
         # L'indirizzo usa il codice v2 quando c'è, anche se lo sciame si riconosce dal v1.
@@ -136,15 +137,16 @@ class Transmission:
 
     def _torrent(self):
         return self._chiedi("torrent-get", fields=["hashString", "leftUntilDone", "sizeWhenDone", "uploadedEver",
-                                                   "rateDownload", "status", "peersConnected"])["torrents"]
+                                                   "rateDownload", "status", "peersConnected", "metadataPercentComplete"])["torrents"]
 
     def pronto(self):
         self._chiedi("session-get", fields=["version"])
         return True
 
     def aggiungi(self, scelta):
-        d = self._chiedi("torrent-add", metainfo=base64.b64encode(self.scarica(scelta)).decode(),
-                         **{"download-dir": f"{self.cartella}/{scelta['hash']}"})
+        dati = self.scarica(scelta)
+        cosa = {"filename": dati} if isinstance(dati, str) else {"metainfo": base64.b64encode(dati).decode()}
+        d = self._chiedi("torrent-add", **cosa, **{"download-dir": f"{self.cartella}/{scelta['hash']}"})
         nuovo = d.get("torrent-added")
         t = nuovo or d.get("torrent-duplicate") or {}
         if t.get("hashString") != scelta["hash"]:
@@ -156,8 +158,14 @@ class Transmission:
         """Toglie il torrent e SOLO i suoi file, che stanno in una cartella tutta sua."""
         self._chiedi("torrent-remove", ids=[hash_], **{"delete-local-data": True})
 
+    @staticmethod
+    def _senza_elenco(t):
+        """Un magnet appena aggiunto: finché non arriva l'elenco dei file, Transmission dice che mancano 0 byte."""
+        return t.get("metadataPercentComplete", 1) < 1
+
     def stato(self):
-        return {t["hashString"]: {"mancano": t["leftUntilDone"], "caricati": t["uploadedEver"],
+        """mancano è None se ancora non si sa."""
+        return {t["hashString"]: {"mancano": None if self._senza_elenco(t) else t["leftUntilDone"], "caricati": t["uploadedEver"],
                                   "velocita": t["rateDownload"], "totale": t["sizeWhenDone"],
                                   "peer": t["peersConnected"]} for t in self._torrent()}
 
@@ -165,7 +173,7 @@ class Transmission:
         """download=True ferma solo i download, tutto=True anche la condivisione, fermi = quelli fermati a mano."""
         a_mano, fermi, attivi = set(fermi), [], []
         for t in self._torrent():
-            da_fermare = tutto or t["hashString"] in a_mano or (download and t["leftUntilDone"] > 0)
+            da_fermare = tutto or t["hashString"] in a_mano or (download and (t["leftUntilDone"] > 0 or self._senza_elenco(t)))
             if da_fermare != (t["status"] == 0):
                 (fermi if da_fermare else attivi).append(t["hashString"])
         if fermi:

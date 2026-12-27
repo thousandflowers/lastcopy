@@ -65,7 +65,7 @@ def con_academic(cv, uploads, raccolte):
 
 
 def con_siti(cv, uploads, raccolte, ora):
-    """Aggiunge LinuxTracker, Lichess, OpenFace e Arch Linux, solo per i gruppi accesi."""
+    """Aggiunge LinuxTracker, Lichess, OpenFace, Arch Linux e Wikimedia, solo per i gruppi accesi."""
     altri, gruppi, errori = siti.leggi(cv.a, cv.conf.approvate, ora)
     cv.a.annota("errore_siti", "; ".join(sorted(set(errori))))
     gia = {u["hash"] for u in uploads}

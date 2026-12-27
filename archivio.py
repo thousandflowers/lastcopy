@@ -30,7 +30,8 @@ class Archivio:
         self.db.executescript(SCHEMA)
         # Colonne arrivate dopo: un archivio vecchio le riceve qui, senza perdere niente.
         for tabella, colonna, tipo in (("scelte", "si_lascio", "INTEGER DEFAULT 0"), ("scelte", "pausa", "INTEGER DEFAULT 0"),
-                                       ("torrent", "leggibile", "TEXT"), ("fonti", "nome", "TEXT")):
+                                       ("torrent", "leggibile", "TEXT"), ("fonti", "nome", "TEXT"),
+                                       ("raccolte", "descrizione", "TEXT"), ("raccolte", "etichette", "TEXT")):
             if colonna not in [c["name"] for c in self.righe(f"PRAGMA table_info({tabella})")]:
                 self.scrivi(f"ALTER TABLE {tabella} ADD COLUMN {colonna} {tipo}")
 
@@ -64,8 +65,10 @@ class Archivio:
                                 [(u["hash"], u["corto"], u["raccolta"], u["nome"], u["byte"], u["valido"], n,
                                   u.get("leggibile"))
                                  for u in uploads])
-            self.db.executemany("INSERT OR REPLACE INTO raccolte VALUES(?,?,?,?)",
-                                [(r["slug"], r["titolo"], r["minaccia"], r["fonte_online"]) for r in raccolte])
+            self.db.executemany("INSERT OR REPLACE INTO raccolte(slug,titolo,minaccia,fonte_online,descrizione,etichette) "
+                                "VALUES(?,?,?,?,?,?)",
+                                [(r["slug"], r["titolo"], r["minaccia"], r["fonte_online"],
+                                  r.get("descrizione", ""), r.get("etichette", "")) for r in raccolte])
 
     def salva_elenco(self, raccolta, voci):
         """Sostituisce l'elenco di una raccolta, tutto o niente."""

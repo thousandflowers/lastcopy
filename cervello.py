@@ -13,6 +13,7 @@ from fonti import DI_CONF, Fonti, ordina
 from motore import MotoreErrore
 
 ORA, GIORNO = 3600, 86400
+PESO_TOLLERATO = 1.15  # i siti arrotondano, e un GB può valere 1000 o 1024 MB
 TIENI_COLLEGATI = 90 * GIORNO
 RIPROVA = ORA / 2
 FINESTRA = 36 * ORA            # dove cerco le letture basse
@@ -325,7 +326,7 @@ class Cervello:
     def vivi(self):
         """Lo stato del motore, con quanto manca nella misura di SciOp, che non conta i riempitivi."""
         byte = {s["hash"]: s["byte"] for s in self.a.scelte("custodito")}
-        return {h: {**t, "mancano": -(-t["mancano"] * min(byte.get(h, t["totale"]), t["totale"]) // t["totale"])
+        return {h: {**t, "mancano": byte.get(h, 0) if t["mancano"] is None else -(-t["mancano"] * min(byte.get(h, t["totale"]), t["totale"]) // t["totale"])
                     if t.get("totale") else t["mancano"]} for h, t in self.motore.stato().items()}
 
     def _aggiorna_custoditi(self, ora, passati):
@@ -334,6 +335,12 @@ class Cervello:
         for s in self.a.scelte("custodito"):
             m = stato.get(s["hash"])
             if not m:
+                continue
+            sito = siti.di(s["raccolta"])
+            if sito and sito.peso_a_parole and m.get("totale", 0) > s["byte"] * PESO_TOLLERATO:
+                self.motore.rimuovi(s["hash"])
+                self.a.scrivi("UPDATE scelte SET stato='rinunciato', fine=?, motivo=? WHERE hash=?",
+                              ora, "pesa più di quanto diceva la pagina", s["hash"])
                 continue
             avanza = s["mancano"] is None or m["mancano"] < s["mancano"]
             completo = s["completo"] or (ora if m["mancano"] == 0 else None)

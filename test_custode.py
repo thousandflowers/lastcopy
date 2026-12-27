@@ -7,6 +7,7 @@ import shutil
 import socket
 import socketserver
 import struct
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -15,6 +16,7 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import academic
+import argomenti
 import chiave
 import custode
 import sciop
@@ -504,6 +506,16 @@ class TransmissionVero(unittest.TestCase):
         self.assertEqual(self.m.stato()["a"]["peer"], 4)
         self.assertIn("peersConnected", self.chiesti[-1][1]["fields"])
 
+    def test_magnet(self):
+        self.m.scarica = lambda s: "magnet:?xt=urn:btih:a"
+        self.m.aggiungi({"hash": "a", "nome": "x"})
+        self.assertEqual(self.chiesti[-1][1], {"filename": "magnet:?xt=urn:btih:a", "download-dir": "/c/a"})
+        self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 0, "rateDownload": 0, "status": 4,
+                         "sizeWhenDone": 0, "peersConnected": 0, "metadataPercentComplete": 0}]
+        self.assertIsNone(self.m.stato()["a"]["mancano"])
+        self.m.ferma(download=True, tutto=False)  # disco pieno: si ferma anche lui
+        self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["a"]}))
+
     def test_spento(self):
         self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste").pronto)
 
@@ -875,6 +887,43 @@ class QuattroSiti(Base):
         self.assertEqual(len(chiesti), 2)
         self.assertRaises(siti.SitoErrore, siti.di("linuxtracker/x").collezione, self.cv.a, "linuxtracker/../x", T0)
 
+    def test_wikimedia_solo_hash_e_peso(self):
+        import base64
+        b32 = base64.b32encode(bytes.fromhex(self.H[1])).decode()
+        voce = lambda testo, link: f'<li>{testo} (<a href="{link}">magnet</a>)</li>'
+        self.risponde({"Data_dump_torrents":
+                       voce("enwiki-20200401-pages.xml.bz2 (16.72 GiB)", f"magnet:?xt=urn:btih:{self.H[0]}&amp;dn=enwiki-20200401&amp;tr=udp%3a%2f%2f192.168.1.1%3a80")
+                       + voce("frwiki-20250601-pages.xml.bz2 (6.40 Go --&gt; 30 Go)", f"magnet:?xt=urn:btih:{b32}")
+                       + voce("senza peso", f"magnet:?xt=urn:btih:{self.H[2]}&amp;dn=x")})
+        self.copie({self.H[0]: (1, 0)})
+        s = siti.di("wikimedia/copie")
+        v = s.collezione(self.cv.a, "wikimedia/copie", T0)
+        self.assertEqual({x["hash"]: (x["nome"], x["byte"], x["seeder"]) for x in v},
+                         {self.H[0]: ("enwiki-20200401", int(16.72 * 2**30), 1),
+                          self.H[1]: ("frwiki-20250601-pages.xml.bz2", int(6.4 * 2**30), 0)})
+        # I tracker scritti nella pagina non passano: la può cambiare chiunque.
+        magnet = scarica_torrent({"hash": self.H[0], "corto": self.H[0], "raccolta": "wikimedia/copie"})
+        self.assertTrue(magnet.startswith("magnet:?xt=urn:btih:" + self.H[0]))
+        self.assertNotIn("192.168", magnet)
+        self.risponde({"Data_dump_torrents": "<p>vuota</p>"})
+        self.assertRaises(siti.SitoErrore, s.elenco, "copie", {})
+
+    def test_magnet_piu_pesante_del_previsto(self):
+        self.cv.a.salva_lettura(T0, [up(h, 1, gb=10, raccolta=r) for h, r in
+                                     (("a", "wikimedia/copie"), ("b", "wikimedia/copie"), ("c", RACC))], [])
+        for h in "abc":
+            self.cv.a.scrivi("INSERT INTO scelte(hash,stato,dal) VALUES(?,'custodito',?)", h, T0)
+        self.m.dentro = {"a": {"mancano": None, "caricati": 0, "totale": 0},
+                              "b": {"mancano": 11 * GB, "caricati": 0, "totale": int(10.7 * GB)},
+                              "c": {"mancano": 5 * GB, "caricati": 0, "totale": 20 * GB}}
+        self.cv.giro(T0 + 60)
+        a = next(s for s in self.cv.a.scelte("custodito") if s["hash"] == "a")
+        self.assertEqual((a["mancano"], a["completo"]), (10 * GB, None))  # non si sa ancora: non è completo
+        self.m.dentro["a"] = {"mancano": 90 * GB, "caricati": 0, "totale": 90 * GB}
+        self.cv.giro(T0 + 120)
+        self.assertEqual(self.m.tolti, ["a"])
+        self.assertEqual([s["hash"] for s in self.cv.a.scelte("rinunciato")], ["a"])
+
     def test_un_sito_giu_non_ferma_gli_altri(self):
         self.risponde({"category=5&page=1": "<table>"})
         voci, raccolte, errori = siti.leggi(self.cv.a, {"arch/versioni", "linuxtracker/5", RACC, "academic/x"}, T0)
@@ -893,6 +942,50 @@ class QuattroSiti(Base):
         self.assertIn("Arch: prova", s["errore"])
         voce = next(f for f in self.cv.fonti.elenco(self.cv.conf) if f["id"] == "arch/versioni")
         self.assertEqual((voce["da"], voce["accesa"]), ("Arch Linux", True))
+
+
+class Argomenti(Base):
+    def test_descrizione_senza_segni(self):
+        self.assertEqual(sciop.senza_segni("## Fonte\n\n**Tutti** i [dati](https://x.y/z) di `a_b`\n- uno"), "Fonte Tutti i dati di a_b uno")
+        self.assertEqual(sciop.senza_segni(None), "")
+
+    def test_parole(self):
+        self.assertEqual(argomenti.di("NOAA Weather Data SciOp"), ["clima"])
+        self.assertEqual(argomenti.di("Natural Language Processing Datasets"), ["ia"])
+        self.assertEqual(argomenti.di("Presidio Trust", "national-parks"), ["clima"])  # la descrizione solo se serve
+        self.assertEqual(argomenti.di("Misc"), [])
+        ids = [a["id"] for a in argomenti.ARGOMENTI]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_nell_elenco(self):
+        self.cv.a.scrivi("INSERT INTO catalogo(slug,titolo,descrizione,letto) VALUES('linuxtracker/7','Debian','',1),"
+                         "('academic/a b','Misc','',1)")
+        self.cv.lettura_riuscita(T0, [up("a", 1), up("b", 1, raccolta="x")], [
+            {"slug": RACC, "titolo": "Chronicling America", "minaccia": "", "fonte_online": True, "descrizione": "Giornali", "etichette": "history gov"},
+            {"slug": "x", "titolo": "X", "minaccia": "", "fonte_online": True, "etichette": "video sensitive-material"}])
+        f = {x["id"]: x for x in self.cv.fonti.elenco(self.cv.conf)}
+        self.assertEqual((f[RACC]["argomenti"], f[RACC]["descrizione"], f[RACC]["link"], f[RACC]["sensibile"]),
+                         (["storia"], "Giornali", "https://sciop.net/datasets/" + RACC, False))
+        self.assertEqual((f["x"]["argomenti"], f["x"]["sensibile"]), (["media"], True))
+        self.assertEqual((f["linuxtracker/7"]["argomenti"], f["linuxtracker/7"]["link"]),
+                         (["sistemi"], "https://linuxtracker.org/torrents/?q=&category=7"))
+        self.assertEqual((f["academic/a b"]["argomenti"], f["academic/a b"]["link"]),
+                         ([], "https://academictorrents.com/collection/a%20b"))
+
+    @unittest.skipUnless(shutil.which("node"), "serve node")
+    def test_adozione(self):
+        f = lambda id, tema, rari, gb, torrent=10, **k: {"id": id, "nome": id, "argomenti": [tema] if tema else [], "rari": rari, "rari_gb": gb,
+                                                         "torrent": torrent, "accesa": False, "vietata": False, "sensibile": False, **k}
+        fonti = [f("poco", "clima", 1, 5), f("tanto", "clima", 9, 90), f("enorme", "clima", 1, 5000, 1), f("arte", "storia", 5, 20),
+                 f("triste", "storia", 10, 1, sensibile=True), f("no", "storia", 10, 1, vietata=True), f("boh", None, 10, 1),
+                 f("ignota", "clima", None, None), f("mia", "clima", 10, 1, accesa=True)]
+        def prova(**r):
+            js = f"console.log(JSON.stringify(require('{QUI}/adotta.js').scegli({json.dumps(fonti)},{json.dumps(r)}).map(f=>[f.id,f.entrano])))"
+            return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+        # Una per argomento, poi le altre; quella già accesa per ultima.
+        self.assertEqual(prova(temi=[], spazio=50, modo="rischio"), [["tanto", 5], ["arte", 5], ["poco", 1]])
+        self.assertEqual(prova(temi=["clima"], spazio=50, modo="intero"), [["poco", 1], ["mia", 10]])
+        self.assertEqual(prova(temi=["storia"], spazio=1, modo="intero"), [])
 
 
 class Collegati(Base):

@@ -2,8 +2,10 @@
 import json
 import logging
 import re
+import urllib.parse
 
 import academic
+import argomenti
 import siti
 from academic import PREFISSO
 from config import GB, ConfigErrata
@@ -128,6 +130,14 @@ class Fonti:
         sito = siti.di(slug)
         return sito.nome if sito else "Academic Torrents" if slug.startswith(PREFISSO) else "SciOp"
 
+    @staticmethod
+    def _indirizzo(slug):
+        sito = siti.di(slug)
+        if sito:
+            return sito.indirizzo(slug.removeprefix(sito.prefisso))
+        nome = urllib.parse.quote(slug.removeprefix(PREFISSO), safe="")
+        return f"https://academictorrents.com/collection/{nome}" if slug.startswith(PREFISSO) else f"https://sciop.net/datasets/{nome}"
+
     def riconosci(self, link):
         """Un link incollato -> slug. Accetta solo i due siti che custode sa leggere."""
         m = LINK.fullmatch(link.strip())
@@ -200,8 +210,13 @@ class Fonti:
                 f["torrent"] += 1
                 f["rari"] += raro
                 f["rari_byte"] += t["byte"] if raro else 0
-        righe = [{"slug": s, "descrizione": "", **f} for s, f in sciop.items()] + self.a.righe("SELECT * FROM catalogo")
-        return [{"id": f["slug"], "nome": conf.nomi.get(f["slug"]) or f["titolo"] or f["slug"],
+        note = {r["slug"]: r for r in self.a.righe("SELECT slug, descrizione, etichette FROM raccolte")}
+        righe = [{"slug": s, **note.get(s, {"descrizione": "", "etichette": ""}), **f} for s, f in sciop.items()] + self.a.righe("SELECT * FROM catalogo")
+        def parla(f):
+            titolo = f["titolo"] or f["slug"]
+            return argomenti.di(f"{titolo} {self._sito(f['slug'])} {f.get('etichette') or ''}", f["descrizione"] or "")
+        return [{"id": f["slug"], "argomenti": parla(f), "link": self._indirizzo(f["slug"]),
+                 "sensibile": "sensitive-material" in (f.get("etichette") or "").split(), "nome": conf.nomi.get(f["slug"]) or f["titolo"] or f["slug"],
                  "titolo": f["titolo"] or f["slug"], "descrizione": f["descrizione"] or "",
                  "da": self._sito(f["slug"]), "torrent": f["torrent"],
                  "rari": f["rari"], "rari_gb": None if f["rari_byte"] is None else round(f["rari_byte"] / GB, 1),

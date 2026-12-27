@@ -297,42 +297,76 @@ function disegnaSotto() {
   $('#let').textContent = `Una ogni ${S.preferenze.ore_lettura} ore${S.prossima_lettura ? `, la prossima dopo le ${ora(S.prossima_lettura)}` : ''}`;
   $('#letn').textContent = S.provvisori ? `${S.letture} di 5` : S.letture;
   const gruppi = [['Senza copie complete', 'Non si possono scaricare', S.senza_seeder], ['Troppo grandi', 'Una sola copia, ma oltre il limite che hai scelto', S.troppo_grandi],
-    ['Lasciate', 'Ormai al sicuro', S.lasciati], ['Rinunciate', `Download fermo da ${pl(S.preferenze.fermo_massimo, 'giorno', 'giorni')}`, S.rinunciati]];
+    ['Lasciate', 'Ormai al sicuro', S.lasciati], ['Rinunciate', `Download fermo da ${pl(S.preferenze.fermo_massimo, 'giorno', 'giorni')} o più pesante del previsto`, S.rinunciati]];
   testo($('#elenchi'), gruppi.filter(g => g[2].length).map(([nome, sotto, l]) => `<details class="gruppo"><summary class="voce4"><div><h2>${nome}</h2><p class="m">${sotto}</p></div><span class="val">${l.length}</span>${FRECCIA}</summary><ul>${l.map(t => `<li><a href="${esc(t.link)}" target="_blank" rel="noreferrer">${esc(t.nome)}</a><span>${G(t.byte)}${l === S.lasciati || l === S.rinunciati ? bottone('ripensa', t, 'Rimetti', 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
     + (S.caricati_in_tutto ? `<div class="voce4"><div><h2>Caricati</h2><p class="m">Dati dati agli altri finora</p></div><span class="val">${G(S.caricati_in_tutto)}</span></div>` : ''));
 }
 /* ---------- fonti e modalità ---------- */
-let F = null;                                    // il catalogo mandato dal server
-const fo = { cerca: '', tutte: false, quante: 12 };
+let F = null, A = [];                            // il catalogo e gli argomenti mandati dal server
+const ALTRO = 'altro';
+const fo = { cerca: '', tutte: false, quante: 12, argomento: '', sito: '', rari: false };
 const MODI = { '': 'Come le altre', rari: 'Più rari', richiesti: 'Più richiesti', numerosi: 'Più numerosi' };
 const LINK = /(academictorrents\.com\/collection|sciop\.net\/datasets)\/./i;
 const semplice = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const rarita = f => f.rari === null ? 'Non ancora contati' : f.rari ? `${pl(f.rari, 'raro', 'rari')}, ${f.rari_gb ? f.rari_gb.toLocaleString('it-IT') : 'meno di 0,1'} GB` : 'Nessuno raro';
+const nomeArgomento = id => A.find(a => a.id === id)?.nome ?? 'Altro';
+const suoi = f => f.argomenti.length ? f.argomenti : [ALTRO];
+/* Una volta sola per catalogo: il testo in cui si cerca, senza accenti e con i nomi degli argomenti. */
+const preparate = l => l.map(f => ({ ...f, _n: semplice(`${f.nome} ${f.titolo}`), _t: semplice([f.nome, f.titolo, f.descrizione, f.da, ...suoi(f).map(nomeArgomento)].join(' ')) }));
 function fonte(f) {
   const id = esc(f.id), nome = esc(f.nome);
-  return `<div class="fonte"><div>${f.accesa ? `<input class="nomef" data-fnome="${id}" value="${nome}" maxlength="80" aria-label="Nome di ${nome}">` : `<p><b style="font-weight:500">${nome}</b></p>`}<p class="m" title="${esc(f.descrizione || f.titolo)}">${f.da}${f.descrizione || f.titolo !== f.nome ? `, ${esc(f.descrizione || f.titolo)}` : ''}</p></div><span class="r">${rarita(f)}</span>`
+  return `<div class="fonte"><div>${f.accesa ? `<input class="nomef" data-fnome="${id}" value="${nome}" maxlength="80" aria-label="Nome di ${nome}">` : `<p><b style="font-weight:500">${nome}</b></p>`}<p class="m"><a href="${esc(f.link)}" target="_blank" rel="noreferrer">${esc(f.da)}</a>, ${suoi(f).map(a => esc(nomeArgomento(a))).join(', ')}</p>${f.descrizione || f.titolo !== f.nome ? `<p class="m" title="${esc(f.descrizione || f.titolo)}">${esc(f.descrizione || f.titolo)}</p>` : ''}</div><span class="r">${rarita(f)}</span>`
     + (f.accesa ? `<select data-fscelta="${id}" aria-label="Cosa prende prima da ${nome}">${Object.entries(MODI).map(([k, v]) => `<option value="${k}"${k === f.scelta ? ' selected' : ''}>${v}</option>`).join('')}</select>` : '<span></span>')
     + `<button class="sw" role="switch" data-fonte="${id}" aria-checked="${f.accesa}" aria-label="${nome}"${f.vietata ? ' disabled' : ''}></button></div>`;
+}
+/* Tutti i filtri tranne l'argomento: così accanto a ogni argomento c'è quante ne troveresti. */
+function filtrate(parole) {
+  return F.filter(f => (fo.tutte || f.accesa) && (!fo.sito || f.da === fo.sito) && (!fo.rari || f.rari > 0) && parole.every(p => f._t.includes(p)));
+}
+function disegnaArgomenti(base) {
+  const quante = new Map;
+  for (const f of base) for (const a of suoi(f)) quante.set(a, (quante.get(a) ?? 0) + 1);
+  const chip = (id, nome, n) => `<button data-argo="${id}" aria-pressed="${fo.argomento === id}"${n || fo.argomento === id ? '' : ' disabled'}>${esc(nome)}<span>${n}</span></button>`;
+  const e = $('#argo'), fuoco = e.contains(D.activeElement) ? D.activeElement.dataset.argo : null;
+  testo(e, chip('', 'Tutti', base.length) + [...A, { id: ALTRO, nome: 'Altro' }].map(a => chip(a.id, a.nome, quante.get(a.id) ?? 0)).join(''));
+  if (fuoco !== null) e.querySelector(`[data-argo="${fuoco}"]`)?.focus();
 }
 function disegnaFonti() {
   if (!F) return;
   const link = LINK.test(fo.cerca), parole = link ? [] : semplice(fo.cerca).split(/\s+/).filter(Boolean);
-  const trovate = F.filter(f => parole.length ? parole.every(p => semplice(`${f.nome} ${f.titolo} ${f.descrizione} ${f.da}`).includes(p)) : fo.tutte || f.accesa)
-    .sort((a, b) => (b.rari ?? -1) - (a.rari ?? -1) || a.nome.localeCompare(b.nome));
+  const base = filtrate(parole), nelNome = f => parole.length && parole.every(p => f._n.includes(p));
+  const trovate = base.filter(f => !fo.argomento || suoi(f).includes(fo.argomento))
+    .sort((a, b) => nelNome(b) - nelNome(a) || (b.rari ?? -1) - (a.rari ?? -1) || a.nome.localeCompare(b.nome));
+  const filtri = parole.length || fo.argomento || fo.sito || fo.rari;
   $('#fn').textContent = `${F.filter(f => f.accesa).length} accese su ${F.length}`;
   $('[data-aggiungi]').hidden = !link;
-  D.querySelectorAll('[data-ftutte]').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.ftutte === (fo.tutte || !!parole.length)));
+  $('#argo').hidden = $('.filtri').hidden = link;
+  disegnaArgomenti(base);
+  D.querySelectorAll('[data-ftutte]').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.ftutte === fo.tutte));
+  $('#fsito').value = fo.sito; $('#frari').checked = fo.rari;
+  testo($('#trovate'), link || !filtri ? '' : `${pl(trovate.length, 'fonte trovata', 'fonti trovate')}<button class="bq" data-fpulisci>Togli i filtri</button>`);
+  $('#trovate').hidden = link || !filtri;
   const fuoco = D.activeElement?.closest?.('#flista') && D.activeElement.dataset;
-  testo($('#flista'), link ? '<p class="vuota">Premi Aggiungi per accendere questa fonte</p>' : trovate.length ? trovate.slice(0, fo.quante).map(fonte).join('') : '<p class="vuota">Nessuna fonte con questo nome</p>');
+  testo($('#flista'), link ? '<p class="vuota">Premi Aggiungi per accendere questa fonte</p>' : trovate.length ? trovate.slice(0, fo.quante).map(fonte).join('')
+    : `<p class="vuota">${fo.tutte ? 'Nessuna fonte con questi filtri' : 'Nessuna fonte accesa con questi filtri. Premi Tutte per cercare anche tra le altre'}</p>`);
   if (fuoco) [...D.querySelectorAll('#flista [data-fonte],#flista [data-fscelta]')].find(e => (fuoco.fonte && e.dataset.fonte === fuoco.fonte) || (fuoco.fscelta && e.dataset.fscelta === fuoco.fscelta))?.focus();
   const altre = $('[data-faltre]');
   altre.hidden = link || trovate.length <= fo.quante;
   altre.textContent = `Mostra altre ${Math.min(24, trovate.length - fo.quante)}`;
 }
+/* Chi cerca o sceglie un filtro vuole vedere tutto il catalogo. Accese resta una scelta fatta apposta. */
+function filtra(cambi) {
+  const pulito = !fo.cerca && !fo.argomento && !fo.sito && !fo.rari;
+  Object.assign(fo, { quante: 12 }, pulito ? { tutte: true } : {}, cambi);
+  disegnaFonti();
+}
 async function leggiFonti() {
   try {
-    const r = await fetch('/fonti.json');
-    if (r.ok) { F = await r.json(); disegnaFonti(); }
+    const [f, a] = await Promise.all(['/fonti.json', '/argomenti.json'].map(x => fetch(x)));
+    if (!f.ok || !a.ok) return;
+    A = await a.json(); F = preparate(await f.json());
+    testo($('#fsito'), '<option value="">Tutti i siti</option>' + [...new Set(F.map(x => x.da))].sort().map(x => `<option>${esc(x)}</option>`).join(''));
+    disegnaFonti();
   } catch { /* se lampone è spento lo dice rileggi() */ }
 }
 const REGOLE = [
@@ -360,15 +394,17 @@ function preferisci(cambi, disfa) {
   disegna();
 }
 function cambiaFonte(id, cambi, dati) {
-  F = F.map(f => f.id === id ? { ...f, ...cambi } : f);
+  F = preparate(F.map(f => f.id === id ? { ...f, ...cambi } : f));
   manda({ id, ...dati }, di);
   disegnaFonti();
 }
 D.addEventListener('input', e => {
-  if (e.target.id === 'fq') { Object.assign(fo, { cerca: e.target.value, quante: 12 }); disegnaFonti(); }
+  if (e.target.id === 'fq') filtra({ cerca: e.target.value });
 });
 D.addEventListener('change', e => {
   const { p, fscelta, fnome } = e.target.dataset, v = e.target.value;
+  if (e.target.id === 'fsito') { filtra({ sito: v }); return; }
+  if (e.target.id === 'frari') { filtra({ rari: e.target.checked }); return; }
   if (fnome) { cambiaFonte(fnome, { nome: v.trim() || F.find(f => f.id === fnome).titolo }, { azione: 'nome_fonte', nome: v }); return; }
   if (fscelta) cambiaFonte(fscelta, { scelta: v }, { azione: 'scelta_fonte', scelta: v });
   else if (p === 'obiettivo') {
@@ -382,11 +418,13 @@ D.addEventListener('change', e => {
 D.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'fq' && LINK.test(fo.cerca)) aggiungiFonte(); });
 function aggiungiFonte() {
   di('Controllo la fonte');
-  manda({ azione: 'aggiungi_fonte', link: fo.cerca }, x => { $('#fq').value = fo.cerca = ''; fo.tutte = false; di(x); });
+  manda({ azione: 'aggiungi_fonte', link: fo.cerca }, x => { $('#fq').value = ''; Object.assign(fo, { cerca: '', argomento: '', sito: '', rari: false, tutte: false }); disegnaFonti(); di(x); });
 }
 function clicFonti(d) {
   if ('aggiungi' in d) aggiungiFonte();
-  else if ('ftutte' in d) { $('#fq').value = ''; Object.assign(fo, { cerca: '', tutte: !!d.ftutte, quante: 12 }); }
+  else if ('ftutte' in d) Object.assign(fo, { tutte: !!d.ftutte, quante: 12 });
+  else if ('argo' in d) filtra({ argomento: fo.argomento === d.argo ? '' : d.argo });
+  else if ('fpulisci' in d) { $('#fq').value = ''; Object.assign(fo, { cerca: '', argomento: '', sito: '', rari: false, quante: 12 }); $('#fq').focus(); }
   else if ('faltre' in d) fo.quante += 24;
   else if ('prefpart' in d) manda({ azione: 'preferenze_partenza' }, di);
   else if (d.fonte) { const accesa = !F.find(f => f.id === d.fonte).accesa; cambiaFonte(d.fonte, { accesa }, { azione: 'fonte', accesa: accesa ? 'si' : 'no' }); }

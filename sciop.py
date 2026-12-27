@@ -35,6 +35,12 @@ def _tutte(base, cosa, pausa):
     return voci
 
 
+def senza_segni(testo):
+    """Le descrizioni sono scritte in Markdown: tengo solo le parole."""
+    testo = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", str(testo or ""))
+    return " ".join(re.sub(r"(?m)^\s*(?:#+|>|[-*])\s+|\*\*|`|<[^>]+>", "", testo).split())
+
+
 def _intero(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
@@ -69,7 +75,9 @@ def leggi(base="https://sciop.net", pausa=2):
     try:
         uploads = [v for v in map(normalizza, _tutte(base, "uploads", pausa)) if v]
         raccolte = [{"slug": d["slug"], "titolo": str(d.get("title") or d["slug"]),
-                     "minaccia": str(d.get("threat") or ""), "fonte_online": d.get("source_available")}
+                     "minaccia": str(d.get("threat") or ""), "fonte_online": d.get("source_available"),
+                     "descrizione": senza_segni(d.get("description"))[:300],
+                     "etichette": " ".join(str(t) for t in d.get("tags") or [])}
                     for d in _tutte(base, "datasets", pausa)]
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError) as e:
         raise SciopErrore(f"{type(e).__name__}: {e}") from e
