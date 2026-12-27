@@ -303,8 +303,16 @@ class Cervello:
         except (MotoreErrore, OSError):
             return False
 
+    def vuole_porta(self):
+        """Il controllo passa da un servizio esterno. Finché non scegli: acceso senza VPN, spento con la VPN."""
+        p = self.fonti.preferenze()["controlla_porta"]
+        return not self.motore.vpn if p is None else p
+
     def controlla_porta(self, ora):
         """Può metterci un minuto: va chiamata senza tenere il blocco."""
+        if not self.vuole_porta():
+            self._porta_dopo = 0  # se lo riaccendi, parte al giro dopo
+            return
         if ora < self._porta_dopo:
             return
         try:

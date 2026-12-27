@@ -1221,6 +1221,20 @@ class FileRovinati(Base):
 
 
 class DaFuori(Base):
+    def setUp(self):
+        super().setUp()
+        self.m.vpn = ""
+
+    def test_con_la_vpn_parte_spento(self):
+        acceso = lambda: stato.costruisci(self.cv, T0)["preferenze"]["controlla_porta"]
+        self.assertTrue(acceso())
+        self.m.vpn = "wg-vpn"
+        self.assertEqual((acceso(), self.porta(T0), getattr(self.m, "controlli", 0)), (False, None, 0))
+        self.cv.fonti.salva_preferenze({"controlla_porta": "si"})
+        self.assertEqual((acceso(), self.porta(T0)["ipv6"], self.m.controlli), (True, True, 1))
+        self.cv.fonti.salva_preferenze({"controlla_porta": "no"})
+        self.assertIsNone(self.porta(T0 + GIORNO))
+
     def porta(self, ora):
         self.cv.controlla_porta(ora)
         return stato.costruisci(self.cv, ora)["da_fuori"]

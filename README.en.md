@@ -108,7 +108,7 @@ With the port closed, Custode only shares with the people it contacts. With the 
 
 If you changed `porta_torrent`, use that number.
 
-The page shows the result under **Raggiungibile da fuori** (reachable from outside). The check runs twice a day through the Transmission project's service, which sees your IP address in order to test the port. If IPv4 stays closed even with the port open, your provider probably uses a shared address (CGNAT). In that case, rely on IPv6.
+The page shows the result under **Raggiungibile da fuori** (reachable from outside). The check runs twice a day through the Transmission project's service, which sees your IP address in order to test the port, or the VPN's address if you use one. You can turn it on and off from the page: it starts on without a VPN, and off with a VPN. If IPv4 stays closed even with the port open, your provider probably uses a shared address (CGNAT). In that case, rely on IPv6.
 
 ### Using a VPN
 

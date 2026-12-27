@@ -59,13 +59,14 @@ function voci() {
 const ora = iso => iso ? `${+iso.slice(11, 13)}:${iso.slice(14, 16)}` : '';
 /* Quanti archivi completi sono stati riletti e trovati buoni: [valore, spiegazione]. */
 function ricontrollati(completi) {
-  const rotti = completi.filter(t => t.danni), ora = completi.find(t => t.in_controllo), ogni = S.preferenze.ricontrollo;
-  return [`${completi.filter(t => t.controllato && !t.danni).length} su ${completi.length}`,
+  const rotti = completi.filter(t => t.danni && t.mancano), ora = completi.find(t => t.in_controllo), ogni = S.preferenze.ricontrollo;
+  return [`${completi.filter(t => t.controllato && !t.mancano).length} su ${completi.length}`,
     rotti.length ? `File rovinati in ${rotti.map(t => t.nome).join(', ')}: li riscarico da solo` : ora ? `Adesso rileggo ${ora.nome}`
       : ogni ? `Ognuno ogni ${pl(ogni, 'giorno', 'giorni')}, uno alla volta` : 'Spento, si accende da Regole'];
 }
 /* Se da internet si riesce ad arrivare qui: [valore, spiegazione]. */
 function daFuori(f) {
+  if (!S.preferenze.controlla_porta) return ['Non si sa', 'Il controllo è spento'];
   if (!f || (f.ipv4 === null && f.ipv6 === null)) return ['Non si sa', 'Il controllo non ha risposto, riprovo da solo'];
   if (f.ipv4 && f.ipv6 !== false) return ['Sì', 'Gli altri possono collegarsi a te'];
   if (f.ipv4 || f.ipv6) return [f.ipv4 ? 'Solo IPv4' : 'Solo IPv6', `Chi usa ${f.ipv4 ? 'IPv6' : 'IPv4'} non può collegarsi a te per primo. La porta è la ${f.porta}`];

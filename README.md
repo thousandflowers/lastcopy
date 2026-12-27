@@ -107,7 +107,7 @@ Con la porta chiusa Custode condivide solo con chi contatta lui. Con la porta ap
 
 Se hai cambiato `porta_torrent`, usa quel numero.
 
-La pagina dice com'è andata, alla voce **Raggiungibile da fuori**. Il controllo parte due volte al giorno e lo fa il servizio del progetto Transmission, che per provare la porta vede il tuo indirizzo IP. Se IPv4 resta chiusa anche con la porta aperta, è probabile che il tuo operatore usi un indirizzo condiviso (CGNAT): in quel caso conta su IPv6.
+La pagina dice com'è andata, alla voce **Raggiungibile da fuori**. Il controllo parte due volte al giorno e lo fa il servizio del progetto Transmission, che per provare la porta vede il tuo indirizzo IP, o quello della VPN se la usi. Si accende e si spegne dalla pagina: in partenza è acceso senza VPN e spento con la VPN. Se IPv4 resta chiusa anche con la porta aperta, è probabile che il tuo operatore usi un indirizzo condiviso (CGNAT): in quel caso conta su IPv6.
 
 ### Usare una VPN
 
