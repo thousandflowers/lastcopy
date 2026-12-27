@@ -18,23 +18,20 @@ import siti
 import stato
 from archivio import Archivio
 from cervello import Cervello, gb
-from config import ConfigErrata, leggi_conf, leggi_segreti
-from motore import SenzaVPN, Transmission, annuncio_personale, scarica_torrent
+from config import ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
+from motore import SOCKET, SenzaVPN, Transmission, annuncio_personale, scarica_torrent
 from web import crea_server
 
 CONF = os.environ.get("CUSTODE_CONF", "/etc/custode")
 DATI = os.environ.get("STATE_DIRECTORY", "/var/lib/custode")
-DISCO = "/srv/storage"
-INDIRIZZO = ("192.168.1.50", 8100)
-RETE = ["192.168.1.0/24"]
 OGNI = 300
 log = logging.getLogger("custode")
 
 
-def spazio():
-    if not os.path.ismount(DISCO):
+def spazio(disco):
+    if not os.path.ismount(disco):
         raise OSError("disco non montato")
-    s = os.statvfs(DISCO)
+    s = os.statvfs(disco)
     return s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize
 
 
@@ -88,19 +85,22 @@ def un_giro(cv):
         except sciop.SciopErrore as e:
             cv.lettura_fallita(ora, str(e))
     cv.giro(time.time())
+    cv.controlla_porta(time.time())
     cv.fonti.aggiorna_catalogo(time.time())
 
 
 def servizio():
+    casa = leggi_casa(f"{CONF}/custode.conf")
     segreti = leggi_segreti(f"{CONF}/segreti.conf")
     chiave = segreti["academic"]
-    motore = Transmission(scarica=partial(scarica_torrent, cookie=chiave),
-                          annuncio=partial(annuncio_personale, cookie=chiave) if chiave else None)
-    cv = Cervello(Archivio(f"{DATI}/custode.db"), motore, ntfy(segreti["canale_ntfy"]), spazio,
+    motore = Transmission(SOCKET, casa.cartella, scarica=partial(scarica_torrent, cookie=chiave),
+                          annuncio=partial(annuncio_personale, cookie=chiave) if chiave else None,
+                          vpn=casa.vpn)
+    cv = Cervello(Archivio(f"{DATI}/custode.db"), motore, ntfy(segreti["canale_ntfy"]), partial(spazio, casa.disco),
                   leggi_conf(f"{CONF}/custode.conf"))
-    server = crea_server(INDIRIZZO, cv, segreti["password"], RETE)
+    server = crea_server((casa.indirizzo, casa.porta), cv, segreti["password"], [casa.rete])
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    log.info("pagina su http://%s:%d", *INDIRIZZO)
+    log.info("pagina su http://%s:%d", casa.indirizzo, casa.porta)
     while True:
         try:
             un_giro(cv)
@@ -110,7 +110,8 @@ def servizio():
 
 
 def rapporto():
-    cv = Cervello(Archivio(f"{DATI}/custode.db"), SenzaVPN(), lambda _: False, spazio,
+    cv = Cervello(Archivio(f"{DATI}/custode.db"), SenzaVPN(), lambda _: False,
+                 partial(spazio, leggi_casa(f"{CONF}/custode.conf").disco),
                   leggi_conf(f"{CONF}/custode.conf"))
     s = stato.costruisci(cv, time.time())
     print(f"Letture: {s['letture']}, ultima {s['ultima_lettura']}, VPN {s['vpn']}")

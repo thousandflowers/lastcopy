@@ -16,6 +16,7 @@ ORA, GIORNO = 3600, 86400
 PESO_TOLLERATO = 1.15  # i siti arrotondano, e un GB può valere 1000 o 1024 MB
 TIENI_COLLEGATI = 90 * GIORNO
 RIPROVA = ORA / 2
+PORTA_OGNI = 12 * ORA
 FINESTRA = 36 * ORA            # dove cerco le letture basse
 DISTANZA = 23.5 * ORA          # tra la prima e l'ultima lettura bassa ("su 24 ore")
 MOTIVI_NO = "scelta non trovata o già cambiata"
@@ -43,6 +44,7 @@ class Cervello:
         self.fonti = Fonti(archivio)
         self.blocco = threading.RLock()
         self._ultimo_giro = None
+        self._porta_dopo = 0
 
     @property
     def conf(self):
@@ -298,6 +300,20 @@ class Cervello:
         except (MotoreErrore, OSError):
             return False
 
+    def controlla_porta(self, ora):
+        """Può metterci un minuto: va chiamata senza tenere il blocco."""
+        if ora < self._porta_dopo:
+            return
+        try:
+            esito = self.motore.raggiungibile()
+        except (MotoreErrore, OSError) as e:
+            log.warning("porta non controllata: %s", e)
+            esito = None
+        si_sa = bool(esito) and (esito["ipv4"], esito["ipv6"]) != (None, None)
+        self._porta_dopo = ora + (PORTA_OGNI if si_sa else ORA)
+        with self.blocco:
+            self.a.annota("da_fuori", json.dumps(esito and {**esito, "quando": ora}))
+
     def giro(self, ora):
         with self.blocco:
             passati = min(ora - self._ultimo_giro, 900) if self._ultimo_giro else 0
@@ -385,6 +401,29 @@ class Cervello:
             return None
         return max(0, storia[-1]["seeder"] - (1 if s["completo"] else 0))
 
+    def copie_confermate(self, s, ora):
+        """Copie oltre alla mia dette dalle fonti E da almeno due tracker: uno solo può gonfiare. None se non lo so."""
+        altri = self.altri_custodi(s, ora)
+        if altri is None:
+            return None
+        try:
+            viste = self.motore.copie(s["hash"])
+        except (MotoreErrore, OSError) as e:
+            log.warning("copie non controllate: %s", e)
+            return None
+        if not viste:
+            return None
+        seconda = viste[-2:][0]  # la seconda più alta, o l'unica
+        return min(altri, max(0, seconda - (1 if s["completo"] else 0)))
+
+    def _confermato(self, s, ora):
+        """L'ultimo controllo prima di lasciare, dopo puo_andare."""
+        p = self.fonti.preferenze()
+        if p["seed"] == "obiettivo" and not p["tieni_rari"]:
+            return True
+        copie = self.copie_confermate(s, ora)
+        return copie is not None and copie >= (p["altre_copie"] if p["seed"] == "servono" else 3)
+
     def al_sicuro(self, s, ora):
         p = self.fonti.preferenze()
         if not s["completo"] or ora - s["completo"] < p["custodia_minima"] * GIORNO or self.altri_custodi(s, ora) is None:
@@ -415,6 +454,9 @@ class Cervello:
             if not s["completo"] and s["fermo"] >= self.fonti.preferenze()["fermo_massimo"] * GIORNO:
                 self._lascia(s, ora, "rinunciato")
             elif self.puo_andare(s, ora):
+                # Una domanda già fatta resta: i tracker vanno e vengono, e l'avviso ripartirebbe ogni volta.
+                if (self.conf.automatico or not s["chiede_lascio"]) and not self._confermato(s, ora):
+                    continue
                 if self.conf.automatico:
                     self._lascia(s, ora, "lasciato")
                 else:
@@ -428,7 +470,7 @@ class Cervello:
         if cambi or not self.motore_pronto():
             return False
         if da_solo and s["completo"]:
-            altri = self.altri_custodi(s, ora)
+            altri = self.copie_confermate(s, ora)
             if altri is None or altri < 3:  # sarei tra le ultime 3 copie complete
                 return False
         try:

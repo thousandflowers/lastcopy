@@ -1,7 +1,8 @@
-"""Il pezzo che scarica e condivide. Per aggiungere la VPN si cambia solo questo file (e il servizio che avvia)."""
+"""Il pezzo che scarica e condivide. La VPN, se c'è, la impone il servizio (custode-vpn.conf): qui si guarda solo se è accesa."""
 import base64
 import http.client
 import json
+import os
 import re
 import socket
 import urllib.error
@@ -12,7 +13,6 @@ import siti
 from academic import PREFISSO
 
 SOCKET = "/run/custode-scarica/rpc.sock"
-CARTELLA = "/srv/storage/custode"
 TORRENT_MASSIMO = 50_000_000  # byte del file .torrent
 
 
@@ -44,6 +44,12 @@ class SenzaVPN:
         pass
 
     def firma(self, hash_):
+        return None
+
+    def copie(self, hash_):
+        return []
+
+    def raggiungibile(self):
         return None
 
 
@@ -104,11 +110,11 @@ def _controlla(dati):
 
 
 class Transmission:
-    """Il Transmission di Custode (custode-scarica.service), non quello di casa. Oggi esce senza VPN."""
+    """Il Transmission di Custode (custode-scarica.service), non quello di casa."""
     configurato = True
-    vpn = False
 
-    def __init__(self, presa=SOCKET, cartella=CARTELLA, scarica=scarica_torrent, annuncio=None):
+    def __init__(self, presa, cartella, scarica=scarica_torrent, annuncio=None, vpn=""):
+        self.vpn = vpn
         self.annuncio = annuncio
         self.presa, self.cartella, self.scarica, self.sessione = presa, cartella, scarica, ""
 
@@ -140,6 +146,8 @@ class Transmission:
                                                    "rateDownload", "status", "peersConnected", "metadataPercentComplete"])["torrents"]
 
     def pronto(self):
+        if self.vpn and not os.path.exists(f"/sys/class/net/{self.vpn}"):
+            raise MotoreErrore("la VPN è spenta")
         self._chiedi("session-get", fields=["version"])
         return True
 
@@ -168,6 +176,26 @@ class Transmission:
         return {t["hashString"]: {"mancano": None if self._senza_elenco(t) else t["leftUntilDone"], "caricati": t["uploadedEver"],
                                   "velocita": t["rateDownload"], "totale": t["sizeWhenDone"],
                                   "peer": t["peersConnected"]} for t in self._torrent()}
+
+    def raggiungibile(self):
+        """Se da internet si arriva alla porta. Lo prova il servizio del progetto Transmission. None = non si sa."""
+        def aperta(protocollo):
+            try:
+                return bool(self._chiedi("port-test", ip_protocol=protocollo).get("port-is-open"))
+            except MotoreErrore:
+                return None
+        return {"porta": self._chiedi("session-get", fields=["peer-port"]).get("peer-port"),
+                "ipv4": aperta("ipv4"), "ipv6": aperta("ipv6")}
+
+    def copie(self, hash_):
+        """Quante copie complete dice ogni tracker, dal più basso. Chi non risponde non c'è."""
+        viste = {}
+        for t in self._chiedi("torrent-get", ids=[hash_], fields=["trackerStats"])["torrents"]:
+            for r in t["trackerStats"]:
+                if r["seederCount"] >= 0:
+                    nome = r["host"].split("//")[-1].rsplit(":", 1)[0]  # lo stesso tracker può avere più porte
+                    viste[nome] = max(viste.get(nome, 0), r["seederCount"])
+        return sorted(viste.values())
 
     def ferma(self, download, tutto, fermi=()):
         """download=True ferma solo i download, tutto=True anche la condivisione, fermi = quelli fermati a mano."""

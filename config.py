@@ -1,5 +1,7 @@
 """Legge custode.conf e segreti.conf. Se qualcosa non torna, errore chiaro."""
 import configparser
+import ipaddress
+import re
 from dataclasses import dataclass
 
 GB = 10**9
@@ -8,6 +10,22 @@ LIBERI_ALMENO = 10  # GB: sotto, il disco dei film rischia di riempirsi
 
 class ConfigErrata(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class Casa:
+    """Dove gira Custode: vale dall'avvio, e installa.sh ne ricava firewall e servizi."""
+    indirizzo: str
+    porta: int
+    rete: str
+    disco: str
+    porta_torrent: int
+    vpn: str = ""
+    vpn_dns: str = ""
+
+    @property
+    def cartella(self):
+        return self.disco + "/custode"
 
 
 @dataclass(frozen=True)
@@ -76,6 +94,48 @@ def leggi_conf(percorso):
                     **{k: int(v * GB) for k, v in numeri.items()}, **orari)
     except (OSError, KeyError, ValueError, configparser.Error) as e:
         raise ConfigErrata(f"custode.conf: {e}") from e
+
+
+def _porta(testo):
+    # Sotto 1024 servirebbe root, e i servizi non lo sono.
+    if not re.fullmatch(r"[0-9]{4,5}", testo) or not 1024 <= int(testo) <= 65535:
+        raise ValueError("le porte vanno da 1024 a 65535")
+    return int(testo)
+
+
+def _disco(testo):
+    # Finisce negli script e nei servizi: solo caratteri che lì non hanno un significato.
+    if not re.fullmatch(r"(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+", testo):
+        raise ValueError("disco deve essere un percorso intero, senza spazi, per esempio /srv/storage")
+    if testo.split("/")[1] in ("home", "root", "tmp", "run", "dev", "proc", "sys"):
+        raise ValueError("i servizi di Custode non vedono quella cartella: monta il disco in /srv, /mnt o /media")
+    return testo
+
+
+def _vpn(nome, dns):
+    if not nome:
+        return {}
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}", nome) or nome == "lo":
+        raise ValueError("vpn deve essere il nome di un'interfaccia, per esempio wg-vpn")
+    if not dns:
+        raise ValueError("con vpn serve anche vpn_dns, l'indirizzo del DNS della VPN")
+    return {"vpn": nome, "vpn_dns": str(ipaddress.IPv4Address(dns))}
+
+
+def leggi_casa(percorso):
+    c = configparser.ConfigParser(interpolation=None)
+    try:
+        with open(percorso, encoding="utf-8") as f:
+            c.read_file(f)
+        v = {k: c["casa"][k].strip() for k in ("indirizzo", "porta", "rete", "disco", "porta_torrent")}
+        indirizzo, rete = ipaddress.IPv4Address(v["indirizzo"]), ipaddress.IPv4Network(v["rete"])
+        if indirizzo not in rete:
+            raise ValueError("indirizzo non fa parte di rete")
+        return Casa(indirizzo=str(indirizzo), porta=_porta(v["porta"]), rete=str(rete),
+                    disco=_disco(v["disco"]), porta_torrent=_porta(v["porta_torrent"]),
+                    **_vpn(*(c["casa"].get(k, "").strip() for k in ("vpn", "vpn_dns"))))
+    except (OSError, KeyError, ValueError, configparser.Error) as e:
+        raise ConfigErrata(f"custode.conf, [casa]: {e}. Correggi e rilancia installa.sh") from e
 
 
 def leggi_segreti(percorso):

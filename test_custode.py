@@ -19,13 +19,14 @@ import academic
 import argomenti
 import chiave
 import custode
+import prepara
 import sciop
 import siti
 import stato
 import tracker
 from archivio import Archivio
 from cervello import GIORNO, ORA, Cervello
-from config import GB, ConfigErrata, leggi_conf, leggi_segreti
+from config import GB, ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
 from riempitivi import libera
 from motore import MotoreErrore, SenzaVPN, Transmission, annuncio_personale, scarica_torrent
 from web import crea_server
@@ -80,6 +81,16 @@ class MotoreFinto:
         return self.risposta_firma
 
     risposta_firma = None
+    viste = [50, 50]  # copie complete dette dai tracker
+
+    def copie(self, h):
+        return self.viste
+
+    def raggiungibile(self):
+        self.controlli = getattr(self, "controlli", 0) + 1
+        return self.da_fuori
+
+    da_fuori = {"porta": 51414, "ipv4": False, "ipv6": True}
 
 
 class Base(unittest.TestCase):
@@ -292,6 +303,26 @@ class SeederCheOscillano(Base):
         self.custodia([8] * 50 + [4] + [8] * 10, auto)
         self.assertEqual(self.m.tolti, [])
 
+    def test_copie_gonfiate_da_un_tracker_non_bastano(self):
+        for automatico in (True, False):
+            for viste, va in (([0, 1, 90], False), ([], False), ([4], False), ([0, 4, 4, 5, 6, 9], True), ([6], True)):
+                with self.subTest(automatico=automatico, viste=viste):
+                    self.m = MotoreFinto()
+                    self.m.viste = viste
+                    self.cv = self.nuovo(self.m)
+                    self.custodia([8] * 57, replace(CONF, automatico=automatico))
+                    chiede = [s["chiede_lascio"] for s in self.cv.a.scelte("custodito")]
+                    self.assertEqual((self.m.tolti, chiede), (["a"], []) if va and automatico else ([], [int(va)]))
+
+    def test_una_domanda_gia_fatta_non_va_e_viene(self):
+        ora = self.custodia([8] * 57) + 57 * 6 * ORA
+        self.m.viste = [4, 4]  # i tracker cambiano idea
+        self.cv.giro(ora + 600)
+        self.assertEqual(self.cv.a.scelte("custodito")[0]["chiede_lascio"], 1)
+        self.cv.partenza = replace(CONF, automatico=True)  # ma da solo non cancella
+        self.cv.giro(ora + 900)
+        self.assertEqual(self.m.tolti, [])
+
     def test_avanzamento_dal_vivo(self):
         ora = self.custodisci()
         self.m.dentro["a"].update(mancano=GB // 4, velocita=5)
@@ -440,7 +471,7 @@ class TransmissionVero(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(d.cleanup)
-        self.chiesti, self.torrent, prova = [], [], self
+        self.chiesti, self.torrent, self.porte, prova = [], [], {}, self
 
         class G(BaseHTTPRequestHandler):
             def do_POST(self):
@@ -451,9 +482,11 @@ class TransmissionVero(unittest.TestCase):
                 self.end_headers()
                 if buono:
                     prova.chiesti.append((q["method"], q["arguments"]))
-                    r = {"torrent-get": {"torrents": prova.torrent},
+                    esito = prova.porte.get(q["arguments"].get("ip_protocol"), "success")
+                    r = {"torrent-get": {"torrents": prova.torrent}, "session-get": {"peer-port": 50000},
+                         "port-test": {"port-is-open": esito is True},
                          "torrent-add": {"torrent-added": {"hashString": "a"}}}.get(q["method"], {})
-                    self.wfile.write(json.dumps({"result": "success", "arguments": r}).encode())
+                    self.wfile.write(json.dumps({"result": esito if isinstance(esito, str) else "success", "arguments": r}).encode())
 
             def address_string(self):
                 return ""
@@ -506,6 +539,20 @@ class TransmissionVero(unittest.TestCase):
         self.assertEqual(self.m.stato()["a"]["peer"], 4)
         self.assertIn("peersConnected", self.chiesti[-1][1]["fields"])
 
+    def test_raggiungibile(self):
+        self.porte = {"ipv4": False, "ipv6": True}
+        self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": False, "ipv6": True})
+        self.porte = {"ipv4": True, "ipv6": "Couldn't test port: No Response (0)"}  # per esempio, niente IPv6 in casa
+        self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": True, "ipv6": None})
+
+    def test_copie_dai_tracker(self):
+        t = lambda host, n: {"host": host, "seederCount": n}
+        self.torrent = [{"trackerStats": [t("uno.org:80", 9), t("uno.org:443", 8), t("https://due.org:443", 4), t("muto.org:1", -1)]}]
+        self.assertEqual(self.m.copie("a"), [4, 9])  # uno.org conta una volta sola
+        self.assertEqual(self.chiesti[-1][1]["ids"], ["a"])
+        self.torrent = []
+        self.assertEqual(self.m.copie("a"), [])
+
     def test_magnet(self):
         self.m.scarica = lambda s: "magnet:?xt=urn:btih:a"
         self.m.aggiungi({"hash": "a", "nome": "x"})
@@ -516,8 +563,13 @@ class TransmissionVero(unittest.TestCase):
         self.m.ferma(download=True, tutto=False)  # disco pieno: si ferma anche lui
         self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["a"]}))
 
+    def test_vpn_spenta(self):
+        self.assertTrue(self.m.pronto())
+        self.m.vpn = "wg-non-esiste"
+        self.assertRaises(MotoreErrore, self.m.pronto)
+
     def test_spento(self):
-        self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste").pronto)
+        self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste", "/c").pronto)
 
 
 class Academic(Base):
@@ -644,8 +696,16 @@ class FontiEModalita(Base):
         self.assertEqual(self.scelti()[0], "cercato")
         self.cambia("preferenze", scelta="numerosi")
         self.assertEqual(self.scelti(), ["piccolo", "cercato", "raro"])
+        self.cambia("preferenze", scelta="convenienti")
+        self.assertEqual(self.scelti(), ["cercato", "piccolo", "raro"])  # 0,5 - 2 - 9 GB per ogni copia che manca
         for storto in ({"scelta": "x"}, {"seed": ""}, {"obiettivo": "0"}, {"obiettivo": "nan"}, {"obiettivo": "101"}, {"automatico": "1"}):
             self.assertRaises(ConfigErrata, self.cambia, "preferenze", **storto)
+
+    def test_convenienti_pesa_lo_spazio(self):
+        self.cambia("preferenze", scelta="convenienti")
+        # Stesse copie: decide il peso. Una copia sola vale il doppio di due. Sotto 1 GB il peso non conta più.
+        self.pronta(up("grosso", 2, 60), up("leggero", 2, 5), up("unico", 1, 9), up("briciola", 3, 0.001), up("granello", 2, 0.5))
+        self.assertEqual(self.scelti(), ["granello", "briciola", "unico", "leggero", "grosso"])
 
     def test_modalita_per_fonte_si_alternano(self):
         self.pronta(up("a1", 1, 9), up("a2", 1, 10), up("b1", 3, 1, raccolta=self.ALTRA), up("b2", 1, 5, raccolta=self.ALTRA))
@@ -1010,6 +1070,28 @@ class Collegati(Base):
         self.assertEqual(self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"], prima)
 
 
+class DaFuori(Base):
+    def porta(self, ora):
+        self.cv.controlla_porta(ora)
+        return stato.costruisci(self.cv, ora)["da_fuori"]
+
+    def test_due_volte_al_giorno_e_prima_se_non_si_sa(self):
+        self.assertIsNone(stato.costruisci(self.cv, T0)["da_fuori"])
+        self.assertEqual({k: v for k, v in self.porta(T0).items() if k != "quando"}, self.m.da_fuori)
+        self.porta(T0 + 11 * ORA)
+        self.assertEqual(self.m.controlli, 1)
+        self.m.da_fuori = {"porta": 51414, "ipv4": None, "ipv6": None}
+        self.porta(T0 + 12 * ORA)
+        self.porta(T0 + 13 * ORA)
+        self.assertEqual(self.m.controlli, 3)
+
+    def test_motore_spento_o_in_pausa(self):
+        self.m.raggiungibile = lambda: (_ for _ in ()).throw(MotoreErrore("giù"))
+        self.assertIsNone(self.porta(T0))
+        self.cv.motore = SenzaVPN()
+        self.assertIsNone(self.porta(T0 + GIORNO))
+
+
 class Nomi(Base):
     def test_leggibili(self):
         for file, parti, atteso in (
@@ -1228,6 +1310,93 @@ class Pagina(Base):
         c.request("GET", "/")
         self.assertEqual(c.getresponse().status, 403)
         c.close()
+
+
+
+class Installazione(unittest.TestCase):
+    """Cosa installa.sh ricava da [casa]."""
+    QUI_VICINO = {"indirizzo": "10.0.0.7", "rete": "10.0.0.0/24"}
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.d = d.name
+        self.conf = self.d + "/custode.conf"
+        shutil.copy(f"{QUI}/custode.conf", self.conf)
+
+    def scrivi(self, testo):
+        with open(self.conf, "w", encoding="utf-8") as f:
+            f.write(testo)
+
+    def leggi(self, nome):
+        with open(f"{self.d}/{nome}", encoding="utf-8") as f:
+            return f.read()
+
+    def casa(self, **cambi):
+        v = {"porta": 8100, "disco": "/srv/storage", "porta_torrent": 51414, **self.QUI_VICINO, **cambi}
+        self.scrivi("[casa]\n" + "".join(f"{k} = {x}\n" for k, x in v.items()))
+        return leggi_casa(self.conf)
+
+    def test_riempie_solo_i_vuoti(self):
+        self.assertRaises(ConfigErrata, leggi_casa, self.conf)  # appena scaricato: niente indirizzi di nessuno
+        prepara.completa(self.conf, lambda: self.QUI_VICINO)
+        c = leggi_casa(self.conf)
+        self.assertEqual((c.indirizzo, c.rete, c.porta, c.cartella), ("10.0.0.7", "10.0.0.0/24", 8100, "/srv/storage/custode"))
+        prima = self.leggi("custode.conf")
+        prepara.completa(self.conf, lambda: self.fail("è già completo"))
+        self.assertEqual(self.leggi("custode.conf"), prima)
+        self.assertEqual(leggi_conf(self.conf), CONF)
+
+    def test_una_configurazione_vecchia_riceve_casa_e_tiene_il_resto(self):
+        vecchia = "# mia\n[raccolte]\napprovate =\n    una\n    # nota\n[spazio]\nmassimo_totale = 7\n"
+        self.scrivi(vecchia)
+        os.chmod(self.conf, 0o640)
+        prepara.completa(self.conf, lambda: self.QUI_VICINO)
+        self.assertEqual(leggi_casa(self.conf).indirizzo, "10.0.0.7")
+        self.assertTrue(self.leggi("custode.conf").endswith(vecchia))
+        self.assertEqual(os.stat(self.conf).st_mode & 0o777, 0o640)
+
+    def test_valori_impossibili(self):
+        for storto in ({"indirizzo": "192.168.1.5"}, {"indirizzo": "casa"}, {"rete": "10.0.0.7/24"}, {"porta": 80}, {"porta": "8100;reboot"},
+                       {"disco": "/"}, {"disco": "srv"}, {"disco": "/srv/$(reboot)"}, {"disco": "/srv/../etc"}, {"disco": "/srv/mio disco"},
+                       {"disco": "/home/pi/disco"}, {"porta_torrent": 70000}, {"vpn": "wg-vpn"}, {"vpn": "lo", "vpn_dns": "10.1.1.1"},
+                       {"vpn": "wg vpn", "vpn_dns": "10.1.1.1"}, {"vpn": "wg-vpn", "vpn_dns": "casa"}):
+            with self.subTest(storto):
+                self.assertRaises(ConfigErrata, self.casa, **storto)
+
+    def test_genera_i_servizi(self):
+        casa = self.casa(disco="/mnt/usb-1", porta_torrent=50000)
+        prepara.genera(casa, self.d)
+        tutto = {n: self.leggi(n) for n in prepara.MODELLI}
+        for nome, testo in tutto.items():
+            self.assertNotIn("@", testo, nome)
+            self.assertNotIn("/srv/storage", testo, nome)
+        self.assertIn("ReadWritePaths=/mnt/usb-1/custode\n", tutto["custode-scarica.service"])
+        self.assertIn("mnt-usb\\x2d1.mount", tutto["custode.service"])
+        s = json.loads(tutto["scarica.json"])
+        self.assertEqual((s["peer-port"], s["download-dir"]), (50000, "/mnt/usb-1/custode"))
+
+    def test_vpn(self):
+        self.assertEqual(self.casa().vpn, "")  # facoltativa, anche in un file che non ne parla
+        prepara.genera_vpn(self.casa(vpn="wg-vpn", vpn_dns="10.1.1.1"), self.d, 997)
+        self.assertEqual(self.leggi("resolv.conf"), "nameserver 10.1.1.1\n")
+        testo = self.leggi("vpn.conf")
+        self.assertIn("RestrictNetworkInterfaces=wg-vpn\n", testo)
+        self.assertIn("After=wg-quick@wg-vpn.service\n", testo)
+        self.assertEqual(testo.count("uidrange 997-997 "), 4)
+
+    def test_transmission_gia_installato_cambia_solo_se_serve(self):
+        casa = self.casa()
+        for porta, cartella in (("peer-port", "download-dir"), ("peer_port", "download_dir")):  # il 4.1 cambia i nomi
+            s = {porta: 51414, cartella: "/srv/storage/custode", "mia": 1}
+            self.assertIsNone(prepara.aggiorna_transmission(s, casa))
+            self.assertEqual(prepara.aggiorna_transmission({**s, porta: 1}, casa), s)
+
+    def test_nessun_indirizzo_di_casa_nel_codice(self):
+        for nome in os.listdir(QUI):
+            if nome.endswith((".py", ".sh", ".service", ".json", ".conf")) and nome != "test_custode.py":
+                with open(f"{QUI}/{nome}", encoding="utf-8") as f:
+                    self.assertNotIn("192.168.", f.read(), nome)
 
 
 if __name__ == "__main__":

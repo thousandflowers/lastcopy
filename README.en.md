@@ -1,0 +1,188 @@
+# Custode
+
+[Italiano](README.md)
+
+Custode ("caretaker" in Italian) keeps public archives alive when they are at risk of disappearing. It looks for torrents with very few complete copies left, downloads them to a disk at home, and shares them for as long as they are needed.
+
+It runs on a Raspberry Pi 3B, in Python, with no libraries to install. You control it from a web page that is only visible on your home network.
+
+The web page, the settings and the code are in Italian. This file explains the Italian names you need. Issues and pull requests in English are welcome.
+
+![The Custode page: used space, archives in care, and complete copies of each one](immagini/pagina.png)
+
+## How it works
+
+1. **Reads.** Every 6 hours it checks how many complete copies each torrent has, for every source you turned on.
+2. **Chooses.** A torrent is rare if it has 1 to 3 complete copies. It must stay rare for at least 3 readings over about 24 hours, so a brief dip is not enough.
+3. **Proposes.** It shows the proposals that fit in the space you gave it and waits for your yes. In automatic mode it decides by itself.
+4. **Cares.** It downloads and shares, faster at night and slower during the day.
+5. **Lets go.** It proposes removing an archive only when it is safe: after at least 14 days in care, and with at least 5 other complete copies for 7 days in a row. The number must be confirmed by at least two trackers, or by the only one that answers, because a single tracker can inflate it. If none answers, the archive stays.
+
+These are the starting values. You can change them from the page.
+
+### What it takes first
+
+You choose this on the page, even source by source:
+
+- **Più rari** (rarest, the default): torrents with a single copy first, then those with more people waiting. If tied, the smallest.
+- **Più richiesti** (most wanted): more people waiting first.
+- **Più numerosi** (most items): smallest first.
+- **Più utili per GB** (most useful per GB): weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
+
+### What it does not do
+
+- It takes nothing from sources that are off or forbidden.
+- It never goes below the space you want to keep free (50 GB by default). If space runs out, it stops downloading.
+- It does not download if its data about copies is old.
+- By itself it removes at most one archive a day, and never a complete one if fewer than 3 other complete copies exist.
+
+It shows torrents with zero complete copies but does not take them: there is nobody to download them from in full.
+
+## Sources
+
+| Site | Content |
+|---|---|
+| [SciOp](https://sciop.net) | Public and scientific data at risk |
+| [Academic Torrents](https://academictorrents.com) | Research datasets and courses |
+| [LinuxTracker](https://linuxtracker.org) | Free operating systems |
+| [Arch Linux](https://archlinux.org/releng/releases/) | Arch Linux releases |
+| [Lichess](https://database.lichess.org) | Chess games |
+| [OpenFace](https://openface.co) | Artificial intelligence models |
+| [Wikimedia](https://meta.wikimedia.org/wiki/Data_dump_torrents) | Old copies of Wikipedia |
+
+As of December 2026 there are 820 sources. You can search them by word, topic or site, and turn them on one by one. For SciOp and Academic Torrents you can also paste the link to a collection.
+
+![Searching the sources for "clima" (climate), with topic filters](immagini/fonti.png)
+
+### Adopt an archive
+
+The `/adotta` page asks three questions (what interests you, how much space you have, how you want to help) and suggests up to three archives. People without Custode can open the original site and share the torrent with any program.
+
+![The result of the test: two suggested archives](immagini/adotta.png)
+
+## Installation
+
+You need Linux with systemd, `apt` and `ufw` (for example Raspberry Pi OS), Python 3, and a disk that is always mounted (`/srv/storage` by default).
+
+From the code folder, on the Raspberry Pi:
+
+```sh
+sudo sh installa.sh
+```
+
+The script finds the computer's address and network by itself and writes them to `/etc/custode/custode.conf`. If your disk is somewhere else, or you want to change something, edit the `[casa]` (home) section and run the script again:
+
+| Setting | What it decides |
+|---|---|
+| `indirizzo`, `porta` | Address and port of the page |
+| `rete` | The network allowed to open it. Also used for the firewall rule |
+| `disco` | Where the disk is mounted |
+| `porta_torrent` | The port other people connect to |
+| `vpn`, `vpn_dns` | Optional, see [Using a VPN](#using-a-vpn) |
+
+The script creates the `custode` user, installs Transmission if it is missing, generates the password and starts the services. Note: it blocks the system's `transmission-daemon` service, because Custode uses its own.
+
+To read the page password:
+
+```sh
+sudo grep password /etc/custode/segreti.conf
+```
+
+Then open the address the script prints at the end. The first proposals arrive after about a day of readings.
+
+To update, copy the new code and run `installa.sh` again. Settings, password and archives stay.
+
+### Optional
+
+- **Academic Torrents account:** `sudo custode-chiave` asks for your API key, tests it and saves it. The torrents in care then show as hosted by your account.
+- **Phone alerts:** in `/etc/custode/segreti.conf`, `canale_ntfy` is the channel to follow in the [ntfy](https://ntfy.sh) app. Alerts are fixed sentences in Italian, without archive names.
+
+### Being reachable from outside
+
+With the port closed, Custode only shares with the people it contacts. With the port open anyone can connect, and a rare archive gets copied faster. The script opens nothing by itself. To do it:
+
+1. On the Raspberry Pi: `sudo ufw allow 51414 comment 'custode torrent'`
+2. On the router: forward port 51414, TCP and UDP, to the Raspberry Pi. IPv6 usually has its own setting.
+3. Run the check again: `sudo systemctl restart custode`
+
+If you changed `porta_torrent`, use that number.
+
+The page shows the result under **Raggiungibile da fuori** (reachable from outside). The check runs twice a day through the Transmission project's service, which sees your IP address in order to test the port. If IPv4 stays closed even with the port open, your provider probably uses a shared address (CGNAT). In that case, rely on IPv6.
+
+### Using a VPN
+
+By default Custode uses your home connection. With a WireGuard VPN, torrents only go through it, and **if the VPN drops, nothing gets out**. To stay reachable, pick a provider that gives you an incoming port.
+
+1. Put your provider's file in `/etc/wireguard/wg-vpn.conf`. In the `[Interface]` part, remove the `DNS` line, note its address, and add:
+
+   ```ini
+   Table = 7100
+   PostUp = systemctl --no-block try-restart custode-scarica
+   ```
+
+   The first line keeps the rest of the Raspberry Pi out of the VPN. The second restarts the torrents when the VPN comes back.
+2. Turn it on: `sudo systemctl enable --now wg-quick@wg-vpn`
+3. In `/etc/custode/custode.conf`, section `[casa]`, set `vpn = wg-vpn`, `vpn_dns =` the address you noted, and `porta_torrent =` the port your provider gave you.
+4. Open that port on the VPN only: `sudo ufw allow in on wg-vpn to any port PORT`
+5. Run `sudo sh installa.sh` again. If the block does not work on your system, the script stops and says so.
+
+The block covers the torrents. Site readings go through the VPN when it is up, and through your home connection when it is down. To go back, empty `vpn` and run `installa.sh` again.
+
+## Configuration
+
+Almost everything can be changed from the page: space, speed, hours, rules, names and sources. Values saved there take priority over `/etc/custode/custode.conf`, which holds the starting ones and is read again every 5 minutes. The exception is `[casa]`: after changing it, run `installa.sh` again.
+
+Sources listed under `vietate` (forbidden) always stay off. You can only change them in the file.
+
+## Security
+
+- **No VPN by default.** As with any torrent, the people taking part see your IP address. You can [use a VPN](#using-a-vpn).
+- The page only answers your home network. Anyone there can look, but every change asks for the password.
+- The page uses HTTP, not HTTPS: do not expose it to the internet.
+- The service that decides can only read the disk. The one that downloads only writes to the `custode` folder on the disk.
+- Passwords and keys are only in `/etc/custode/segreti.conf`, outside the repository.
+
+## How it is built
+
+There are two separate services: `custode` decides and shows the page, `custode-scarica` is a dedicated Transmission that downloads and shares.
+
+| File | Job |
+|---|---|
+| `custode.py` | Startup, and a round every 5 minutes |
+| `cervello.py` | Every decision: what to take, keep and let go |
+| `motore.py` | Talks to Transmission |
+| `sciop.py`, `academic.py`, `siti.py` | Read the sites |
+| `tracker.py` | Asks trackers how many copies exist |
+| `fonti.py`, `argomenti.py`, `argomenti.json` | Catalogue, preferences and topics |
+| `archivio.py` | History and choices, in SQLite |
+| `web.py`, `stato.py` | The page's server and the data it shows |
+| `pagina.*`, `adotta.*` | The two pages |
+| `config.py` | Reads and checks `custode.conf` and `segreti.conf` |
+| `chiave.py` | The `custode-chiave` command, for the Academic Torrents account |
+| `custode-vpn.conf` | The VPN block, used only if you set one |
+| `prepara.py` | For `installa.sh`: reads `[casa]` and prepares services and firewall |
+| `riempitivi.py` | Recovers the space used by all-zero files in some torrents |
+
+To add a site, write a new class in `siti.py` and add it to the `SITI` list. To change the topics, edit `argomenti.json`.
+
+### Tests
+
+```sh
+python3 -m unittest -v
+```
+
+They use fake data and no external network.
+
+To see what it would choose right now, without downloading anything:
+
+```sh
+sudo -u custode python3 -B /opt/custode/custode.py rapporto
+```
+
+## Uninstalling
+
+```sh
+sudo sh /opt/custode/disinstalla.sh
+```
+
+This removes the program, the settings and the history. Downloaded files stay in the `custode` folder on the disk.

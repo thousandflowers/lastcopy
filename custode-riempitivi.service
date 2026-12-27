@@ -1,13 +1,13 @@
 [Unit]
 Description=Custode: libera lo spazio dei riempitivi (file di soli zeri)
-ConditionPathIsMountPoint=/srv/storage
+ConditionPathIsMountPoint=@DISCO@
 
 [Service]
 Type=oneshot
 User=custode
-ExecStart=/usr/bin/python3 -B /opt/custode/riempitivi.py /srv/storage/custode
+ExecStart=/usr/bin/python3 -B /opt/custode/riempitivi.py @DISCO@/custode
 ProtectSystem=strict
-ReadWritePaths=/srv/storage/custode
+ReadWritePaths=@DISCO@/custode
 ProtectHome=yes
 PrivateTmp=yes
 PrivateNetwork=yes

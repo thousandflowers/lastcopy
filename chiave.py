@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collega custode al tuo account Academic Torrents: chiede la chiave API senza mostrarla, la prova e la salva.
 
-Uso, su lampone: sudo custode-chiave
+Uso, sul Raspberry: sudo custode-chiave
 """
 import configparser
 import getpass
