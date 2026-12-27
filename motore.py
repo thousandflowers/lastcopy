@@ -48,6 +48,9 @@ class SenzaVPN:
     def copie(self, hash_):
         return []
 
+    def raggiungibile(self):
+        return None
+
 
 class _Presa(http.client.HTTPConnection):
     def __init__(self, percorso):
@@ -170,6 +173,16 @@ class Transmission:
         return {t["hashString"]: {"mancano": None if self._senza_elenco(t) else t["leftUntilDone"], "caricati": t["uploadedEver"],
                                   "velocita": t["rateDownload"], "totale": t["sizeWhenDone"],
                                   "peer": t["peersConnected"]} for t in self._torrent()}
+
+    def raggiungibile(self):
+        """Se da internet si arriva alla porta. Lo prova il servizio del progetto Transmission. None = non si sa."""
+        def aperta(protocollo):
+            try:
+                return bool(self._chiedi("port-test", ip_protocol=protocollo).get("port-is-open"))
+            except MotoreErrore:
+                return None
+        return {"porta": self._chiedi("session-get", fields=["peer-port"]).get("peer-port"),
+                "ipv4": aperta("ipv4"), "ipv6": aperta("ipv6")}
 
     def copie(self, hash_):
         """Quante copie complete dice ogni tracker, dal più basso. Chi non risponde non c'è."""

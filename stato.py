@@ -1,5 +1,6 @@
 """Un solo dizionario per la pagina, il JSON e il rapporto."""
 import datetime
+import json
 
 from dataclasses import replace
 
@@ -78,6 +79,7 @@ def costruisci(cv, ora):
             "aggiornato": _iso(ora),
             "vpn": vpn,
             "acceso": pronto,
+            "da_fuori": json.loads(a.nota("da_fuori", "null")),
             "modalita": "automatico" if conf.automatico else "proponi",
             "pausa": cv.in_pausa(),
             "errore": a.nota("errore_config") or a.nota("errore_sciop") or a.nota("errore_academic") or a.nota("errore_siti") or None,

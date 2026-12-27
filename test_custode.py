@@ -86,6 +86,12 @@ class MotoreFinto:
     def copie(self, h):
         return self.viste
 
+    def raggiungibile(self):
+        self.controlli = getattr(self, "controlli", 0) + 1
+        return self.da_fuori
+
+    da_fuori = {"porta": 51414, "ipv4": False, "ipv6": True}
+
 
 class Base(unittest.TestCase):
     def setUp(self):
@@ -465,7 +471,7 @@ class TransmissionVero(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(d.cleanup)
-        self.chiesti, self.torrent, prova = [], [], self
+        self.chiesti, self.torrent, self.porte, prova = [], [], {}, self
 
         class G(BaseHTTPRequestHandler):
             def do_POST(self):
@@ -476,9 +482,11 @@ class TransmissionVero(unittest.TestCase):
                 self.end_headers()
                 if buono:
                     prova.chiesti.append((q["method"], q["arguments"]))
-                    r = {"torrent-get": {"torrents": prova.torrent},
+                    esito = prova.porte.get(q["arguments"].get("ip_protocol"), "success")
+                    r = {"torrent-get": {"torrents": prova.torrent}, "session-get": {"peer-port": 50000},
+                         "port-test": {"port-is-open": esito is True},
                          "torrent-add": {"torrent-added": {"hashString": "a"}}}.get(q["method"], {})
-                    self.wfile.write(json.dumps({"result": "success", "arguments": r}).encode())
+                    self.wfile.write(json.dumps({"result": esito if isinstance(esito, str) else "success", "arguments": r}).encode())
 
             def address_string(self):
                 return ""
@@ -530,6 +538,12 @@ class TransmissionVero(unittest.TestCase):
                          "sizeWhenDone": 10, "peersConnected": 4}]
         self.assertEqual(self.m.stato()["a"]["peer"], 4)
         self.assertIn("peersConnected", self.chiesti[-1][1]["fields"])
+
+    def test_raggiungibile(self):
+        self.porte = {"ipv4": False, "ipv6": True}
+        self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": False, "ipv6": True})
+        self.porte = {"ipv4": True, "ipv6": "Couldn't test port: No Response (0)"}  # per esempio, niente IPv6 in casa
+        self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": True, "ipv6": None})
 
     def test_copie_dai_tracker(self):
         t = lambda host, n: {"host": host, "seederCount": n}
@@ -1049,6 +1063,28 @@ class Collegati(Base):
         self.m.su = False
         self.cv.giro(ora + 300)
         self.assertEqual(self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"], prima)
+
+
+class DaFuori(Base):
+    def porta(self, ora):
+        self.cv.controlla_porta(ora)
+        return stato.costruisci(self.cv, ora)["da_fuori"]
+
+    def test_due_volte_al_giorno_e_prima_se_non_si_sa(self):
+        self.assertIsNone(stato.costruisci(self.cv, T0)["da_fuori"])
+        self.assertEqual({k: v for k, v in self.porta(T0).items() if k != "quando"}, self.m.da_fuori)
+        self.porta(T0 + 11 * ORA)
+        self.assertEqual(self.m.controlli, 1)
+        self.m.da_fuori = {"porta": 51414, "ipv4": None, "ipv6": None}
+        self.porta(T0 + 12 * ORA)
+        self.porta(T0 + 13 * ORA)
+        self.assertEqual(self.m.controlli, 3)
+
+    def test_motore_spento_o_in_pausa(self):
+        self.m.raggiungibile = lambda: (_ for _ in ()).throw(MotoreErrore("giù"))
+        self.assertIsNone(self.porta(T0))
+        self.cv.motore = SenzaVPN()
+        self.assertIsNone(self.porta(T0 + GIORNO))
 
 
 class Nomi(Base):

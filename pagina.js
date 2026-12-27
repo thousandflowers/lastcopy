@@ -57,6 +57,13 @@ function voci() {
 
 /* ---------- parole ---------- */
 const ora = iso => iso ? `${+iso.slice(11, 13)}:${iso.slice(14, 16)}` : '';
+/* Se da internet si riesce ad arrivare qui: [valore, spiegazione]. */
+function daFuori(f) {
+  if (!f || (f.ipv4 === null && f.ipv6 === null)) return ['Non si sa', 'Il controllo non ha risposto, riprovo da solo'];
+  if (f.ipv4 && f.ipv6 !== false) return ['Sì', 'Gli altri possono collegarsi a te'];
+  if (f.ipv4 || f.ipv6) return [f.ipv4 ? 'Solo IPv4' : 'Solo IPv6', `Chi usa ${f.ipv4 ? 'IPv6' : 'IPv4'} non può collegarsi a te per primo. La porta è la ${f.porta}`];
+  return ['No', `Condividi solo con chi contatti tu. Apri la porta ${f.porta} sul router e sul firewall`];
+}
 function primeScelte() {
   const quando = new Date(S.prime_scelte_dal), oggi = new Date(S.aggiornato);
   if (!S.prime_scelte_dal) return 'Aspetto la prima lettura';
@@ -294,6 +301,7 @@ function disegnaSotto() {
   });
   $('#part').hidden = libero() === null || partenza().every((x, i) => x === valori()[i]);
   $('#oss').textContent = S.osservate;
+  [$('#fuv').textContent, $('#fus').textContent] = daFuori(S.da_fuori);
   $('#let').textContent = `Una ogni ${S.preferenze.ore_lettura} ore${S.prossima_lettura ? `, la prossima dopo le ${ora(S.prossima_lettura)}` : ''}`;
   $('#letn').textContent = S.provvisori ? `${S.letture} di 5` : S.letture;
   const gruppi = [['Senza copie complete', 'Non si possono scaricare', S.senza_seeder], ['Troppo grandi', 'Una sola copia, ma oltre il limite che hai scelto', S.troppo_grandi],

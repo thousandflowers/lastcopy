@@ -91,7 +91,19 @@ Per aggiornare, copia il codice nuovo e rilancia `installa.sh`: configurazione, 
 
 - **Account Academic Torrents:** `sudo custode-chiave` chiede la chiave API, la prova e la salva. I torrent custoditi risultano così ospitati dal tuo account.
 - **Avvisi sul telefono:** in `/etc/custode/segreti.conf`, `canale_ntfy` è il canale da seguire nell'app [ntfy](https://ntfy.sh). Gli avvisi sono frasi fisse, senza nomi di archivi.
-- **Connessioni in arrivo:** la porta dei torrent è `porta_torrent` (in partenza 51414). Lo script non la apre, né sul firewall né sul router.
+- **Connessioni in arrivo:** vedi sotto.
+
+### Farsi raggiungere da fuori
+
+Con la porta chiusa Custode condivide solo con chi contatta lui. Con la porta aperta possono collegarsi tutti, e un archivio raro si copia più in fretta. Lo script non apre niente da solo. Per farlo:
+
+1. Sul Raspberry: `sudo ufw allow 51414 comment 'custode torrent'`
+2. Sul router: inoltra la porta 51414, TCP e UDP, verso il Raspberry. Per IPv6 di solito c'è una voce a parte, "apertura porte IPv6".
+3. Riavvia il controllo: `sudo systemctl restart custode`
+
+Se hai cambiato `porta_torrent`, usa quel numero.
+
+La pagina dice com'è andata, alla voce **Raggiungibile da fuori**. Il controllo parte due volte al giorno e lo fa il servizio del progetto Transmission, che per provare la porta vede il tuo indirizzo IP. Se IPv4 resta chiusa anche con la porta aperta, è probabile che il tuo operatore usi un indirizzo condiviso (CGNAT): in quel caso conta su IPv6.
 
 ## Configurazione
 

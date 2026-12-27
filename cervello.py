@@ -16,6 +16,7 @@ ORA, GIORNO = 3600, 86400
 PESO_TOLLERATO = 1.15  # i siti arrotondano, e un GB può valere 1000 o 1024 MB
 TIENI_COLLEGATI = 90 * GIORNO
 RIPROVA = ORA / 2
+PORTA_OGNI = 12 * ORA
 FINESTRA = 36 * ORA            # dove cerco le letture basse
 DISTANZA = 23.5 * ORA          # tra la prima e l'ultima lettura bassa ("su 24 ore")
 MOTIVI_NO = "scelta non trovata o già cambiata"
@@ -43,6 +44,7 @@ class Cervello:
         self.fonti = Fonti(archivio)
         self.blocco = threading.RLock()
         self._ultimo_giro = None
+        self._porta_dopo = 0
 
     @property
     def conf(self):
@@ -297,6 +299,20 @@ class Cervello:
             return bool(self.motore.pronto())
         except (MotoreErrore, OSError):
             return False
+
+    def controlla_porta(self, ora):
+        """Può metterci un minuto: va chiamata senza tenere il blocco."""
+        if ora < self._porta_dopo:
+            return
+        try:
+            esito = self.motore.raggiungibile()
+        except (MotoreErrore, OSError) as e:
+            log.warning("porta non controllata: %s", e)
+            esito = None
+        si_sa = bool(esito) and (esito["ipv4"], esito["ipv6"]) != (None, None)
+        self._porta_dopo = ora + (PORTA_OGNI if si_sa else ORA)
+        with self.blocco:
+            self.a.annota("da_fuori", json.dumps(esito and {**esito, "quando": ora}))
 
     def giro(self, ora):
         with self.blocco:
