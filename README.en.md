@@ -135,6 +135,18 @@ Almost everything can be changed from the page: space, speed, hours, rules, name
 
 Sources listed under `vietate` (forbidden) always stay off. You can only change them in the file.
 
+## History backups
+
+Every night at 4:30 the history and your choices are copied to the `custode-copie` folder on the disk. The last 7 copies are kept. To restore one:
+
+```sh
+sudo systemctl stop custode
+sudo install -m 600 -o custode -g custode /srv/storage/custode-copie/custode-YYYY-MM-DD.db /var/lib/custode/custode.db
+sudo systemctl start custode
+```
+
+They contain no passwords or keys: those are in `segreti.conf`, which you should save separately.
+
 ## Security
 
 - **No VPN by default.** As with any torrent, the people taking part see your IP address. You can [use a VPN](#using-a-vpn).
@@ -159,6 +171,7 @@ There are two separate services: `custode` decides and shows the page, `custode-
 | `web.py`, `stato.py` | The page's server and the data it shows |
 | `pagina.*`, `adotta.*` | The two pages |
 | `disco.py` | Checks that the disk is healthy |
+| `copia.py` | The nightly copy of the history |
 | `config.py` | Reads and checks `custode.conf` and `segreti.conf` |
 | `chiave.py` | The `custode-chiave` command, for the Academic Torrents account |
 | `custode-vpn.conf` | The VPN block, used only if you set one |
@@ -187,7 +200,7 @@ sudo -u custode python3 -B /opt/custode/custode.py rapporto
 sudo sh /opt/custode/disinstalla.sh
 ```
 
-This removes the program, the settings and the history. Downloaded files stay in the `custode` folder on the disk.
+This removes the program, the settings and the history. Downloaded files stay in the `custode` folder on the disk, and the history copies in `custode-copie`.
 
 ## License
 

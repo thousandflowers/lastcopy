@@ -1,0 +1,18 @@
+[Unit]
+Description=Custode: copia dello storico sul disco
+ConditionPathIsMountPoint=@DISCO@
+
+[Service]
+Type=oneshot
+User=custode
+ExecStart=/usr/bin/python3 -B /opt/custode/copia.py /var/lib/custode/custode.db @DISCO@/custode-copie
+ProtectSystem=strict
+ReadWritePaths=@DISCO@/custode-copie
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+MemoryMax=64M
+Nice=15
+IOSchedulingClass=idle

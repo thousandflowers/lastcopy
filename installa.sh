@@ -26,7 +26,7 @@ if [ -n "$VPN" ]; then
 fi
 
 install -d -m 755 /opt/custode
-install -m 644 academic.py argomenti.py argomenti.json archivio.py cervello.py config.py custode.py disco.py fonti.py motore.py riempitivi.py sciop.py siti.py stato.py tracker.py web.py \
+install -m 644 academic.py argomenti.py argomenti.json archivio.py cervello.py config.py copia.py custode.py disco.py fonti.py motore.py riempitivi.py sciop.py siti.py stato.py tracker.py web.py \
   pagina.html pagina.js adotta.html adotta.js carattere.woff2 carattere-licenza.txt LICENSE /opt/custode/
 install -m 755 disinstalla.sh /opt/custode/
 install -m 755 chiave.py /usr/local/sbin/custode-chiave
@@ -44,6 +44,7 @@ fi
 systemctl mask transmission-daemon
 command -v transmission-daemon >/dev/null || apt-get install -y --no-install-recommends transmission-daemon
 ! mountpoint -q "$DISCO" || install -d -m 755 -o custode -g custode "$DISCO/custode"
+! mountpoint -q "$DISCO" || install -d -m 700 -o custode -g custode "$DISCO/custode-copie"
 
 NUOVI=$(mktemp -d)
 trap 'rm -rf "$NUOVI"' EXIT
@@ -61,7 +62,7 @@ else
     *) exit "$esito" ;;
   esac
 fi
-install -m 644 "$NUOVI/custode.service" "$NUOVI/custode-scarica.service" "$NUOVI/custode-riempitivi.service" custode-riempitivi.timer /etc/systemd/system/
+install -m 644 "$NUOVI/custode.service" "$NUOVI/custode-scarica.service" "$NUOVI/custode-riempitivi.service" "$NUOVI/custode-copia.service" custode-riempitivi.timer custode-copia.timer /etc/systemd/system/
 
 AGGIUNTA=/etc/systemd/system/custode-scarica.service.d/vpn.conf
 if [ -n "$VPN" ]; then
@@ -87,7 +88,8 @@ echo "$REGOLA" > /etc/custode/firewall
 
 systemctl daemon-reload
 systemctl enable custode custode-scarica
-systemctl enable --now custode-riempitivi.timer
+systemctl enable --now custode-riempitivi.timer custode-copia.timer
+systemctl start custode-copia  # prima che la versione nuova tocchi lo storico
 systemctl start custode-scarica  # se scarica già, non lo interrompo
 systemctl restart custode
 echo "Pagina: http://$INDIRIZZO:$PORTA"

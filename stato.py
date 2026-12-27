@@ -84,6 +84,7 @@ def costruisci(cv, ora):
             "modalita": "automatico" if conf.automatico else "proponi",
             "pausa": cv.in_pausa(),
             "errore": a.nota("errore_config") or a.nota("errore_sciop") or a.nota("errore_academic") or a.nota("errore_siti") or None,
+            "ultima_copia": _iso(cv.ultima_copia()),
             "errori_disco": cv.errori_disco(),
             "letture": prima["n"],
             "ultima_lettura": _iso(ultima and ultima["ts"]),

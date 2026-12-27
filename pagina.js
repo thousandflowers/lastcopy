@@ -308,6 +308,7 @@ function disegnaSotto() {
   });
   $('#part').hidden = libero() === null || partenza().every((x, i) => x === valori()[i]);
   $('#oss').textContent = S.osservate;
+  $('#cop').textContent = S.ultima_copia ? new Date(S.ultima_copia).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }) : 'Nessuna';
   [$('#riv').textContent, $('#ris').textContent] = ricontrollati(S.custoditi.filter(t => t.completo));
   [$('#fuv').textContent, $('#fus').textContent] = daFuori(S.da_fuori);
   $('#let').textContent = `Una ogni ${S.preferenze.ore_lettura} ore${S.prossima_lettura ? `, la prossima dopo le ${ora(S.prossima_lettura)}` : ''}`;

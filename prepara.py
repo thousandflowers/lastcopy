@@ -19,7 +19,7 @@ import sys
 from config import ConfigErrata, leggi_casa
 
 QUI = os.path.dirname(os.path.abspath(__file__))
-MODELLI = ("custode.service", "custode-scarica.service", "custode-riempitivi.service", "scarica.json")
+MODELLI = ("custode.service", "custode-scarica.service", "custode-riempitivi.service", "custode-copia.service", "scarica.json")
 DA_CAMBIARE = 3
 
 

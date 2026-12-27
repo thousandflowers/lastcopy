@@ -6,6 +6,7 @@ import os
 import shutil
 import socket
 import socketserver
+import sqlite3
 import struct
 import subprocess
 import tempfile
@@ -18,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import academic
 import argomenti
 import chiave
+import copia
 import custode
 import disco
 import prepara
@@ -1123,6 +1125,41 @@ class Collegati(Base):
         self.m.su = False
         self.cv.giro(ora + 300)
         self.assertEqual(self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"], prima)
+
+
+class CopiaStorico(Base):
+    def test_copia_tiene_sette_e_si_rilegge(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = Archivio(d + "/custode.db")
+            self.addCleanup(a.db.close)
+            a.salva_lettura(T0, [up("a", 1)], [])
+            self.assertIsNone(copia.ultima(d))
+            for g in range(1, 10):
+                copia.copia(d + "/custode.db", d, f"2026-12-{g:02}")
+            self.assertEqual(copia.copie(d), [f"custode-2026-12-{g:02}.db" for g in range(3, 10)])
+            self.assertIsNotNone(copia.ultima(d))
+            b = Archivio(d + "/custode-2026-12-09.db")
+            self.addCleanup(b.db.close)
+            self.assertEqual([t["hash"] for t in b.presenti()], ["a"])
+
+    def test_originale_rovinato_non_tocca_le_copie_buone(self):
+        with tempfile.TemporaryDirectory() as d:
+            for nome in ("/custode.db", "/custode-2026-12-01.db"):
+                with open(d + nome, "wb") as f:
+                    f.write(b"non sono un archivio" * 500)
+            self.assertRaises(sqlite3.DatabaseError, copia.copia, d + "/custode.db", d, "2026-12-02")
+            self.assertEqual(copia.copie(d), ["custode-2026-12-01.db"])
+
+    def test_avvisa_se_manca_da_tre_giorni(self):
+        ora = self.letture([up("a", 9)])
+        frase = "Custode: lo storico non viene copiato da tre giorni"
+        self.cv.giro(ora + 2 * GIORNO)
+        self.assertNotIn(frase, self.avvisi)
+        self.cv.giro(ora + 4 * GIORNO)
+        self.cv.giro(ora + 5 * GIORNO)
+        self.assertEqual(self.avvisi.count(frase), 1)
+        self.cv.ultima_copia = lambda: ora + 5 * GIORNO
+        self.assertFalse(self.cv.senza_copia(ora + 6 * GIORNO))
 
 
 class FileRovinati(Base):

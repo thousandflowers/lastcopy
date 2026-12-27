@@ -13,6 +13,7 @@ import urllib.request
 from functools import partial
 
 import academic
+import copia
 import disco as salute
 import sciop
 import siti
@@ -99,7 +100,8 @@ def servizio():
                           annuncio=partial(annuncio_personale, cookie=chiave) if chiave else None,
                           vpn=casa.vpn)
     cv = Cervello(Archivio(f"{DATI}/custode.db"), motore, ntfy(segreti["canale_ntfy"]), partial(spazio, casa.disco),
-                  leggi_conf(f"{CONF}/custode.conf"), errori_disco=partial(salute.errori, casa.disco))
+                  leggi_conf(f"{CONF}/custode.conf"), errori_disco=partial(salute.errori, casa.disco),
+                  ultima_copia=partial(copia.ultima, casa.copie))
     server = crea_server((casa.indirizzo, casa.porta), cv, segreti["password"], [casa.rete])
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log.info("pagina su http://%s:%d", casa.indirizzo, casa.porta)

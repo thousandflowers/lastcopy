@@ -27,6 +27,10 @@ class Casa:
     def cartella(self):
         return self.disco + "/custode"
 
+    @property
+    def copie(self):
+        return self.disco + "/custode-copie"
+
 
 @dataclass(frozen=True)
 class Conf:

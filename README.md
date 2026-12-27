@@ -134,6 +134,18 @@ Quasi tutto si cambia dalla pagina: spazio, velocità, orari, regole, nomi e fon
 
 Le fonti in `vietate` restano spente comunque: si cambiano solo dal file.
 
+## Copie dello storico
+
+Ogni notte alle 4:30 lo storico e le scelte vengono copiati nella cartella `custode-copie` del disco. Restano le ultime 7 copie. Per rimetterne una:
+
+```sh
+sudo systemctl stop custode
+sudo install -m 600 -o custode -g custode /srv/storage/custode-copie/custode-AAAA-MM-GG.db /var/lib/custode/custode.db
+sudo systemctl start custode
+```
+
+Non contengono password né chiavi: quelle stanno in `segreti.conf`, da salvare a parte.
+
 ## Sicurezza
 
 - **Senza VPN, in partenza.** Come con ogni torrent, chi partecipa vede il tuo indirizzo IP. Si può [usare una VPN](#usare-una-vpn).
@@ -158,6 +170,7 @@ Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è 
 | `web.py`, `stato.py` | Server della pagina e dati che mostra |
 | `pagina.*`, `adotta.*` | Le due pagine |
 | `disco.py` | Controlla che il disco stia bene |
+| `copia.py` | La copia notturna dello storico |
 | `config.py` | Legge e controlla `custode.conf` e `segreti.conf` |
 | `chiave.py` | Il comando `custode-chiave`, per l'account Academic Torrents |
 | `custode-vpn.conf` | Il blocco della VPN, usato solo se la imposti |
@@ -186,7 +199,7 @@ sudo -u custode python3 -B /opt/custode/custode.py rapporto
 sudo sh /opt/custode/disinstalla.sh
 ```
 
-Toglie programma, configurazione e storico. I file scaricati restano nella cartella `custode` del disco.
+Toglie programma, configurazione e storico. I file scaricati restano nella cartella `custode` del disco, le copie dello storico in `custode-copie`.
 
 ## Licenza
 

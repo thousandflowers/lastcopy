@@ -17,6 +17,7 @@ PESO_TOLLERATO = 1.15  # i siti arrotondano, e un GB può valere 1000 o 1024 MB
 TIENI_COLLEGATI = 90 * GIORNO
 RIPROVA = ORA / 2
 PORTA_OGNI = 12 * ORA
+COPIA_VECCHIA = 3 * GIORNO
 FINESTRA = 36 * ORA            # dove cerco le letture basse
 DISTANZA = 23.5 * ORA          # tra la prima e l'ultima lettura bassa ("su 24 ore")
 MOTIVI_NO = "scelta non trovata o già cambiata"
@@ -36,9 +37,9 @@ def frase(c, storia, posto):
 
 
 class Cervello:
-    def __init__(self, archivio, motore, avvisa, spazio, conf, errori_disco=lambda: 0):
+    def __init__(self, archivio, motore, avvisa, spazio, conf, errori_disco=lambda: 0, ultima_copia=lambda: None):
         """spazio() -> (byte liberi, byte totali) del disco, OSError se non si può usare. errori_disco() -> quanti."""
-        self.errori_disco = errori_disco
+        self.errori_disco, self.ultima_copia = errori_disco, ultima_copia
         self.a, self.motore, self.partenza = archivio, motore, conf
         self._avvisa, self._spazio = avvisa, spazio
         self.scelti_da_te = json.loads(archivio.nota("impostazioni") or "{}")
@@ -508,6 +509,11 @@ class Cervello:
         self.a.scrivi("UPDATE scelte SET stato=?, fine=?, chiede_lascio=0 WHERE hash=?", stato, ora, s["hash"])
         return True
 
+    def senza_copia(self, ora):
+        """True se lo storico non viene copiato da giorni."""
+        da = self.ultima_copia() or self.a.una("SELECT MIN(ts) ts FROM letture")["ts"]
+        return da is not None and ora - da > COPIA_VECCHIA
+
     # ---------- avvisi: solo frasi fisse, mai nomi ----------
     def _avvisi(self, ora, poco, pronto, guasto):
         if not self.fonti.preferenze()["avvisi"]:
@@ -515,6 +521,7 @@ class Cervello:
         u = self.a.ultima_lettura()
         self._una_volta("disco", guasto, "Custode: il disco non risponde, è tutto fermo")
         self._una_volta("errori_disco", self.errori_disco() > 0, "Custode: il disco ha segnato degli errori, va controllato")
+        self._una_volta("copia", not guasto and self.senza_copia(ora), "Custode: lo storico non viene copiato da tre giorni")
         self._una_volta("danni", bool(self.a.una("SELECT 1 x FROM scelte WHERE stato='custodito' AND danni AND mancano>0")),
                         "Custode: ho trovato dei file rovinati, li sto riscaricando")
         self._una_volta("spazio", poco and not guasto, "Custode: poco spazio sul disco, niente download")
