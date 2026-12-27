@@ -157,6 +157,9 @@ There are two separate services: `custode` decides and shows the page, `custode-
 | `archivio.py` | History and choices, in SQLite |
 | `web.py`, `stato.py` | The page's server and the data it shows |
 | `pagina.*`, `adotta.*` | The two pages |
+| `config.py` | Reads and checks `custode.conf` and `segreti.conf` |
+| `chiave.py` | The `custode-chiave` command, for the Academic Torrents account |
+| `custode-vpn.conf` | The VPN block, used only if you set one |
 | `prepara.py` | For `installa.sh`: reads `[casa]` and prepares services and firewall |
 | `riempitivi.py` | Recovers the space used by all-zero files in some torrents |
 

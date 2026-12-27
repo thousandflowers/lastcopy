@@ -156,6 +156,9 @@ Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è 
 | `archivio.py` | Storico e scelte, in SQLite |
 | `web.py`, `stato.py` | Server della pagina e dati che mostra |
 | `pagina.*`, `adotta.*` | Le due pagine |
+| `config.py` | Legge e controlla `custode.conf` e `segreti.conf` |
+| `chiave.py` | Il comando `custode-chiave`, per l'account Academic Torrents |
+| `custode-vpn.conf` | Il blocco della VPN, usato solo se la imposti |
 | `prepara.py` | Per `installa.sh`: legge `[casa]` e prepara servizi e firewall |
 | `riempitivi.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
 
