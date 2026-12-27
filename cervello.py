@@ -217,8 +217,9 @@ class Cervello:
         return [t for t in self.ammessi() if t["seeder"] == 0]
 
     def troppo_grandi(self):
+        massimo = self.conf.massimo_per_torrent
         return sorted((t for t in self.ammessi()
-                       if t["seeder"] == 1 and t["byte"] > self.conf.massimo_per_torrent),
+                       if t["seeder"] == 1 and t["byte"] > massimo),
                       key=lambda t: (-t["attesa"], t["byte"]))
 
     # ---------- comandi dalla pagina ----------

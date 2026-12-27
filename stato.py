@@ -38,13 +38,13 @@ def avanzamento(cv):
 
 def costruisci(cv, ora):
     with cv.blocco:
-        a, pronto = cv.a, cv.motore_pronto()
+        a, pronto, conf = cv.a, cv.motore_pronto(), cv.conf  # una volta sola: conf si ricalcola a ogni uso
         vivi = avanzamento(cv)["torrent"]
         adesso = {t["hash"]: t for t in a.presenti()}
 
         def _voce(t, **altro):
             return {"id": t["hash"], "nome": t["leggibile"] or t["nome"], "file": t["nome"], "byte": t["byte"],
-                    "raccolta": cv.conf.nomi.get(t["raccolta"]) or t["titolo"] or t["raccolta"],
+                    "raccolta": conf.nomi.get(t["raccolta"]) or t["titolo"] or t["raccolta"],
                     **_fonte(t), "seeder": a.ultimo_seeder(t["hash"]),
                     "in_attesa": adesso.get(t["hash"], {}).get("attesa", 0), **altro}
         vpn = ("attiva" if cv.motore.vpn else "senza VPN") if pronto else ("non attiva" if cv.motore.configurato else "non ancora scelta")
@@ -66,25 +66,25 @@ def costruisci(cv, ora):
         semplici = lambda *stati: [_voce(s, perche=s["motivo"], quando=_iso(s["fine"] or s["dal"] or s["proposta"]))
                                    for s in a.scelte(*stati)]
         # Tutti i possibili, nell'ordine giusto: la pagina ci riempie lo spazio mentre provi valori nuovi.
-        senza_limite = replace(cv.conf, massimo_per_torrent=float("inf"))
+        senza_limite = replace(conf, massimo_per_torrent=float("inf"))
         candidati = cv.candidati(ora, senza_limite, provvisori=cv.storia_corta()) if cv.dati_freschi(ora) else []
         return {
             "aggiornato": _iso(ora),
             "vpn": vpn,
             "acceso": pronto,
-            "modalita": "automatico" if cv.conf.automatico else "proponi",
+            "modalita": "automatico" if conf.automatico else "proponi",
             "pausa": cv.in_pausa(),
             "errore": a.nota("errore_config") or a.nota("errore_sciop") or a.nota("errore_academic") or None,
             "letture": prima["n"],
             "ultima_lettura": _iso(ultima and ultima["ts"]),
             "prossima_lettura": _iso(ultima and ultima["ts"] + OGNI_LETTURA),
             "prime_scelte_dal": _iso(prima["ts"] + 24 * ORA) if prima["ts"] and cv.storia_corta() else None,
-            "spazio": {"libero_sul_disco": cv.libero(), "minimo_libero": cv.conf.liberi_minimi,
-                       "occupato_o_promesso": sum(s["byte"] for s in impegnati), "massimo": cv.conf.massimo_totale},
+            "spazio": {"libero_sul_disco": cv.libero(), "minimo_libero": conf.liberi_minimi,
+                       "occupato_o_promesso": sum(s["byte"] for s in impegnati), "massimo": conf.massimo_totale},
             "caricati_in_tutto": a.una("SELECT COALESCE(SUM(caricati),0) n FROM scelte")["n"],
-            "preferenze": {**cv.fonti.preferenze(), "automatico": cv.conf.automatico},
-            "fonti_accese": len(cv.conf.approvate),
-            "impostazioni": {"valori": _spazio(cv.conf), "partenza": _spazio(cv.partenza),
+            "preferenze": {**cv.fonti.preferenze(), "automatico": conf.automatico},
+            "fonti_accese": len(conf.approvate),
+            "impostazioni": {"valori": _spazio(conf), "partenza": _spazio(cv.partenza),
                              "cambiate": bool(cv.scelti_da_te), "capienza_disco": cv.disco()[1]},
             "da_lasciare_per_spazio": [_voce(s, altri_custodi=cv.altri_custodi(s, ora), detto_si=bool(s["si_lascio"]))
                                        for s in cv.da_lasciare(ora)],
