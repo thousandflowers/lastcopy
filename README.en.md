@@ -186,3 +186,7 @@ sudo sh /opt/custode/disinstalla.sh
 ```
 
 This removes the program, the settings and the history. Downloaded files stay in the `custode` folder on the disk.
+
+## License
+
+[GPL-3.0](LICENSE): you can use it, change it and redistribute it. If you distribute a modified version, you must share its code under the same license. The page's font is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), under the [OFL 1.1](carattere-licenza.txt).

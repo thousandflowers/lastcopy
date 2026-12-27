@@ -185,3 +185,7 @@ sudo sh /opt/custode/disinstalla.sh
 ```
 
 Toglie programma, configurazione e storico. I file scaricati restano nella cartella `custode` del disco.
+
+## Licenza
+
+[GPL-3.0](LICENSE): puoi usarlo, modificarlo e ridistribuirlo. Se distribuisci una versione modificata, devi darne il codice con la stessa licenza. Il carattere della pagina è [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), con licenza [OFL 1.1](carattere-licenza.txt).
