@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 from config import ConfigErrata, leggi_casa
+from lingue import errore
 
 QUI = os.path.dirname(os.path.abspath(__file__))
 MODELLI = ("custode.service", "custode-scarica.service", "custode-riempitivi.service", "custode-copia.service", "scarica.json")
@@ -142,4 +143,4 @@ if __name__ == "__main__":
     try:
         main(*sys.argv[1:])
     except (ConfigErrata, OSError, ValueError) as e:
-        sys.exit(f"Custode: {e}")
+        sys.exit(f"Custode: {errore(str(e))}")

@@ -12,6 +12,9 @@ import sys
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, "/opt/custode")  # questo file è installato da solo in /usr/local/sbin
+from lingue import dico  # noqa: E402
+
 SEGRETI = "/etc/custode/segreti.conf"
 PROVA = "https://academictorrents.com/apiv2/test"
 
@@ -46,23 +49,23 @@ def salva(cookie, percorso=SEGRETI):
 
 def main():
     if os.geteuid() != 0:
-        sys.exit("Serve sudo: sudo custode-chiave")
-    print("Incolla la chiave API di Academic Torrents e premi Invio. Non si vede niente mentre incolli: è normale.")
-    cookie = pulisci(getpass.getpass("Chiave: "))
+        sys.exit(dico("Serve sudo: sudo custode-chiave"))
+    print(dico("Incolla la chiave API di Academic Torrents e premi Invio. Non si vede niente mentre incolli: è normale."))
+    cookie = pulisci(getpass.getpass(dico("Chiave: ")))
     if not cookie:
-        numero = input("Non trovo uid e pass insieme. Scrivi il tuo uid (solo il numero): ").strip()
-        cookie = pulisci(f"uid={numero};pass={getpass.getpass('Ora incolla solo il pass: ').strip()}")
+        numero = input(dico("Non trovo uid e pass insieme. Scrivi il tuo uid (solo il numero): ")).strip()
+        cookie = pulisci(f"uid={numero};pass={getpass.getpass(dico('Ora incolla solo il pass: ')).strip()}")
     if not cookie:
-        sys.exit("Non è una chiave valida, non ho salvato niente")
+        sys.exit(dico("Non è una chiave valida, non ho salvato niente"))
     try:
         utente = nome_utente(cookie)
     except (OSError, urllib.error.URLError) as e:
-        sys.exit(f"Academic Torrents non risponde ({type(e).__name__}), non ho salvato niente")
+        sys.exit(dico("Academic Torrents non risponde ({0}), non ho salvato niente", type(e).__name__))
     if not utente:
-        sys.exit("Academic Torrents non riconosce la chiave, non ho salvato niente")
+        sys.exit(dico("Academic Torrents non riconosce la chiave, non ho salvato niente"))
     salva(cookie)
     subprocess.run(["systemctl", "restart", "custode"], check=True)
-    print(f"Fatto: custode è collegato all'account {utente}")
+    print(dico("Fatto: Custode è collegato all'account {0}", utente))
 
 
 if __name__ == "__main__":

@@ -2,6 +2,14 @@
 
 Le versioni sono i tag della repo. Qui trovi soprattutto ciò che cambia nel comportamento: regole, valori di partenza e cose da fare quando aggiorni.
 
+## 0.3.1
+
+- L'installazione non si ferma più se manca `ufw`.
+- I messaggi nel terminale sono in inglese se il sistema non è in italiano.
+- Le 22 fonti di partenza hanno il nome tradotto nella lingua della pagina. Quelli che hai cambiato tu restano come sono.
+- Traduzioni inglese, cinese e russa riviste.
+- Il README principale è in inglese, quello italiano è `README.it.md`.
+
 ## 0.3.0
 
 - **Scelta un po' a sorte.** Tanti Custode con le stesse fonti sceglievano tutti gli stessi archivi. Ora ognuno ha il suo sorteggio: con **Più rari** le copie uniche restano sempre davanti, e chi ha più persone in attesa esce più spesso. L'ordine delle proposte può cambiare; gli archivi già presi no.

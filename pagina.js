@@ -187,7 +187,7 @@ function vesti(e, t, i) {
   e.className = `riga corpo ${t.stato} ${aperta ? 'apre' : ''} ${st.conf === t.id ? 'conf' : ''} ${st.dallaBarra && st.hov === t.id ? 'vi' : ''}`;
   e.style.setProperty('--i', st.onda ? Math.min(i, 8) : 0);
   q('.nome span').textContent = t.nome;
-  testo(q('.nome small'), `${esc(t.raccolta)}<em>, ${pl(t.in_attesa, 'persona in attesa', 'persone in attesa')}</em>`);
+  testo(q('.nome small'), `${esc(parola(t.raccolta))}<em>, ${pl(t.in_attesa, 'persona in attesa', 'persone in attesa')}</em>`);
   q('.nome').setAttribute('aria-expanded', aperta);
   e.querySelectorAll('.tac i:not(.tu)').forEach((x, n) => { x.className = n < t.copie ? 'si' : ''; });
   const tu = q('.tu');
@@ -385,10 +385,10 @@ async function leggiFonti() {
   try {
     const [f, a] = await Promise.all(['/fonti.json', '/argomenti.json'].map(x => fetch(x)));
     if (!f.ok || !a.ok) return;
-    A = await a.json(); F = preparate(await f.json());
+    A = await a.json(); F = preparate((await f.json()).map(nomeTradotto));
     testo($('#fsito'), `<option value="">${T`Tutti i siti`}</option>` + [...new Set(F.map(x => x.da))].sort().map(x => `<option>${esc(x)}</option>`).join(''));
     disegnaFonti();
-  } catch { /* se lampone è spento lo dice rileggi() */ }
+  } catch { /* se Custode è spento lo dice rileggi() */ }
 }
 const REGOLE = [
   [T`Velocità e orari`, T`Quanta connessione può usare`, [['upload_giorno', T`Upload di giorno`, T`Quanto può inviare`, 'KB/s'], ['upload_notte', T`Upload di notte`, T`Quanto può inviare`, 'KB/s'],
@@ -678,7 +678,7 @@ setInterval(async () => {
     if (mio !== giro || inVolo || trascino) return;
     S = { ...S, spazio: { ...S.spazio, libero_sul_disco: a.libero }, custoditi: entro(S.custoditi.map(t => ({ ...t, ...a.torrent[t.id] }))) };
     disegna();
-  } catch { /* se lampone è spento lo dice rileggi() */ }
+  } catch { /* se Custode è spento lo dice rileggi() */ }
 }, 3000);
 zitto();
 leggiFonti();

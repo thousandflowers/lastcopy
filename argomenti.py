@@ -17,7 +17,7 @@ def _regola(parole):
 REGOLE = {a["id"]: _regola(a["parole"]) for a in ARGOMENTI}
 
 
-@lru_cache(maxsize=4096)  # la pagina richiede l'elenco spesso, e su lampone rifare i conti si sente
+@lru_cache(maxsize=4096)  # la pagina richiede l'elenco spesso, e su un Raspberry rifare i conti si sente
 def di(principale, riserva=""):
     """Gli argomenti trovati in titolo ed etichette. Solo se lì non c'è niente guardo la descrizione."""
     for testo in (principale, riserva):
