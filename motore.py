@@ -11,6 +11,7 @@ import urllib.request
 
 import siti
 from academic import PREFISSO
+from config import VERSIONE
 
 SOCKET = "/run/custode-scarica/rpc.sock"
 TORRENT_MASSIMO = 50_000_000  # byte del file .torrent
@@ -52,6 +53,9 @@ class SenzaVPN:
     def raggiungibile(self):
         return None
 
+    def ricontrolla(self, hash_):
+        raise MotoreErrore("in attesa della VPN")
+
 
 class _Presa(http.client.HTTPConnection):
     def __init__(self, percorso):
@@ -65,7 +69,7 @@ class _Presa(http.client.HTTPConnection):
 
 
 def _prendi(url, cookie=""):
-    r = urllib.request.Request(url, headers={"User-Agent": "custode/1.0"})
+    r = urllib.request.Request(url, headers={"User-Agent": f"custode/{VERSIONE}"})
     if cookie:  # se il sito rimanda altrove, la chiave non lo segue
         r.add_unredirected_header("Cookie", cookie)
     with urllib.request.urlopen(r, timeout=60) as risposta:
@@ -175,7 +179,12 @@ class Transmission:
         """mancano è None se ancora non si sa."""
         return {t["hashString"]: {"mancano": None if self._senza_elenco(t) else t["leftUntilDone"], "caricati": t["uploadedEver"],
                                   "velocita": t["rateDownload"], "totale": t["sizeWhenDone"],
+                                  "in_controllo": t["status"] in (1, 2),
                                   "peer": t["peersConnected"]} for t in self._torrent()}
+
+    def ricontrolla(self, hash_):
+        """Rilegge tutti i file e li confronta con il torrent. I pezzi rovinati Transmission li riscarica da solo."""
+        self._chiedi("torrent-verify", ids=[hash_])
 
     def raggiungibile(self):
         """Se da internet si arriva alla porta. Lo prova il servizio del progetto Transmission. None = non si sa."""

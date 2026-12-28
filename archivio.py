@@ -30,6 +30,7 @@ class Archivio:
         self.db.executescript(SCHEMA)
         # Colonne arrivate dopo: un archivio vecchio le riceve qui, senza perdere niente.
         for tabella, colonna, tipo in (("scelte", "si_lascio", "INTEGER DEFAULT 0"), ("scelte", "pausa", "INTEGER DEFAULT 0"),
+                                       ("scelte", "controllato", "REAL"), ("scelte", "in_controllo", "REAL"), ("scelte", "danni", "REAL"),
                                        ("torrent", "leggibile", "TEXT"), ("fonti", "nome", "TEXT"),
                                        ("raccolte", "descrizione", "TEXT"), ("raccolte", "etichette", "TEXT")):
             if colonna not in [c["name"] for c in self.righe(f"PRAGMA table_info({tabella})")]:

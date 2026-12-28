@@ -13,7 +13,7 @@ Gira su un Raspberry Pi 3B, in Python, senza librerie da installare. Si comanda 
 1. **Legge.** Ogni 6 ore controlla quante copie complete ha ogni torrent delle fonti accese.
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
 3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. In modalità automatica fa da solo.
-4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno.
+4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno. Un giorno dopo il download, e poi ogni 30, rilegge i file di ogni archivio, uno alla volta e di notte: se qualcuno è rovinato ti avvisa e lo riscarica.
 5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
@@ -27,10 +27,26 @@ Si sceglie dalla pagina, anche fonte per fonte:
 - **Più numerosi:** prima i più piccoli.
 - **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.
 
+### Quanto condivide
+
+- **Finché servono** (di partenza): fino a quando l'archivio è al sicuro, come al punto 5.
+- **Per sempre:** non propone mai di lasciarlo.
+- **Fino a un obiettivo:** fino a ridare un certo numero di volte il suo peso. In partenza tiene comunque gli archivi ancora rari.
+
+### Quando ti avvisa
+
+La pagina mostra sempre lo stato. Sul telefono arriva un avviso se:
+
+- c'è una proposta o una scelta da guardare;
+- il disco non risponde, ha segnato errori o è quasi pieno;
+- ci sono file rovinati;
+- il download è fermo, SciOp non risponde da un giorno, o lo storico non viene copiato da tre giorni.
+
 ### Cosa non fa
 
 - Non prende niente da fonti spente o vietate.
 - Non scende sotto lo spazio da lasciare libero (50 GB in partenza): se manca posto, ferma i download.
+- Non lavora su un disco che non sta bene: se è staccato o in sola lettura ferma tutto, se il sistema ha segnato errori ti avvisa.
 - Non scarica se i dati sulle copie sono vecchi.
 - Da solo toglie al massimo un archivio al giorno, e mai un archivio completo se ci sono meno di altre 3 copie complete.
 
@@ -50,6 +66,8 @@ I torrent con zero copie complete li mostra, ma non li prende: non c'è nessuno 
 
 A dicembre 2026 sono 820 fonti. Si cercano per parola, argomento o sito, e si accendono una per una. Per SciOp e Academic Torrents si può anche incollare il link di una raccolta.
 
+**Aggiungi solo contenuti che hai il diritto di condividere.** Custode non può controllarlo, e chi condivide un torrent ne risponde.
+
 ![La ricerca "clima" tra le fonti, con i filtri per argomento](immagini/fonti.png)
 
 ### Adotta un archivio
@@ -62,9 +80,26 @@ La pagina `/adotta` fa tre domande (cosa ti interessa, quanto spazio hai, come v
 
 Serve un Linux con systemd, `apt` e `ufw` (per esempio Raspberry Pi OS), Python 3 e un disco sempre montato (in partenza `/srv/storage`).
 
-Dalla cartella del codice, sul Raspberry:
+In partenza Custode usa fino a 200 GB e ne lascia liberi 50. Se il disco è più piccolo, abbassa i valori dalla pagina.
+
+Provato su un Raspberry Pi 3B e su una macchina virtuale con Debian 13.
+
+### Quanto consuma
+
+Misurato su un Raspberry Pi 3B (1 GB di RAM) con 5 archivi, di cui uno in download a 2,5 MB/s:
+
+- **Custode:** 15 MB di RAM, meno dell'1% di un core.
+- **Transmission:** circa 110 MB di RAM, in media il 14% di un core su quattro, il 20% mentre scarica.
+
+Con 20 archivi che condividono, provati in una macchina virtuale, la RAM di Transmission è salita di circa 20 MB rispetto a zero archivi. Contano di più la velocità e le persone collegate che il numero di archivi.
+
+Più di così non può prendere: 240 MB per Transmission e 96 MB per Custode. Servono quindi circa 350 MB di RAM liberi. Tutti e due lasciano la precedenza agli altri programmi.
+
+Sul Raspberry:
 
 ```sh
+git clone https://github.com/thousandflowers/custode.git
+cd custode
 sudo sh installa.sh
 ```
 
@@ -76,9 +111,11 @@ Lo script trova da solo l'indirizzo del computer e la sua rete, e li scrive in `
 | `rete` | Chi può aprirla. Vale anche per la regola del firewall |
 | `disco` | Dove è montato il disco |
 | `porta_torrent` | La porta su cui arrivano gli altri |
-| `vpn`, `vpn_dns` | Facoltativi, vedi [Usare una VPN](#usare-una-vpn) |
+| `vpn`, `vpn_dns`, `letture_solo_vpn` | Facoltativi, vedi [Usare una VPN](#usare-una-vpn) |
 
-Lo script crea l'utente `custode`, installa Transmission se manca, genera la password e avvia i servizi. Attenzione: blocca il servizio di sistema `transmission-daemon`, perché Custode ne usa uno suo.
+Lo script crea l'utente `custode`, installa Transmission se manca, genera la password e avvia i servizi.
+
+**Se usi già Transmission:** lo script blocca il servizio di sistema `transmission-daemon`, perché Custode ne usa uno suo. Il tuo continua fino al prossimo riavvio, poi non riparte. Per riaverlo: `sudo systemctl unmask transmission-daemon`. Le versioni in Docker non vengono toccate.
 
 Per leggere la password della pagina:
 
@@ -88,13 +125,13 @@ sudo grep password /etc/custode/segreti.conf
 
 Infine apri l'indirizzo che lo script stampa alla fine. Le prime proposte arrivano dopo circa un giorno di letture.
 
-Per aggiornare, copia il codice nuovo e rilancia `installa.sh`: configurazione, password e archivi restano.
+Per aggiornare: `git pull`, leggi in [CHANGELOG.md](CHANGELOG.md) cosa cambia nelle regole, poi di nuovo `sudo sh installa.sh`. Configurazione, password e archivi restano, e lo storico viene copiato prima del cambio.
 
 ### Facoltativo
 
 - **Account Academic Torrents:** `sudo custode-chiave` chiede la chiave API, la prova e la salva. I torrent custoditi risultano così ospitati dal tuo account.
 - **Avvisi sul telefono:** in `/etc/custode/segreti.conf`, `canale_ntfy` è il canale da seguire nell'app [ntfy](https://ntfy.sh). Gli avvisi sono frasi fisse, senza nomi di archivi.
-- **Connessioni in arrivo:** vedi sotto.
+- **Connessioni in arrivo:** vedi [Farsi raggiungere da fuori](#farsi-raggiungere-da-fuori).
 
 ### Farsi raggiungere da fuori
 
@@ -106,7 +143,7 @@ Con la porta chiusa Custode condivide solo con chi contatta lui. Con la porta ap
 
 Se hai cambiato `porta_torrent`, usa quel numero.
 
-La pagina dice com'è andata, alla voce **Raggiungibile da fuori**. Il controllo parte due volte al giorno e lo fa il servizio del progetto Transmission, che per provare la porta vede il tuo indirizzo IP. Se IPv4 resta chiusa anche con la porta aperta, è probabile che il tuo operatore usi un indirizzo condiviso (CGNAT): in quel caso conta su IPv6.
+La pagina dice com'è andata, alla voce **Raggiungibile da fuori**. Il controllo parte due volte al giorno e lo fa il servizio del progetto Transmission, che per provare la porta vede il tuo indirizzo IP, o quello della VPN se la usi. Si accende e si spegne dalla pagina: in partenza è acceso senza VPN e spento con la VPN. Se IPv4 resta chiusa anche con la porta aperta, è probabile che il tuo operatore usi un indirizzo condiviso (CGNAT): in quel caso conta su IPv6.
 
 ### Usare una VPN
 
@@ -125,13 +162,40 @@ In partenza Custode esce dalla rete di casa. Con una VPN WireGuard i torrent pas
 4. Apri quella porta solo sulla VPN: `sudo ufw allow in on wg-vpn to any port PORTA`
 5. Rilancia `sudo sh installa.sh`. Se il blocco non funziona sul tuo sistema, lo script si ferma e lo dice.
 
-Il blocco riguarda i torrent. Le letture dei siti passano dalla VPN quando è accesa, dalla rete di casa quando è spenta. Per tornare indietro svuota `vpn` e rilancia `installa.sh`.
+Quando la VPN torna, i torrent ripartono da soli in una ventina di secondi.
+
+Il blocco riguarda i torrent. Le letture dei siti e gli avvisi passano dalla VPN quando è accesa, dalla rete di casa quando è spenta. Per farli passare **solo** dalla VPN metti `letture_solo_vpn = si`: se la VPN cade si fermano anche loro, quindi non ti arriva nemmeno l'avviso sul telefono. La pagina resta raggiungibile da casa. Il comando `custode-chiave` esce sempre dalla rete di casa.
+
+Per tornare indietro svuota `vpn`, rimetti `letture_solo_vpn = no` e rilancia `installa.sh`.
 
 ## Configurazione
 
 Quasi tutto si cambia dalla pagina: spazio, velocità, orari, regole, nomi e fonti. I valori salvati lì hanno la precedenza su `/etc/custode/custode.conf`, che contiene quelli di partenza e viene riletto ogni 5 minuti. Fa eccezione `[casa]`: dopo una modifica rilancia `installa.sh`.
 
 Le fonti in `vietate` restano spente comunque: si cambiano solo dal file.
+
+## Copie dello storico
+
+Ogni notte alle 4:30 lo storico e le scelte vengono copiati nella cartella `custode-copie` del disco. Restano le ultime 7 copie. Per rimetterne una:
+
+```sh
+sudo systemctl stop custode
+sudo install -m 600 -o custode -g custode /srv/storage/custode-copie/custode-AAAA-MM-GG.db /var/lib/custode/custode.db
+sudo systemctl start custode
+```
+
+Se il disco è montato altrove, cambia il percorso. Le copie non contengono password né chiavi: quelle stanno in `segreti.conf`, da salvare a parte.
+
+## Se qualcosa non va
+
+- **La pagina non si apre:** `systemctl status custode`, poi `journalctl -u custode -n 30`.
+- **"Download spento":** `systemctl status custode-scarica`. Se usi la VPN, controlla anche `systemctl status wg-quick@wg-vpn`.
+- **"Il disco non risponde":** `journalctl -u custode -n 30` dice perché: staccato, non montato o in sola lettura. Riattaccato e montato il disco, Custode riparte da solo.
+- **"Il disco ha segnato degli errori":** salva ciò che ti serve, poi controlla il disco da smontato con `fsck`.
+- **È andata via la corrente:** non devi fare niente. Lo storico resta integro, un torrent che Transmission ha dimenticato viene rimesso, e gli ultimi pezzi scaricati vengono riletti il giorno dopo la fine del download.
+- **Nessuna proposta:** è normale nel primo giorno. Dopo, guarda se le fonti accese hanno archivi rari e se c'è spazio.
+
+Se segnali un problema, scrivi la versione: `journalctl -u custode | grep "Custode [0-9]" | tail -1`.
 
 ## Sicurezza
 
@@ -156,9 +220,11 @@ Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è 
 | `archivio.py` | Storico e scelte, in SQLite |
 | `web.py`, `stato.py` | Server della pagina e dati che mostra |
 | `pagina.*`, `adotta.*` | Le due pagine |
+| `disco.py` | Controlla che il disco stia bene |
+| `copia.py` | La copia notturna dello storico |
 | `config.py` | Legge e controlla `custode.conf` e `segreti.conf` |
 | `chiave.py` | Il comando `custode-chiave`, per l'account Academic Torrents |
-| `custode-vpn.conf` | Il blocco della VPN, usato solo se la imposti |
+| `custode-vpn.conf`, `custode-letture.conf` | Il blocco della VPN, usato solo se la imposti |
 | `prepara.py` | Per `installa.sh`: legge `[casa]` e prepara servizi e firewall |
 | `riempitivi.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
 
@@ -184,4 +250,8 @@ sudo -u custode python3 -B /opt/custode/custode.py rapporto
 sudo sh /opt/custode/disinstalla.sh
 ```
 
-Toglie programma, configurazione e storico. I file scaricati restano nella cartella `custode` del disco.
+Toglie programma, configurazione e storico. I file scaricati restano nella cartella `custode` del disco, le copie dello storico in `custode-copie`.
+
+## Licenza
+
+[GPL-3.0](LICENSE): puoi usarlo, modificarlo e ridistribuirlo. Se distribuisci una versione modificata, devi darne il codice con la stessa licenza. Il carattere della pagina è [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), con licenza [OFL 1.1](carattere-licenza.txt).

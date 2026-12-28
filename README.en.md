@@ -15,7 +15,7 @@ The web page, the settings and the code are in Italian. This file explains the I
 1. **Reads.** Every 6 hours it checks how many complete copies each torrent has, for every source you turned on.
 2. **Chooses.** A torrent is rare if it has 1 to 3 complete copies. It must stay rare for at least 3 readings over about 24 hours, so a brief dip is not enough.
 3. **Proposes.** It shows the proposals that fit in the space you gave it and waits for your yes. In automatic mode it decides by itself.
-4. **Cares.** It downloads and shares, faster at night and slower during the day.
+4. **Cares.** It downloads and shares, faster at night and slower during the day. One day after the download, and then every 30 days, it reads each archive again, one at a time and at night: if a file is damaged, it warns you and downloads it again.
 5. **Lets go.** It proposes removing an archive only when it is safe: after at least 14 days in care, and with at least 5 other complete copies for 7 days in a row. The number must be confirmed by at least two trackers, or by the only one that answers, because a single tracker can inflate it. If none answers, the archive stays.
 
 These are the starting values. You can change them from the page.
@@ -29,10 +29,26 @@ You choose this on the page, even source by source:
 - **Più numerosi** (most items): smallest first.
 - **Più utili per GB** (most useful per GB): weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
 
+### How long it shares
+
+- **Finché servono** (while needed, the default): until the archive is safe, as in step 5.
+- **Per sempre** (forever): it never proposes letting it go.
+- **Fino a un obiettivo** (up to a target): until it has given back its size a certain number of times. By default it still keeps archives that are rare.
+
+### When it alerts you
+
+The page always shows the current state. You get a phone alert if:
+
+- there is a proposal or a choice to look at;
+- the disk does not respond, has recorded errors or is almost full;
+- some files are damaged;
+- downloading has stopped, SciOp has not answered for a day, or the history has not been backed up for three days.
+
 ### What it does not do
 
 - It takes nothing from sources that are off or forbidden.
 - It never goes below the space you want to keep free (50 GB by default). If space runs out, it stops downloading.
+- It does not work on an unhealthy disk: if it is unplugged or read-only it stops everything, and if the system has recorded errors it warns you.
 - It does not download if its data about copies is old.
 - By itself it removes at most one archive a day, and never a complete one if fewer than 3 other complete copies exist.
 
@@ -52,6 +68,8 @@ It shows torrents with zero complete copies but does not take them: there is nob
 
 As of December 2026 there are 820 sources. You can search them by word, topic or site, and turn them on one by one. For SciOp and Academic Torrents you can also paste the link to a collection.
 
+**Only add content you have the right to share.** Custode cannot check this, and whoever shares a torrent is responsible for it.
+
 ![Searching the sources for "clima" (climate), with topic filters](immagini/fonti.png)
 
 ### Adopt an archive
@@ -64,9 +82,26 @@ The `/adotta` page asks three questions (what interests you, how much space you 
 
 You need Linux with systemd, `apt` and `ufw` (for example Raspberry Pi OS), Python 3, and a disk that is always mounted (`/srv/storage` by default).
 
-From the code folder, on the Raspberry Pi:
+By default Custode uses up to 200 GB and keeps 50 GB free. If your disk is smaller, lower the values from the page.
+
+Tested on a Raspberry Pi 3B and on a virtual machine with Debian 13.
+
+### What it uses
+
+Measured on a Raspberry Pi 3B (1 GB of RAM) with 5 archives, one of them downloading at 2.5 MB/s:
+
+- **Custode:** 15 MB of RAM, less than 1% of one core.
+- **Transmission:** about 110 MB of RAM, on average 14% of one core out of four, 20% while downloading.
+
+With 20 archives being shared, tested in a virtual machine, Transmission's RAM grew by about 20 MB compared with no archives. Speed and connected people matter more than the number of archives.
+
+It cannot take more than this: 240 MB for Transmission and 96 MB for Custode. So you need about 350 MB of free RAM. Both give way to your other programs.
+
+On the Raspberry Pi:
 
 ```sh
+git clone https://github.com/thousandflowers/custode.git
+cd custode
 sudo sh installa.sh
 ```
 
@@ -78,9 +113,11 @@ The script finds the computer's address and network by itself and writes them to
 | `rete` | The network allowed to open it. Also used for the firewall rule |
 | `disco` | Where the disk is mounted |
 | `porta_torrent` | The port other people connect to |
-| `vpn`, `vpn_dns` | Optional, see [Using a VPN](#using-a-vpn) |
+| `vpn`, `vpn_dns`, `letture_solo_vpn` | Optional, see [Using a VPN](#using-a-vpn) |
 
-The script creates the `custode` user, installs Transmission if it is missing, generates the password and starts the services. Note: it blocks the system's `transmission-daemon` service, because Custode uses its own.
+The script creates the `custode` user, installs Transmission if it is missing, generates the password and starts the services.
+
+**If you already use Transmission:** the script blocks the system's `transmission-daemon` service, because Custode uses its own. Yours keeps running until the next reboot, then does not start again. To get it back: `sudo systemctl unmask transmission-daemon`. Docker versions are not touched.
 
 To read the page password:
 
@@ -90,7 +127,7 @@ sudo grep password /etc/custode/segreti.conf
 
 Then open the address the script prints at the end. The first proposals arrive after about a day of readings.
 
-To update, copy the new code and run `installa.sh` again. Settings, password and archives stay.
+To update: `git pull`, read what changes in the rules in [CHANGELOG.md](CHANGELOG.md) (in Italian), then `sudo sh installa.sh` again. Settings, password and archives stay, and the history is backed up before the change.
 
 ### Optional
 
@@ -107,7 +144,7 @@ With the port closed, Custode only shares with the people it contacts. With the 
 
 If you changed `porta_torrent`, use that number.
 
-The page shows the result under **Raggiungibile da fuori** (reachable from outside). The check runs twice a day through the Transmission project's service, which sees your IP address in order to test the port. If IPv4 stays closed even with the port open, your provider probably uses a shared address (CGNAT). In that case, rely on IPv6.
+The page shows the result under **Raggiungibile da fuori** (reachable from outside). The check runs twice a day through the Transmission project's service, which sees your IP address in order to test the port, or the VPN's address if you use one. You can turn it on and off from the page: it starts on without a VPN, and off with a VPN. If IPv4 stays closed even with the port open, your provider probably uses a shared address (CGNAT). In that case, rely on IPv6.
 
 ### Using a VPN
 
@@ -126,13 +163,40 @@ By default Custode uses your home connection. With a WireGuard VPN, torrents onl
 4. Open that port on the VPN only: `sudo ufw allow in on wg-vpn to any port PORT`
 5. Run `sudo sh installa.sh` again. If the block does not work on your system, the script stops and says so.
 
-The block covers the torrents. Site readings go through the VPN when it is up, and through your home connection when it is down. To go back, empty `vpn` and run `installa.sh` again.
+When the VPN comes back, the torrents restart by themselves in about twenty seconds.
+
+The block covers the torrents. Site readings and alerts go through the VPN when it is up, and through your home connection when it is down. To send them **only** through the VPN, set `letture_solo_vpn = si`: if the VPN drops they stop too, so you will not get the phone alert either. The page stays reachable from home. The `custode-chiave` command always uses your home connection.
+
+To go back, empty `vpn`, set `letture_solo_vpn = no` and run `installa.sh` again.
 
 ## Configuration
 
 Almost everything can be changed from the page: space, speed, hours, rules, names and sources. Values saved there take priority over `/etc/custode/custode.conf`, which holds the starting ones and is read again every 5 minutes. The exception is `[casa]`: after changing it, run `installa.sh` again.
 
 Sources listed under `vietate` (forbidden) always stay off. You can only change them in the file.
+
+## History backups
+
+Every night at 4:30 the history and your choices are copied to the `custode-copie` folder on the disk. The last 7 copies are kept. To restore one:
+
+```sh
+sudo systemctl stop custode
+sudo install -m 600 -o custode -g custode /srv/storage/custode-copie/custode-YYYY-MM-DD.db /var/lib/custode/custode.db
+sudo systemctl start custode
+```
+
+If your disk is mounted elsewhere, change the path. The copies contain no passwords or keys: those are in `segreti.conf`, which you should save separately.
+
+## If something goes wrong
+
+- **The page does not open:** `systemctl status custode`, then `journalctl -u custode -n 30`.
+- **"Download spento" (downloads off):** `systemctl status custode-scarica`. If you use a VPN, also check `systemctl status wg-quick@wg-vpn`.
+- **"Il disco non risponde" (the disk does not respond):** `journalctl -u custode -n 30` says why: unplugged, not mounted or read-only. Once the disk is plugged in and mounted again, Custode restarts by itself.
+- **"Il disco ha segnato degli errori" (the disk recorded errors):** save what you need, then check the disk with `fsck` while it is unmounted.
+- **The power went out:** you do not need to do anything. The history stays intact, a torrent that Transmission has forgotten is added back, and the last pieces downloaded are read again the day after the download ends.
+- **No proposals:** this is normal on the first day. After that, check whether your sources have rare archives and whether there is space.
+
+If you report a problem, include the version: `journalctl -u custode | grep "Custode [0-9]" | tail -1`.
 
 ## Security
 
@@ -157,9 +221,11 @@ There are two separate services: `custode` decides and shows the page, `custode-
 | `archivio.py` | History and choices, in SQLite |
 | `web.py`, `stato.py` | The page's server and the data it shows |
 | `pagina.*`, `adotta.*` | The two pages |
+| `disco.py` | Checks that the disk is healthy |
+| `copia.py` | The nightly copy of the history |
 | `config.py` | Reads and checks `custode.conf` and `segreti.conf` |
 | `chiave.py` | The `custode-chiave` command, for the Academic Torrents account |
-| `custode-vpn.conf` | The VPN block, used only if you set one |
+| `custode-vpn.conf`, `custode-letture.conf` | The VPN block, used only if you set one |
 | `prepara.py` | For `installa.sh`: reads `[casa]` and prepares services and firewall |
 | `riempitivi.py` | Recovers the space used by all-zero files in some torrents |
 
@@ -185,4 +251,8 @@ sudo -u custode python3 -B /opt/custode/custode.py rapporto
 sudo sh /opt/custode/disinstalla.sh
 ```
 
-This removes the program, the settings and the history. Downloaded files stay in the `custode` folder on the disk.
+This removes the program, the settings and the history. Downloaded files stay in the `custode` folder on the disk, and the history copies in `custode-copie`.
+
+## License
+
+[GPL-3.0](LICENSE): you can use it, change it and redistribute it. If you distribute a modified version, you must share its code under the same license. The page's font is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), under the [OFL 1.1](carattere-licenza.txt).

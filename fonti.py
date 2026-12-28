@@ -16,9 +16,10 @@ SEED = ("servono", "sempre", "obiettivo")
 NUMERI = {"upload_giorno": (None, 10, 100_000), "upload_notte": (None, 10, 100_000), "notte_da": (None, 0, 23),
           "notte_a": (None, 0, 24), "download": (0, 0, 100_000), "peer_massimi": (None, 5, 500),
           "raro_fino_a": (3, 1, 10), "altre_copie": (5, 3, 50), "giorni_sicuro": (7, 1, 30),
-          "custodia_minima": (14, 0, 365), "fermo_massimo": (7, 1, 90), "ore_lettura": (6, 3, 12)}
+          "custodia_minima": (14, 0, 365), "fermo_massimo": (7, 1, 90), "ore_lettura": (6, 3, 12),
+          "ricontrollo": (30, 0, 365)}
 DI_CONF = ("upload_giorno", "upload_notte", "notte_da", "notte_a", "peer_massimi")
-PARTENZA = {"scelta": "rari", "seed": "servono", "obiettivo": 2.0, "tieni_rari": True, "automatico": None,
+PARTENZA = {"scelta": "rari", "seed": "servono", "obiettivo": 2.0, "tieni_rari": True, "automatico": None, "controlla_porta": None,
             "avvisi": True, **{k: v[0] for k, v in NUMERI.items()}}
 OBIETTIVO_MASSIMO = 100
 CATALOGO_OGNI = 7 * 86400
@@ -58,7 +59,7 @@ class Fonti:
                 if d[k] not in ammesse:
                     raise ConfigErrata("modalità sconosciuta")
                 nuove[k] = d[k]
-        for k in ("tieni_rari", "automatico", "avvisi"):
+        for k in ("tieni_rari", "automatico", "avvisi", "controlla_porta"):
             if k in d:
                 if d[k] not in ("si", "no"):
                     raise ConfigErrata("valore sconosciuto")

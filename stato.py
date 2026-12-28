@@ -67,7 +67,8 @@ def costruisci(cv, ora):
                                              a.collegati_per_ora(s["hash"], ora - GIORNI_COLLEGATI * GIORNO)],
                            storia_rete=[[int(r["ts"]), r["seeder"], r["attesa"]] for r in
                                         a.storia(s["hash"], ora - GIORNI_RETE * GIORNO)],
-                           fermato=bool(s["pausa"]),
+                           fermato=bool(s["pausa"]), in_controllo=bool(s["in_controllo"]),
+                           controllato=_iso(s["controllato"]), danni=_iso(s["danni"]),
                            detto_si=bool(s["si_lascio"]), caricati=s["caricati"], chiede_di_lasciare=bool(s["chiede_lascio"]))
                      for s in a.scelte("custodito")]
         semplici = lambda *stati: [_voce(s, perche=s["motivo"], quando=_iso(s["fine"] or s["dal"] or s["proposta"]))
@@ -79,10 +80,12 @@ def costruisci(cv, ora):
             "aggiornato": _iso(ora),
             "vpn": vpn,
             "acceso": pronto,
-            "da_fuori": json.loads(a.nota("da_fuori", "null")),
+            "da_fuori": json.loads(a.nota("da_fuori", "null")) if cv.vuole_porta() else None,
             "modalita": "automatico" if conf.automatico else "proponi",
             "pausa": cv.in_pausa(),
             "errore": a.nota("errore_config") or a.nota("errore_sciop") or a.nota("errore_academic") or a.nota("errore_siti") or None,
+            "ultima_copia": _iso(cv.ultima_copia()),
+            "errori_disco": cv.errori_disco(),
             "letture": prima["n"],
             "ultima_lettura": _iso(ultima and ultima["ts"]),
             "prossima_lettura": _iso(ultima and ultima["ts"] + cv.ogni_lettura()),
@@ -90,7 +93,7 @@ def costruisci(cv, ora):
             "spazio": {"libero_sul_disco": cv.libero(), "minimo_libero": conf.liberi_minimi,
                        "occupato_o_promesso": sum(s["byte"] for s in impegnati), "massimo": conf.massimo_totale},
             "caricati_in_tutto": a.una("SELECT COALESCE(SUM(caricati),0) n FROM scelte")["n"],
-            "preferenze": {**cv.fonti.preferenze(), "automatico": conf.automatico, **{k: getattr(conf, k) for k in DI_CONF}},
+            "preferenze": {**cv.fonti.preferenze(), "automatico": conf.automatico, "controlla_porta": cv.vuole_porta(), **{k: getattr(conf, k) for k in DI_CONF}},
             "fonti_accese": len(conf.approvate),
             "impostazioni": {"valori": _spazio(conf), "partenza": _spazio(cv.partenza),
                              "cambiate": bool(cv.scelti_da_te), "capienza_disco": cv.disco()[1]},

@@ -6,9 +6,11 @@ import os
 import shutil
 import socket
 import socketserver
+import sqlite3
 import struct
 import subprocess
 import tempfile
+import time
 import threading
 import unittest
 import urllib.parse
@@ -18,7 +20,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import academic
 import argomenti
 import chiave
+import copia
 import custode
+import disco
 import prepara
 import sciop
 import siti
@@ -85,6 +89,10 @@ class MotoreFinto:
 
     def copie(self, h):
         return self.viste
+
+    def ricontrolla(self, h):
+        self.riletti = getattr(self, "riletti", []) + [h]
+        self.dentro[h]["in_controllo"] = True
 
     def raggiungibile(self):
         self.controlli = getattr(self, "controlli", 0) + 1
@@ -175,6 +183,50 @@ class SpazioFinito(Base):
         self.cv._spazio = via
         self.letture(*[[up("a", 1)]] * 5)
         self.assertEqual(self.scelti(), [])
+
+
+class SaluteDisco(Base):
+    def finto(self, opzioni="rw", numero="8:1", c_e=True, errori=None, dove="/srv/storage"):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        def scrivi(nome, testo):
+            os.makedirs(os.path.dirname(d.name + nome), exist_ok=True)
+            with open(d.name + nome, "w", encoding="utf-8") as f:
+                f.write(testo)
+        scrivi("/proc/self/mountinfo", "20 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n"
+               f"564 530 {numero} / {dove} ro,nosuid shared:370 master:212 - ext4 /dev/sda1 {opzioni}\n")
+        if c_e:
+            scrivi("/sys/dev/block/8:1", "")
+        if errori is not None:
+            scrivi("/sys/fs/ext4/sda1/errors_count", f"{errori}\n")
+        return d.name
+
+    def test_guasto(self):
+        q = "/srv/storage"
+        self.assertIsNone(disco.guasto(q, self.finto()))  # il servizio lo vede in sola lettura: è normale
+        self.assertIsNone(disco.guasto(q, self.finto(numero="0:44", c_e=False)))
+        self.assertIsNone(disco.guasto("/srv/a b", self.finto(dove="/srv/a\\040b")))
+        self.assertEqual(disco.guasto(q, self.finto(dove="/srv/altro")), "non è montato")
+        self.assertEqual(disco.guasto(q, self.finto(c_e=False)), "è stato staccato")
+        for opzioni in ("ro,errors=remount-ro", "rw,errors=remount-ro,emergency_ro"):
+            self.assertIn("sola lettura", disco.guasto(q, self.finto(opzioni=opzioni)))
+
+    def test_errori(self):
+        self.assertEqual([disco.errori("/srv/storage", self.finto(errori=n)) for n in (None, 0, 3)], [0, 0, 3])
+        self.assertEqual(disco.errori("/srv/altro", self.finto(errori=3)), 0)
+
+    def test_ferma_tutto_e_avvisa_con_la_frase_giusta(self):
+        ora = self.custodisci()
+        self.cv._spazio = lambda: (_ for _ in ()).throw(OSError("il disco è stato staccato"))
+        self.avvisi.clear()
+        for i in (1, 2):
+            self.cv.giro(ora + i * 300)
+        self.assertEqual((self.m.fermi, self.avvisi), ((True, True), ["Custode: il disco non risponde, è tutto fermo"]))
+        self.cv._spazio = lambda: (500 * GB, 1000 * GB)
+        self.cv.errori_disco = lambda: 2
+        self.cv.giro(ora + 900)
+        self.assertEqual((self.m.fermi, self.avvisi[1:]), ((False, False), ["Custode: il disco ha segnato degli errori, va controllato"]))
+        self.assertEqual(stato.costruisci(self.cv, ora + 900)["errori_disco"], 2)
 
 
 class ApiSpenta(Base):
@@ -544,6 +596,13 @@ class TransmissionVero(unittest.TestCase):
         self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": False, "ipv6": True})
         self.porte = {"ipv4": True, "ipv6": "Couldn't test port: No Response (0)"}  # per esempio, niente IPv6 in casa
         self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": True, "ipv6": None})
+
+    def test_ricontrolla(self):
+        self.m.ricontrolla("a")
+        self.assertEqual(self.chiesti[-1], ("torrent-verify", {"ids": ["a"]}))
+        self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 1, "rateDownload": 0, "status": 2,
+                         "sizeWhenDone": 10, "peersConnected": 4}]
+        self.assertTrue(self.m.stato()["a"]["in_controllo"])
 
     def test_copie_dai_tracker(self):
         t = lambda host, n: {"host": host, "seederCount": n}
@@ -1070,7 +1129,179 @@ class Collegati(Base):
         self.assertEqual(self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"], prima)
 
 
+class CopiaStorico(Base):
+    def test_copia_tiene_sette_e_si_rilegge(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = Archivio(d + "/custode.db")
+            self.addCleanup(a.db.close)
+            a.salva_lettura(T0, [up("a", 1)], [])
+            self.assertIsNone(copia.ultima(d))
+            for g in range(1, 10):
+                copia.copia(d + "/custode.db", d, f"2026-12-{g:02}")
+            self.assertEqual(copia.copie(d), [f"custode-2026-12-{g:02}.db" for g in range(3, 10)])
+            self.assertIsNotNone(copia.ultima(d))
+            b = Archivio(d + "/custode-2026-12-09.db")
+            self.addCleanup(b.db.close)
+            self.assertEqual([t["hash"] for t in b.presenti()], ["a"])
+
+    def test_originale_rovinato_non_tocca_le_copie_buone(self):
+        with tempfile.TemporaryDirectory() as d:
+            for nome in ("/custode.db", "/custode-2026-12-01.db"):
+                with open(d + nome, "wb") as f:
+                    f.write(b"non sono un archivio" * 500)
+            self.assertRaises(sqlite3.DatabaseError, copia.copia, d + "/custode.db", d, "2026-12-02")
+            self.assertEqual(copia.copie(d), ["custode-2026-12-01.db"])
+
+    def test_avvisa_se_manca_da_tre_giorni(self):
+        ora = self.letture([up("a", 9)])
+        frase = "Custode: lo storico non viene copiato da tre giorni"
+        self.cv.giro(ora + 2 * GIORNO)
+        self.assertNotIn(frase, self.avvisi)
+        self.cv.giro(ora + 4 * GIORNO)
+        self.cv.giro(ora + 5 * GIORNO)
+        self.assertEqual(self.avvisi.count(frase), 1)
+        self.cv.ultima_copia = lambda: ora + 5 * GIORNO
+        self.assertFalse(self.cv.senza_copia(ora + 6 * GIORNO))
+
+
+class FileRovinati(Base):
+    def setUp(self):
+        super().setUp()
+        self.ora = self.letture(*[[up("a", 1), up("b", 1)]] * 5)
+        for h in "ab":
+            self.cv.comando("approva", h, self.ora)
+        self.cv.giro(self.ora)
+        for t in self.m.dentro.values():
+            t["mancano"] = 0
+        self.cv.giro(self.ora + 300)
+        self.m.riletti = []
+        self.cv.partenza = replace(self.cv.partenza, notte_da=0, notte_a=24)  # sempre notte, salvo dove serve
+
+    def test_comincia_solo_di_notte(self):
+        self.cv.partenza = replace(self.cv.partenza, notte_da=3, notte_a=6)
+        giorno = time.mktime(time.localtime(self.ora + 3 * GIORNO)[:3] + (0, 0, 0, 0, 0, -1))
+        for ora in (0, 2.9, 6, 12, 23):
+            self.cv.giro(giorno + ora * ORA)
+        self.assertEqual(self.m.riletti, [])
+        self.cv.giro(giorno + GIORNO + 3 * ORA)
+        self.assertEqual(self.m.riletti, ["a"])
+
+    def voce(self, h, ora):
+        return next(t for t in stato.costruisci(self.cv, ora)["custoditi"] if t["id"] == h)
+
+    def test_la_prima_volta_il_giorno_dopo(self):
+        """Dopo uno stacco di corrente un archivio appena finito può risultare completo senza esserlo."""
+        self.cv.giro(self.ora + GIORNO)
+        self.assertEqual(self.m.riletti, [])
+        self.cv.giro(self.ora + 300 + GIORNO)
+        self.assertEqual(self.m.riletti, ["a"])
+
+    def test_uno_alla_volta_ogni_trenta_giorni(self):
+        self.cv.a.scrivi("UPDATE scelte SET controllato=completo")
+        dopo = self.ora + 300 + 30 * GIORNO
+        self.cv.giro(dopo - 600)
+        self.assertEqual(self.m.riletti, [])
+        for i in range(3):
+            self.cv.giro(dopo + i * 300)
+        self.assertEqual(self.m.riletti, ["a"])
+        self.assertTrue(self.voce("a", dopo)["in_controllo"])
+        self.m.dentro["a"]["in_controllo"] = False
+        self.cv.giro(dopo + 900)
+        self.assertEqual((bool(self.voce("a", dopo)["controllato"]), self.voce("a", dopo)["danni"]), (True, None))
+        self.cv.giro(dopo + 1200)
+        self.assertEqual(self.m.riletti, ["a", "b"])
+        self.m.dentro["b"]["in_controllo"] = False
+        self.cv.giro(dopo + 1500)
+        self.cv.giro(dopo + 1800)
+        self.assertEqual(self.m.riletti, ["a", "b"])
+
+    def test_danni_avvisa_e_non_cancella(self):
+        dopo = self.ora + 300 + 30 * GIORNO
+        self.avvisi.clear()
+        self.cv.giro(dopo)
+        self.m.dentro["a"].update(mancano=GB // 2)
+        self.cv.giro(dopo + 300)  # sta ancora rileggendo: non conta
+        self.assertEqual(self.cv.a.scelte("custodito")[0]["mancano"], 0)
+        self.m.dentro["a"].update(in_controllo=False)
+        self.cv.giro(dopo + 600)
+        self.cv.giro(dopo + 900)
+        frase = "Custode: ho trovato dei file rovinati, li sto riscaricando"
+        self.assertEqual((self.avvisi.count(frase), bool(self.voce("a", dopo)["danni"])), (1, True))
+        for i in range(8 * 24):  # nessuno glieli ridà: aspetta, non rinuncia
+            self.cv.giro(dopo + 1200 + i * ORA)
+        self.assertEqual((self.m.tolti, self.scelti("custodito")), ([], ["a", "b"]))
+
+    def test_interrotto_da_una_pausa_non_vale(self):
+        dopo = self.ora + 300 + 30 * GIORNO
+        for ferma, riparti in (("pausa", "riprendi"), ("ferma", "riparti")):
+            self.cv.giro(dopo)
+            self.assertEqual(self.m.riletti[-1], "a")
+            self.cv.comando(ferma, "a", dopo + 60)
+            self.m.dentro["a"]["in_controllo"] = False  # Transmission, fermandosi, smette di rileggere
+            self.cv.giro(dopo + 300)
+            self.cv.comando(riparti, "a", dopo + 400)
+            self.assertIsNone(self.voce("a", dopo)["controllato"])
+            self.m.dentro["b"]["in_controllo"] = False
+            self.cv.a.scrivi("UPDATE scelte SET in_controllo=NULL")
+            self.m.dentro["a"]["in_controllo"] = False
+            dopo += 600
+
+    def test_mai_in_pausa_o_se_spento(self):
+        self.cv.fonti.salva_preferenze({"ricontrollo": "0"})
+        self.cv.giro(self.ora + 90 * GIORNO)
+        self.cv.fonti.salva_preferenze({"ricontrollo": "30"})
+        self.cv.a.annota("pausa", "si")
+        self.cv.giro(self.ora + 91 * GIORNO)
+        self.assertEqual(self.m.riletti, [])
+
+
+class Perso(Base):
+    """Dopo uno stacco di corrente Transmission può dimenticare un torrent aggiunto da poco."""
+    def setUp(self):
+        super().setUp()
+        self.ora = self.letture(*[[up("a", 1)]] * 5)
+        self.cv.comando("approva", "a", self.ora)
+        self.cv.giro(self.ora)
+        self.m.dentro.clear()
+        self.messi = []
+        self.m.aggiungi = lambda s: (self.messi.append(s["hash"]), self.m.dentro.update({s["hash"]: {"mancano": 0, "caricati": 0}}))
+
+    def test_lo_rimette_una_volta(self):
+        self.cv.giro(self.ora + 300)
+        self.cv.giro(self.ora + 600)
+        self.assertEqual(self.messi, ["a"])
+        self.assertEqual(self.cv.a.scelte("custodito")[0]["hash"], "a")
+
+    def test_fermo_non_lo_rimette(self):
+        self.cv.a.scrivi("UPDATE scelte SET pausa=1")
+        self.cv.giro(self.ora + 300)
+        self.assertEqual(self.messi, [])
+
+    def test_se_il_sito_non_risponde_riprova_dopo_un_ora(self):
+        def giu(s):
+            self.messi.append(s["hash"])
+            raise MotoreErrore("sito giù")
+        self.m.aggiungi = giu
+        for minuti in (5, 10, 60, 66):
+            self.cv.giro(self.ora + minuti * 60)
+        self.assertEqual(self.messi, ["a", "a"])
+
+
 class DaFuori(Base):
+    def setUp(self):
+        super().setUp()
+        self.m.vpn = ""
+
+    def test_con_la_vpn_parte_spento(self):
+        acceso = lambda: stato.costruisci(self.cv, T0)["preferenze"]["controlla_porta"]
+        self.assertTrue(acceso())
+        self.m.vpn = "wg-vpn"
+        self.assertEqual((acceso(), self.porta(T0), getattr(self.m, "controlli", 0)), (False, None, 0))
+        self.cv.fonti.salva_preferenze({"controlla_porta": "si"})
+        self.assertEqual((acceso(), self.porta(T0)["ipv6"], self.m.controlli), (True, True, 1))
+        self.cv.fonti.salva_preferenze({"controlla_porta": "no"})
+        self.assertIsNone(self.porta(T0 + GIORNO))
+
     def porta(self, ora):
         self.cv.controlla_porta(ora)
         return stato.costruisci(self.cv, ora)["da_fuori"]
@@ -1360,7 +1591,8 @@ class Installazione(unittest.TestCase):
         for storto in ({"indirizzo": "192.168.1.5"}, {"indirizzo": "casa"}, {"rete": "10.0.0.7/24"}, {"porta": 80}, {"porta": "8100;reboot"},
                        {"disco": "/"}, {"disco": "srv"}, {"disco": "/srv/$(reboot)"}, {"disco": "/srv/../etc"}, {"disco": "/srv/mio disco"},
                        {"disco": "/home/pi/disco"}, {"porta_torrent": 70000}, {"vpn": "wg-vpn"}, {"vpn": "lo", "vpn_dns": "10.1.1.1"},
-                       {"vpn": "wg vpn", "vpn_dns": "10.1.1.1"}, {"vpn": "wg-vpn", "vpn_dns": "casa"}):
+                       {"vpn": "wg vpn", "vpn_dns": "10.1.1.1"}, {"vpn": "wg-vpn", "vpn_dns": "casa"},
+                       {"letture_solo_vpn": "si"}, {"vpn": "wg-vpn", "vpn_dns": "10.1.1.1", "letture_solo_vpn": "forse"}):
             with self.subTest(storto):
                 self.assertRaises(ConfigErrata, self.casa, **storto)
 
@@ -1384,6 +1616,9 @@ class Installazione(unittest.TestCase):
         self.assertIn("RestrictNetworkInterfaces=wg-vpn\n", testo)
         self.assertIn("After=wg-quick@wg-vpn.service\n", testo)
         self.assertEqual(testo.count("uidrange 997-997 "), 4)
+        self.assertNotIn("letture.conf", os.listdir(self.d))
+        prepara.genera_vpn(self.casa(vpn="wg-vpn", vpn_dns="10.1.1.1", letture_solo_vpn="si"), self.d, 997)
+        self.assertEqual(self.leggi("letture.conf").count("uidrange 997-997 unreachable"), 2)
 
     def test_transmission_gia_installato_cambia_solo_se_serve(self):
         casa = self.casa()

@@ -19,7 +19,7 @@ import sys
 from config import ConfigErrata, leggi_casa
 
 QUI = os.path.dirname(os.path.abspath(__file__))
-MODELLI = ("custode.service", "custode-scarica.service", "custode-riempitivi.service", "scarica.json")
+MODELLI = ("custode.service", "custode-scarica.service", "custode-riempitivi.service", "custode-copia.service", "scarica.json")
 DA_CAMBIARE = 3
 
 
@@ -85,9 +85,13 @@ def genera(casa, dove):
 
 
 def genera_vpn(casa, dove, uid):
-    with open(f"{QUI}/custode-vpn.conf", encoding="utf-8") as f:
-        testo = f.read().replace("@VPN@", casa.vpn).replace("@UID@", str(uid))
-    for nome, contenuto in (("vpn.conf", testo), ("resolv.conf", f"nameserver {casa.vpn_dns}\n")):
+    def modello(nome):
+        with open(f"{QUI}/{nome}", encoding="utf-8") as f:
+            return f.read().replace("@VPN@", casa.vpn).replace("@UID@", str(uid))
+    file = {"vpn.conf": modello("custode-vpn.conf"), "resolv.conf": f"nameserver {casa.vpn_dns}\n"}
+    if casa.letture_solo_vpn:
+        file["letture.conf"] = modello("custode-letture.conf")
+    for nome, contenuto in file.items():
         with open(f"{dove}/{nome}", "w", encoding="utf-8") as f:
             f.write(contenuto)
 

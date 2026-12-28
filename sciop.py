@@ -4,6 +4,7 @@ import json
 import re
 import time
 import urllib.request
+from config import VERSIONE
 
 PER_PAGINA = 100
 PAGINE_MASSIME = 200
@@ -16,7 +17,7 @@ class SciopErrore(Exception):
 
 def _pagina(base, cosa, n):
     r = urllib.request.Request(f"{base}/api/v1/{cosa}/?page={n}&size={PER_PAGINA}",
-                               headers={"User-Agent": "custode/1.0", "Accept": "application/json"})
+                               headers={"User-Agent": f"custode/{VERSIONE}", "Accept": "application/json"})
     with urllib.request.urlopen(r, timeout=60) as risposta:
         return json.loads(risposta.read(BYTE_MASSIMI))
 

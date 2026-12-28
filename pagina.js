@@ -57,8 +57,16 @@ function voci() {
 
 /* ---------- parole ---------- */
 const ora = iso => iso ? `${+iso.slice(11, 13)}:${iso.slice(14, 16)}` : '';
+/* Quanti archivi completi sono stati riletti e trovati buoni: [valore, spiegazione]. */
+function ricontrollati(completi) {
+  const rotti = completi.filter(t => t.danni && t.mancano), ora = completi.find(t => t.in_controllo), ogni = S.preferenze.ricontrollo;
+  return [`${completi.filter(t => t.controllato && !t.mancano).length} su ${completi.length}`,
+    rotti.length ? `File rovinati in ${rotti.map(t => t.nome).join(', ')}: li riscarico da solo` : ora ? `Adesso rileggo ${ora.nome}`
+      : ogni ? `Di notte: un giorno dopo il download, poi ogni ${pl(ogni, 'giorno', 'giorni')}` : 'Spento, si accende da Regole'];
+}
 /* Se da internet si riesce ad arrivare qui: [valore, spiegazione]. */
 function daFuori(f) {
+  if (!S.preferenze.controlla_porta) return ['Non si sa', 'Il controllo è spento'];
   if (!f || (f.ipv4 === null && f.ipv6 === null)) return ['Non si sa', 'Il controllo non ha risposto, riprovo da solo'];
   if (f.ipv4 && f.ipv6 !== false) return ['Sì', 'Gli altri possono collegarsi a te'];
   if (f.ipv4 || f.ipv6) return [f.ipv4 ? 'Solo IPv4' : 'Solo IPv6', `Chi usa ${f.ipv4 ? 'IPv6' : 'IPv4'} non può collegarsi a te per primo. La porta è la ${f.porta}`];
@@ -301,6 +309,8 @@ function disegnaSotto() {
   });
   $('#part').hidden = libero() === null || partenza().every((x, i) => x === valori()[i]);
   $('#oss').textContent = S.osservate;
+  $('#cop').textContent = S.ultima_copia ? new Date(S.ultima_copia).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' }) : 'Nessuna';
+  [$('#riv').textContent, $('#ris').textContent] = ricontrollati(S.custoditi.filter(t => t.completo));
   [$('#fuv').textContent, $('#fus').textContent] = daFuori(S.da_fuori);
   $('#let').textContent = `Una ogni ${S.preferenze.ore_lettura} ore${S.prossima_lettura ? `, la prossima dopo le ${ora(S.prossima_lettura)}` : ''}`;
   $('#letn').textContent = S.provvisori ? `${S.letture} di 5` : S.letture;
@@ -347,7 +357,7 @@ function disegnaFonti() {
     .sort((a, b) => nelNome(b) - nelNome(a) || (b.rari ?? -1) - (a.rari ?? -1) || a.nome.localeCompare(b.nome));
   const filtri = parole.length || fo.argomento || fo.sito || fo.rari;
   $('#fn').textContent = `${F.filter(f => f.accesa).length} accese su ${F.length}`;
-  $('[data-aggiungi]').hidden = !link;
+  $('[data-aggiungi]').hidden = $('#diritti').hidden = !link;
   $('#argo').hidden = $('.filtri').hidden = link;
   disegnaArgomenti(base);
   D.querySelectorAll('[data-ftutte]').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.ftutte === fo.tutte));
@@ -383,7 +393,8 @@ const REGOLE = [
     ['download', 'Download', '0 vuol dire senza limite', 'KB/s'], ['peer_massimi', 'Persone collegate', 'Al massimo, in tutto', '']]],
   ['Regole', 'Cosa è raro e quando è al sicuro', [['raro_fino_a', 'È raro fino a', 'Copie complete in rete', 'copie'], ['altre_copie', 'È al sicuro con', 'Altre copie complete, oltre alla tua', 'copie'],
     ['giorni_sicuro', 'Per quanto tempo', 'Giorni di fila con quelle copie', 'giorni'], ['custodia_minima', 'Tienilo almeno', 'Prima di proporre di lasciarlo', 'giorni'],
-    ['fermo_massimo', 'Rinuncia dopo', 'Se un download non avanza', 'giorni'], ['ore_lettura', 'Legge le fonti ogni', 'Più spesso, dati più freschi', 'ore', [3, 6, 12]]]]];
+    ['fermo_massimo', 'Rinuncia dopo', 'Se un download non avanza', 'giorni'], ['ore_lettura', 'Legge le fonti ogni', 'Più spesso, dati più freschi', 'ore', [3, 6, 12]],
+    ['ricontrollo', 'Ricontrolla i file ogni', '0 vuol dire mai', 'giorni']]]];
 $('#regole').innerHTML = REGOLE.map(([nome, sotto, voci]) => `<details class="gruppo"><summary class="voce4"><div><h2>${nome}</h2><p class="m">${sotto}</p></div>${FRECCIA}</summary>${voci.map(([k, n, s, u, scelte]) =>
   `<div class="voce4"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${scelte ? `<select data-p="${k}" aria-labelledby="r-${k}">${scelte.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
 function disegnaPreferenze() {
@@ -464,7 +475,8 @@ function disegna() {
   testo($('#h'), esc(h), true); testo($('#hs'), esc(hs), !v.some(t => t.stato === 'arriva'));
   $('#tutte').classList.toggle('via', S.pausa || cambiato() || v.filter(t => t.stato === 'nuova').length < 2);
   const guaio = !S.risponde ? 'Lampone non risponde: questi dati potrebbero essere vecchi'
-    : morto ? 'Il disco non risponde: per ora niente download e niente modifiche allo spazio' : S.errore ? `Problema: ${S.errore}` : '';
+    : morto ? 'Il disco non risponde: download e condivisione sono fermi, e lo spazio non si può cambiare'
+    : S.errori_disco ? 'Il disco ha segnato degli errori: potrebbe rompersi. Controllalo e tieni una copia di ciò che ti serve' : S.errore ? `Problema: ${S.errore}` : '';
   $('#guaio').textContent = guaio; $('#guaio').hidden = !guaio;
   $('#disco').hidden = morto;
   if (!morto) { legenda(v); disegnaDisco(v, vivi); }

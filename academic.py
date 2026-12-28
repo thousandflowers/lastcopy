@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from config import VERSIONE
 
 BASE = "https://academictorrents.com"
 PREFISSO = "academic/"  # distingue le sue collezioni dalle raccolte di SciOp
@@ -45,7 +46,7 @@ def titolo(raccolta):
 
 
 def _prendi(url):
-    r = urllib.request.Request(url, headers={"User-Agent": "custode/1.0"})
+    r = urllib.request.Request(url, headers={"User-Agent": f"custode/{VERSIONE}"})
     with urllib.request.urlopen(r, timeout=60) as risposta:
         return risposta.read(BYTE_MASSIMI).decode("utf-8", "replace")
 

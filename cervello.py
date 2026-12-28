@@ -17,6 +17,7 @@ PESO_TOLLERATO = 1.15  # i siti arrotondano, e un GB può valere 1000 o 1024 MB
 TIENI_COLLEGATI = 90 * GIORNO
 RIPROVA = ORA / 2
 PORTA_OGNI = 12 * ORA
+COPIA_VECCHIA = 3 * GIORNO
 FINESTRA = 36 * ORA            # dove cerco le letture basse
 DISTANZA = 23.5 * ORA          # tra la prima e l'ultima lettura bassa ("su 24 ore")
 MOTIVI_NO = "scelta non trovata o già cambiata"
@@ -36,15 +37,18 @@ def frase(c, storia, posto):
 
 
 class Cervello:
-    def __init__(self, archivio, motore, avvisa, spazio, conf):
-        """spazio() -> (byte liberi, byte totali) del disco, OSError se non è montato."""
+    def __init__(self, archivio, motore, avvisa, spazio, conf, errori_disco=lambda: 0, ultima_copia=lambda: None):
+        """spazio() -> (byte liberi, byte totali) del disco, OSError se non si può usare. errori_disco() -> quanti."""
+        self.errori_disco, self.ultima_copia = errori_disco, ultima_copia
         self.a, self.motore, self.partenza = archivio, motore, conf
         self._avvisa, self._spazio = avvisa, spazio
         self.scelti_da_te = json.loads(archivio.nota("impostazioni") or "{}")
         self.fonti = Fonti(archivio)
         self.blocco = threading.RLock()
         self._ultimo_giro = None
+        self._guasto = ""
         self._porta_dopo = 0
+        self._rimetti_dopo = 0
 
     @property
     def conf(self):
@@ -92,7 +96,10 @@ class Cervello:
     def disco(self):
         try:
             return self._spazio()
-        except OSError:
+        except OSError as e:
+            if str(e) != self._guasto:  # la pagina chiede ogni pochi secondi: lo scrivo una volta
+                log.error("%s", e)
+            self._guasto = str(e)
             return None, None
 
     def _entra(self, byte, conf, occupato, da_scaricare):
@@ -300,8 +307,16 @@ class Cervello:
         except (MotoreErrore, OSError):
             return False
 
+    def vuole_porta(self):
+        """Il controllo passa da un servizio esterno. Finché non scegli: acceso senza VPN, spento con la VPN."""
+        p = self.fonti.preferenze()["controlla_porta"]
+        return not self.motore.vpn if p is None else p
+
     def controlla_porta(self, ora):
         """Può metterci un minuto: va chiamata senza tenere il blocco."""
+        if not self.vuole_porta():
+            self._porta_dopo = 0  # se lo riaccendi, parte al giro dopo
+            return
         if ora < self._porta_dopo:
             return
         try:
@@ -321,23 +336,29 @@ class Cervello:
             libero, pronto = self.libero(), self.motore_pronto()
             # Un GB di margine per ripartire, così non accende e spegne di continuo.
             era_poco = self.a.nota("avviso:spazio") == "si"
-            poco = libero is None or libero < self.conf.liberi_minimi + (GB if era_poco else 0)
+            guasto = libero is None
+            poco = guasto or libero < self.conf.liberi_minimi + (GB if era_poco else 0)
             if pronto:
                 try:
-                    self.motore.ferma(download=poco, tutto=self.in_pausa(),
+                    self.motore.ferma(download=poco, tutto=guasto or self.in_pausa(),
                                       fermi=[s["hash"] for s in self.a.scelte("custodito") if s["pausa"]])
                     self.motore.limiti(self.conf.upload_kbs(time.localtime(ora).tm_hour), self.conf.peer_massimi,
                                        self.fonti.preferenze()["download"])
                     self._aggiorna_custoditi(ora, 0 if poco or self.in_pausa() else passati)
                     self._firma()
+                    # Fermarlo interrompe la rilettura: quella non vale, si rifà.
+                    self.a.scrivi("UPDATE scelte SET in_controllo=NULL WHERE in_controllo AND (pausa OR ?)", int(guasto or self.in_pausa()))
+                    if not (guasto or self.in_pausa()):
+                        self._ricontrolla(ora)
                     if not self.in_pausa():
                         if not poco:
+                            self._rimetti(ora)
                             self._prendi(ora)
                         self._valuta_lasci(ora)
                 except (MotoreErrore, OSError) as e:
                     log.warning("motore: %s", e)
                     pronto = False
-            self._avvisi(ora, poco, pronto)
+            self._avvisi(ora, poco, pronto, guasto)
 
     def vivi(self):
         """Lo stato del motore, con quanto manca nella misura di SciOp, che non conta i riempitivi."""
@@ -358,11 +379,36 @@ class Cervello:
                 self.a.scrivi("UPDATE scelte SET stato='rinunciato', fine=?, motivo=? WHERE hash=?",
                               ora, "pesa più di quanto diceva la pagina", s["hash"])
                 continue
+            if m.get("in_controllo"):  # i numeri cambiano mentre rilegge: valgono alla fine
+                continue
             avanza = s["mancano"] is None or m["mancano"] < s["mancano"]
             completo = s["completo"] or (ora if m["mancano"] == 0 else None)
             fermo = 0 if avanza or completo else s["fermo"] + (0 if s["pausa"] else passati)
             self.a.scrivi("UPDATE scelte SET mancano=?, caricati=?, completo=?, fermo=? WHERE hash=?",
                           m["mancano"], m["caricati"], completo, fermo, s["hash"])
+
+    def _ricontrolla(self, ora):
+        """Rilegge un archivio alla volta: un disco può rovinare i file senza dire niente.
+        Ne comincia uno solo di notte. La prima volta dopo un giorno: se la corrente va via, gli ultimi pezzi possono non essere arrivati sul disco."""
+        stato, custoditi = self.vivi(), self.a.scelte("custodito")
+        if any(t.get("in_controllo") for t in stato.values()):
+            return
+        for s in custoditi:
+            if s["in_controllo"] and s["hash"] in stato:
+                danni = ora if stato[s["hash"]]["mancano"] else None
+                if danni:
+                    log.error("file rovinati, li riscarico: %s", s["hash"])
+                self.a.scrivi("UPDATE scelte SET in_controllo=NULL, controllato=?, danni=? WHERE hash=?", ora, danni, s["hash"])
+                return
+        if not self.conf.notte(time.localtime(ora).tm_hour):  # tiene occupato il disco anche per ore
+            return
+        ogni = self.fonti.preferenze()["ricontrollo"] * GIORNO
+        da_fare = [s for s in custoditi if ogni and s["completo"] and not s["pausa"] and s["mancano"] == 0 and s["hash"] in stato
+                   and ora - max(s["completo"], s["controllato"] or 0) >= (ogni if s["controllato"] else min(ogni, GIORNO))]
+        if da_fare:
+            s = min(da_fare, key=lambda s: max(s["completo"], s["controllato"] or 0))
+            self.motore.ricontrolla(s["hash"])
+            self.a.scrivi("UPDATE scelte SET in_controllo=? WHERE hash=?", ora, s["hash"])
 
     def _firma(self):
         """Mette il tuo account Academic Torrents su un torrent per giro, una volta sola per ognuno."""
@@ -377,6 +423,21 @@ class Cervello:
             if fatto is not None:
                 self.a.annota("firma:" + s["hash"], "si" if fatto else "no")
             return
+
+    def _rimetti(self, ora):
+        """Se la corrente va via, Transmission può dimenticare un torrent. I file già sul disco li rilegge da solo."""
+        if ora < self._rimetti_dopo:
+            return
+        stato = self.motore.stato()
+        for s in self.a.scelte("custodito"):
+            if s["hash"] in stato or s["pausa"]:
+                continue
+            try:
+                self.motore.aggiungi(s)
+                log.warning("Transmission l'aveva perso, rimesso: %s", s["hash"])
+            except (MotoreErrore, OSError) as e:
+                log.warning("perso e non rimesso, riprovo tra un'ora: %s", e)
+                self._rimetti_dopo = ora + ORA
 
     def _prendi(self, ora):
         if not self.dati_freschi(ora):
@@ -481,15 +542,25 @@ class Cervello:
         self.a.scrivi("UPDATE scelte SET stato=?, fine=?, chiede_lascio=0 WHERE hash=?", stato, ora, s["hash"])
         return True
 
+    def senza_copia(self, ora):
+        """True se lo storico non viene copiato da giorni."""
+        da = self.ultima_copia() or self.a.una("SELECT MIN(ts) ts FROM letture")["ts"]
+        return da is not None and ora - da > COPIA_VECCHIA
+
     # ---------- avvisi: solo frasi fisse, mai nomi ----------
-    def _avvisi(self, ora, poco, pronto):
+    def _avvisi(self, ora, poco, pronto, guasto):
         if not self.fonti.preferenze()["avvisi"]:
             return
         u = self.a.ultima_lettura()
-        self._una_volta("spazio", poco, "Custode: poco spazio sul disco, niente download")
+        self._una_volta("disco", guasto, "Custode: il disco non risponde, è tutto fermo")
+        self._una_volta("errori_disco", self.errori_disco() > 0, "Custode: il disco ha segnato degli errori, va controllato")
+        self._una_volta("copia", not guasto and self.senza_copia(ora), "Custode: lo storico non viene copiato da tre giorni")
+        self._una_volta("danni", bool(self.a.una("SELECT 1 x FROM scelte WHERE stato='custodito' AND danni AND mancano>0")),
+                        "Custode: ho trovato dei file rovinati, li sto riscaricando")
+        self._una_volta("spazio", poco and not guasto, "Custode: poco spazio sul disco, niente download")
         self._una_volta("sciop", bool(u) and ora - u["ts"] > GIORNO, "Custode: SciOp non risponde da un giorno")
         if self.motore.configurato:
-            self._una_volta("vpn", not pronto, "Custode: il download non risponde, è tutto fermo")
+            self._una_volta("vpn", not pronto and not guasto, "Custode: il download non risponde, è tutto fermo")
         if self.a.una("SELECT 1 x FROM scelte WHERE stato='proposto' AND avvisato=0"):
             if self._avvisa("Custode: c'è una scelta da guardare"):
                 self.a.scrivi("UPDATE scelte SET avvisato=1 WHERE stato='proposto'")
