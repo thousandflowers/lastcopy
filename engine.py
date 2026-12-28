@@ -1,4 +1,4 @@
-"""Il pezzo che scarica e condivide. La VPN, se c'è, la impone il servizio (custode-vpn.conf): qui si guarda solo se è accesa."""
+"""The part that downloads and shares. The VPN, if any, is enforced by the service (lastcopy-vpn.conf): here we only check that it is on."""
 import base64
 import http.client
 import json
@@ -9,232 +9,232 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-import siti
-from academic import PREFISSO
-from config import VERSIONE
+import sites
+from academic import PREFIX
+from config import VERSION
 
-SOCKET = "/run/custode-scarica/rpc.sock"
-TORRENT_MASSIMO = 50_000_000  # byte del file .torrent
-
-
-class MotoreErrore(Exception):
-    """Il motore non ha eseguito il comando."""
+SOCKET = "/run/lastcopy-download/rpc.sock"
+MAX_TORRENT = 50_000_000  # bytes of the .torrent file
 
 
-class SenzaVPN:
-    """Non scarica e non condivide niente: solo osservazione."""
-    configurato = False
+class EngineError(Exception):
+    """The engine did not carry out the command."""
+
+
+class NoVPN:
+    """Downloads and shares nothing: it only watches."""
+    configured = False
     vpn = False
 
-    def pronto(self):
+    def ready(self):
         return False
 
-    def aggiungi(self, scelta):
-        raise MotoreErrore("in attesa della VPN")
+    def add(self, choice):
+        raise EngineError("waiting for the VPN")
 
-    def rimuovi(self, hash_):
-        raise MotoreErrore("in attesa della VPN")
+    def remove(self, hash_):
+        raise EngineError("waiting for the VPN")
 
-    def stato(self):
+    def state(self):
         return {}
 
-    def ferma(self, download, tutto, fermi=()):
+    def stop(self, download, everything, stopped=()):
         pass
 
-    def limiti(self, upload_kbs, peer, download_kbs=0):
+    def limits(self, upload_kbs, peer, download_kbs=0):
         pass
 
-    def firma(self, hash_):
+    def sign(self, hash_):
         return None
 
-    def copie(self, hash_):
+    def copies(self, hash_):
         return []
 
-    def raggiungibile(self):
+    def reachable(self):
         return None
 
-    def ricontrolla(self, hash_):
-        raise MotoreErrore("in attesa della VPN")
+    def verify(self, hash_):
+        raise EngineError("waiting for the VPN")
 
 
-class _Presa(http.client.HTTPConnection):
-    def __init__(self, percorso):
+class _UnixConnection(http.client.HTTPConnection):
+    def __init__(self, path):
         super().__init__("localhost", timeout=60)
-        self.percorso = percorso
+        self.path = path
 
     def connect(self):
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(self.timeout)
-        self.sock.connect(self.percorso)
+        self.sock.connect(self.path)
 
 
-def _prendi(url, cookie=""):
-    r = urllib.request.Request(url, headers={"User-Agent": f"custode/{VERSIONE}"})
-    if cookie:  # se il sito rimanda altrove, la chiave non lo segue
+def _fetch(url, cookie=""):
+    r = urllib.request.Request(url, headers={"User-Agent": f"lastcopy/{VERSION}"})
+    if cookie:  # if the site redirects elsewhere, the key does not follow
         r.add_unredirected_header("Cookie", cookie)
-    with urllib.request.urlopen(r, timeout=60) as risposta:
-        return risposta.read(TORRENT_MASSIMO + 1)
+    with urllib.request.urlopen(r, timeout=60) as response:
+        return response.read(MAX_TORRENT + 1)
 
 
-def scarica_torrent(s, base="https://sciop.net", academic="https://academictorrents.com", cookie=""):
-    """I byte del file .torrent, oppure un link magnet. cookie: la chiave API di Academic Torrents, così il torrent risulta ospitato dal tuo account."""
-    if s.get("raccolta", "").startswith(PREFISSO):
-        # Senza ".torrent" in fondo: con quello il sito dà una copia in cache, uguale per tutti e senza il tuo account.
-        return _controlla(_prendi(f"{academic}/download/{urllib.parse.quote(s['hash'])}", cookie))
-    sito = siti.di(s.get("raccolta", ""))
-    if sito:
-        indirizzo = sito.file(s)
-        return indirizzo if indirizzo.startswith("magnet:") else _controlla(_prendi(indirizzo))
+def fetch_torrent(s, base="https://sciop.net", academic="https://academictorrents.com", cookie=""):
+    """The bytes of the .torrent file, or a magnet link. cookie: the Academic Torrents API key, so that the torrent counts as hosted by the user's account."""
+    if s.get("collection", "").startswith(PREFIX):
+        # Without ".torrent" at the end: with it the site returns a cached copy, the same for everyone and without the account.
+        return _check(_fetch(f"{academic}/download/{urllib.parse.quote(s['hash'])}", cookie))
+    site = sites.of(s.get("collection", ""))
+    if site:
+        address = site.file(s)
+        return address if address.startswith("magnet:") else _check(_fetch(address))
     try:
-        t = json.loads(_prendi(f"{base}/api/v1/uploads/{urllib.parse.quote(s['corto'])}"))["torrent"]
-        # L'indirizzo usa il codice v2 quando c'è, anche se lo sciame si riconosce dal v1.
-        codice, nome = t.get("v2_infohash") or t["v1_infohash"], t["file_name"]
-        dati = _prendi(f"{base}/torrents/{urllib.parse.quote(codice)}/{urllib.parse.quote(nome)}")
+        t = json.loads(_fetch(f"{base}/api/v1/uploads/{urllib.parse.quote(s['short'])}"))["torrent"]
+        # The address uses the v2 code when there is one, even if the swarm is identified by v1.
+        code, name = t.get("v2_infohash") or t["v1_infohash"], t["file_name"]
+        data = _fetch(f"{base}/torrents/{urllib.parse.quote(code)}/{urllib.parse.quote(name)}")
     except (ValueError, KeyError, TypeError, AttributeError) as e:
-        raise MotoreErrore(f"SciOp: risposta inattesa, {type(e).__name__}") from e
-    return _controlla(dati)
+        raise EngineError(f"SciOp: unexpected answer, {type(e).__name__}") from e
+    return _check(data)
 
 
-def annuncio_personale(hash_, cookie, academic="https://academictorrents.com"):
-    """L'indirizzo del tracker con il tuo account, None se Academic Torrents non ha questo torrent."""
+def personal_announce(hash_, cookie, academic="https://academictorrents.com"):
+    """The tracker address with the user's account, None if Academic Torrents does not have this torrent."""
     try:
-        dati = scarica_torrent({"hash": hash_, "raccolta": PREFISSO}, academic=academic, cookie=cookie)
+        data = fetch_torrent({"hash": hash_, "collection": PREFIX}, academic=academic, cookie=cookie)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None
         raise
-    m = re.search(rb"\d+:(https?://[\w./:-]+/announce\.php\?passkey=[0-9A-Za-z]{32})", dati)
+    m = re.search(rb"\d+:(https?://[\w./:-]+/announce\.php\?passkey=[0-9A-Za-z]{32})", data)
     return m[1].decode() if m else None
 
 
-def _controlla(dati):
-    if len(dati) > TORRENT_MASSIMO or not dati.startswith(b"d"):
-        raise MotoreErrore("file .torrent non valido")
-    return dati
+def _check(data):
+    if len(data) > MAX_TORRENT or not data.startswith(b"d"):
+        raise EngineError("invalid .torrent file")
+    return data
 
 
 class Transmission:
-    """Il Transmission di Custode (custode-scarica.service), non quello di casa."""
-    configurato = True
+    """Lastcopy's own Transmission (lastcopy-download.service), not one the user may already have."""
+    configured = True
 
-    def __init__(self, presa, cartella, scarica=scarica_torrent, annuncio=None, vpn=""):
+    def __init__(self, socket_path, folder, fetch=fetch_torrent, announce=None, vpn=""):
         self.vpn = vpn
-        self.annuncio = annuncio
-        self.presa, self.cartella, self.scarica, self.sessione = presa, cartella, scarica, ""
+        self.announce = announce
+        self.socket_path, self.folder, self.fetch, self.session = socket_path, folder, fetch, ""
 
-    def _chiedi(self, metodo, **argomenti):
-        corpo = json.dumps({"method": metodo, "arguments": argomenti})
-        for _ in range(2):  # la prima volta risponde 409 con il codice di sessione da usare
-            c = _Presa(self.presa)
+    def _ask(self, method, **arguments):
+        body = json.dumps({"method": method, "arguments": arguments})
+        for _ in range(2):  # the first time it answers 409 with the session code to use
+            c = _UnixConnection(self.socket_path)
             try:
-                c.request("POST", "/transmission/rpc", corpo, {"X-Transmission-Session-Id": self.sessione})
+                c.request("POST", "/transmission/rpc", body, {"X-Transmission-Session-Id": self.session})
                 r = c.getresponse()
-                testo = r.read()
+                text = r.read()
             except (OSError, http.client.HTTPException) as e:
-                raise MotoreErrore(f"Transmission non risponde: {type(e).__name__}") from e
+                raise EngineError(f"Transmission does not answer: {type(e).__name__}") from e
             finally:
                 c.close()
             if r.status != 409:
                 break
-            self.sessione = r.getheader("X-Transmission-Session-Id", "")
+            self.session = r.getheader("X-Transmission-Session-Id", "")
         try:
-            d = json.loads(testo)
+            d = json.loads(text)
         except ValueError as e:
-            raise MotoreErrore(f"Transmission: risposta {r.status}") from e
+            raise EngineError(f"Transmission: answer {r.status}") from e
         if d.get("result") != "success":
-            raise MotoreErrore(f"Transmission: {d.get('result')}")
+            raise EngineError(f"Transmission: {d.get('result')}")
         return d.get("arguments", {})
 
-    def _torrent(self):
-        return self._chiedi("torrent-get", fields=["hashString", "leftUntilDone", "sizeWhenDone", "uploadedEver",
-                                                   "rateDownload", "status", "peersConnected", "metadataPercentComplete"])["torrents"]
+    def _torrents(self):
+        return self._ask("torrent-get", fields=["hashString", "leftUntilDone", "sizeWhenDone", "uploadedEver",
+                                                "rateDownload", "status", "peersConnected", "metadataPercentComplete"])["torrents"]
 
-    def pronto(self):
+    def ready(self):
         if self.vpn and not os.path.exists(f"/sys/class/net/{self.vpn}"):
-            raise MotoreErrore("la VPN è spenta")
-        self._chiedi("session-get", fields=["version"])
+            raise EngineError("the VPN is off")
+        self._ask("session-get", fields=["version"])
         return True
 
-    def aggiungi(self, scelta):
-        dati = self.scarica(scelta)
-        cosa = {"filename": dati} if isinstance(dati, str) else {"metainfo": base64.b64encode(dati).decode()}
-        d = self._chiedi("torrent-add", **cosa, **{"download-dir": f"{self.cartella}/{scelta['hash']}"})
-        nuovo = d.get("torrent-added")
-        t = nuovo or d.get("torrent-duplicate") or {}
-        if t.get("hashString") != scelta["hash"]:
-            if nuovo:
-                self.rimuovi(nuovo["hashString"])
-            raise MotoreErrore("il torrent ricevuto è diverso da quello scelto")
+    def add(self, choice):
+        data = self.fetch(choice)
+        what = {"filename": data} if isinstance(data, str) else {"metainfo": base64.b64encode(data).decode()}
+        d = self._ask("torrent-add", **what, **{"download-dir": f"{self.folder}/{choice['hash']}"})
+        new = d.get("torrent-added")
+        t = new or d.get("torrent-duplicate") or {}
+        if t.get("hashString") != choice["hash"]:
+            if new:
+                self.remove(new["hashString"])
+            raise EngineError("the torrent received is not the chosen one")
 
-    def rimuovi(self, hash_):
-        """Toglie il torrent e SOLO i suoi file, che stanno in una cartella tutta sua."""
-        self._chiedi("torrent-remove", ids=[hash_], **{"delete-local-data": True})
+    def remove(self, hash_):
+        """Removes the torrent and ONLY its files, which are in a folder of their own."""
+        self._ask("torrent-remove", ids=[hash_], **{"delete-local-data": True})
 
     @staticmethod
-    def _senza_elenco(t):
-        """Un magnet appena aggiunto: finché non arriva l'elenco dei file, Transmission dice che mancano 0 byte."""
+    def _no_listing(t):
+        """A magnet just added: until the file list arrives, Transmission says 0 bytes are missing."""
         return t.get("metadataPercentComplete", 1) < 1
 
-    def stato(self):
-        """mancano è None se ancora non si sa."""
-        return {t["hashString"]: {"mancano": None if self._senza_elenco(t) else t["leftUntilDone"], "caricati": t["uploadedEver"],
-                                  "velocita": t["rateDownload"], "totale": t["sizeWhenDone"],
-                                  "in_controllo": t["status"] in (1, 2),
-                                  "peer": t["peersConnected"]} for t in self._torrent()}
+    def state(self):
+        """missing is None if it is not known yet."""
+        return {t["hashString"]: {"missing": None if self._no_listing(t) else t["leftUntilDone"], "uploaded": t["uploadedEver"],
+                                  "speed": t["rateDownload"], "total": t["sizeWhenDone"],
+                                  "verifying": t["status"] in (1, 2),
+                                  "peer": t["peersConnected"]} for t in self._torrents()}
 
-    def ricontrolla(self, hash_):
-        """Rilegge tutti i file e li confronta con il torrent. I pezzi rovinati Transmission li riscarica da solo."""
-        self._chiedi("torrent-verify", ids=[hash_])
+    def verify(self, hash_):
+        """Reads all the files again and compares them with the torrent. Transmission downloads damaged pieces again by itself."""
+        self._ask("torrent-verify", ids=[hash_])
 
-    def raggiungibile(self):
-        """Se da internet si arriva alla porta. Lo prova il servizio del progetto Transmission. None = non si sa."""
-        def aperta(protocollo):
+    def reachable(self):
+        """Whether the port can be reached from the internet. The Transmission project's service tests it. None = unknown."""
+        def is_open(protocol):
             try:
-                return bool(self._chiedi("port-test", ip_protocol=protocollo).get("port-is-open"))
-            except MotoreErrore:
+                return bool(self._ask("port-test", ip_protocol=protocol).get("port-is-open"))
+            except EngineError:
                 return None
-        return {"porta": self._chiedi("session-get", fields=["peer-port"]).get("peer-port"),
-                "ipv4": aperta("ipv4"), "ipv6": aperta("ipv6")}
+        return {"port": self._ask("session-get", fields=["peer-port"]).get("peer-port"),
+                "ipv4": is_open("ipv4"), "ipv6": is_open("ipv6")}
 
-    def copie(self, hash_):
-        """Quante copie complete dice ogni tracker, dal più basso. Chi non risponde non c'è."""
-        viste = {}
-        for t in self._chiedi("torrent-get", ids=[hash_], fields=["trackerStats"])["torrents"]:
+    def copies(self, hash_):
+        """How many complete copies each tracker reports, lowest first. Those that do not answer are left out."""
+        seen = {}
+        for t in self._ask("torrent-get", ids=[hash_], fields=["trackerStats"])["torrents"]:
             for r in t["trackerStats"]:
                 if r["seederCount"] >= 0:
-                    nome = r["host"].split("//")[-1].rsplit(":", 1)[0]  # lo stesso tracker può avere più porte
-                    viste[nome] = max(viste.get(nome, 0), r["seederCount"])
-        return sorted(viste.values())
+                    name = r["host"].split("//")[-1].rsplit(":", 1)[0]  # the same tracker can have several ports
+                    seen[name] = max(seen.get(name, 0), r["seederCount"])
+        return sorted(seen.values())
 
-    def ferma(self, download, tutto, fermi=()):
-        """download=True ferma solo i download, tutto=True anche la condivisione, fermi = quelli fermati a mano."""
-        a_mano, fermi, attivi = set(fermi), [], []
-        for t in self._torrent():
-            da_fermare = tutto or t["hashString"] in a_mano or (download and (t["leftUntilDone"] > 0 or self._senza_elenco(t)))
-            if da_fermare != (t["status"] == 0):
-                (fermi if da_fermare else attivi).append(t["hashString"])
-        if fermi:
-            self._chiedi("torrent-stop", ids=fermi)
-        if attivi:
-            self._chiedi("torrent-start", ids=attivi)
+    def stop(self, download, everything, stopped=()):
+        """download=True stops only downloads, everything=True sharing too, stopped = those stopped by hand."""
+        by_hand, stopped, to_start = set(stopped), [], []
+        for t in self._torrents():
+            should_stop = everything or t["hashString"] in by_hand or (download and (t["leftUntilDone"] > 0 or self._no_listing(t)))
+            if should_stop != (t["status"] == 0):
+                (stopped if should_stop else to_start).append(t["hashString"])
+        if stopped:
+            self._ask("torrent-stop", ids=stopped)
+        if to_start:
+            self._ask("torrent-start", ids=to_start)
 
-    def firma(self, hash_):
-        """Aggiunge il tracker con il tuo account. True fatto, False non esiste lì, None nessun account collegato."""
-        if not self.annuncio:
+    def sign(self, hash_):
+        """Adds the tracker with the user's account. True done, False it is not there, None no account connected."""
+        if not self.announce:
             return None
-        url = self.annuncio(hash_)
+        url = self.announce(hash_)
         if not url:
             return False
-        t = self._chiedi("torrent-get", ids=[hash_], fields=["trackerList"])["torrents"]
+        t = self._ask("torrent-get", ids=[hash_], fields=["trackerList"])["torrents"]
         if not t:
-            raise MotoreErrore("torrent sparito")
-        # Tolgo lo stesso tracker senza account, così non mi annuncio due volte.
-        altri = [r for r in t[0]["trackerList"].splitlines() if r.split("?")[0] != url.split("?")[0]]
-        self._chiedi("torrent-set", ids=[hash_], trackerList="\n".join([*altri, "", url]).strip())
+            raise EngineError("torrent gone")
+        # The same tracker without the account is removed, to avoid announcing twice.
+        others = [r for r in t[0]["trackerList"].splitlines() if r.split("?")[0] != url.split("?")[0]]
+        self._ask("torrent-set", ids=[hash_], trackerList="\n".join([*others, "", url]).strip())
         return True
 
-    def limiti(self, upload_kbs, peer, download_kbs=0):
-        """download_kbs=0 vuol dire senza limite."""
-        self._chiedi("session-set", **{"speed-limit-up": upload_kbs, "speed-limit-up-enabled": True,
-                                       "peer-limit-global": peer, "speed-limit-down": download_kbs,
-                                       "speed-limit-down-enabled": download_kbs > 0})
+    def limits(self, upload_kbs, peer, download_kbs=0):
+        """download_kbs=0 means no limit."""
+        self._ask("session-set", **{"speed-limit-up": upload_kbs, "speed-limit-up-enabled": True,
+                                    "peer-limit-global": peer, "speed-limit-down": download_kbs,
+                                    "speed-limit-down-enabled": download_kbs > 0})

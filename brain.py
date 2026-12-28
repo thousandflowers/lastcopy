@@ -1,4 +1,4 @@
-"""Le decisioni. Non conosce né la rete né la VPN: riceve dati, archivio e motore."""
+"""The decisions. It knows nothing about the network or the VPN: it receives data, a store and an engine."""
 import hashlib
 import json
 import logging
@@ -8,603 +8,602 @@ import time
 from dataclasses import replace
 from itertools import zip_longest
 
-import siti
-from academic import PREFISSO
-from config import GB, ConfigErrata, controlla_spazio
-from fonti import DI_CONF, Fonti, ordina
-from lingue import traduci
-from motore import MotoreErrore
+import sites
+from academic import PREFIX
+from config import GB, ConfigError, check_space
+from sources import FROM_CONF, Sources, rank
+from languages import translate
+from engine import EngineError
 
-ORA, GIORNO = 3600, 86400
-PESO_TOLLERATO = 1.15  # i siti arrotondano, e un GB può valere 1000 o 1024 MB
-TIENI_COLLEGATI = 90 * GIORNO
-RIPROVA = ORA / 2
-SPOSTA = ORA / 2               # ogni lettura ritarda a caso fino a tanto
-USCITA = 3.5 * GIORNO          # in quanto, in media, se ne va chi è di troppo
-PORTA_OGNI = 12 * ORA
-COPIA_VECCHIA = 3 * GIORNO
-FINESTRA = 36 * ORA            # dove cerco le letture basse
-DISTANZA = 23.5 * ORA          # tra la prima e l'ultima lettura bassa ("su 24 ore")
-MOTIVI_NO = "scelta non trovata o già cambiata"
-log = logging.getLogger("custode")
+HOUR, DAY = 3600, 86400
+SIZE_TOLERANCE = 1.15  # sites round their numbers, and a GB can be 1000 or 1024 MB
+KEEP_PEERS = 90 * DAY
+RETRY = HOUR / 2
+SPREAD = HOUR / 2               # each reading is delayed at random by up to this much
+EXIT_TIME = 3.5 * DAY          # how long, on average, a surplus copy takes to leave
+PORT_EVERY = 12 * HOUR
+OLD_BACKUP = 3 * DAY
+WINDOW = 36 * HOUR            # where low readings are searched
+SPAN = 23.5 * HOUR          # between the first and the last low reading ("over 24 hours")
+NOT_FOUND = "choice not found or already changed"
+log = logging.getLogger("lastcopy")
 
 
 def gb(b):
-    return f"{b / GB:.1f}".replace(".", ",") + " GB"
+    return f"{b / GB:.1f}"+ " GB"
 
 
-def frase(c, storia, posto):
-    seeder = "un solo seeder" if c["seeder"] == 1 else f"solo {c['seeder']} seeder"
-    numeri = ", ".join("?" if s["seeder"] is None else str(s["seeder"]) for s in storia)
-    attesa = {0: "nessuno in attesa", 1: "1 persona in attesa"}.get(c["attesa"], f"{c['attesa']} persone in attesa")
-    return (f"Numero {posto}: ha {seeder} (ultime letture: {numeri}), {attesa} "
-            f"e occupa {gb(c['byte'])}, quindi ci sta.")
+def phrase(c, history, position):
+    seeders = "only one complete copy" if c["seeders"] == 1 else f"only {c['seeders']} complete copies"
+    numbers = ", ".join("?" if s["seeders"] is None else str(s["seeders"]) for s in history)
+    waiting = {0: "nobody waiting", 1: "1 person waiting"}.get(c["waiting"], f"{c['waiting']} people waiting")
+    return (f"Number {position}: it has {seeders} (last readings: {numbers}), {waiting}, and takes {gb(c['size'])}, so it fits.")
 
 
-class Cervello:
-    def __init__(self, archivio, motore, avvisa, spazio, conf, errori_disco=lambda: 0, ultima_copia=lambda: None):
-        """spazio() -> (byte liberi, byte totali) del disco, OSError se non si può usare. errori_disco() -> quanti."""
-        self.errori_disco, self.ultima_copia = errori_disco, ultima_copia
-        self.a, self.motore, self.partenza = archivio, motore, conf
-        self._spazio = spazio
-        self._avvisa = lambda testo: avvisa(traduci(testo, self.fonti.preferenze()["lingua"]))
-        self.scelti_da_te = json.loads(archivio.nota("impostazioni") or "{}")
-        self.fonti = Fonti(archivio)
-        self.blocco = threading.RLock()
-        self._seme = archivio.nota("seme") or secrets.token_hex(16)
-        archivio.annota("seme", self._seme)
-        self._ultimo_giro = None
-        self._guasto = ""
-        self._porta_dopo = 0
-        self._rimetti_dopo = 0
+class Brain:
+    def __init__(self, store, engine, alert, space, conf, disk_errors=lambda: 0, last_backup=lambda: None):
+        """space() -> (free bytes, total bytes) of the disk, OSError if it cannot be used. disk_errors() -> how many."""
+        self.disk_errors, self.last_backup = disk_errors, last_backup
+        self.store, self.engine, self.defaults = store, engine, conf
+        self._space = space
+        self._alert = lambda text: alert(translate(text, self.sources.preferences()["language"]))
+        self.user_settings = json.loads(store.note("settings") or "{}")
+        self.sources = Sources(store)
+        self.lock = threading.RLock()
+        self._chance_seed = store.note("chance_seed") or secrets.token_hex(16)
+        store.set_note("chance_seed", self._chance_seed)
+        self._last_tick = None
+        self._fault = ""
+        self._port_after = 0
+        self._restore_after = 0
 
     @property
     def conf(self):
-        """custode.conf, con sopra i valori salvati dalla pagina."""
-        p = self.fonti.preferenze()
-        da_solo = p["automatico"]
-        return replace(self.partenza, **self.scelti_da_te, **{k: p[k] for k in DI_CONF if p[k] is not None},
-                       nomi={**self.partenza.nomi, **self.fonti.nomi()},
-                       approvate=self.fonti.approvate(self.partenza.approvate, self.partenza.vietate),
-                       automatico=self.partenza.automatico if da_solo is None else da_solo)
+        """lastcopy.conf, overridden by the values saved from the page."""
+        p = self.sources.preferences()
+        on_its_own = p["automatic"]
+        return replace(self.defaults, **self.user_settings, **{k: p[k] for k in FROM_CONF if p[k] is not None},
+                       names={**self.defaults.names, **self.sources.names()},
+                       approved=self.sources.approved(self.defaults.approved, self.defaults.blocked),
+                       automatic=self.defaults.automatic if on_its_own is None else on_its_own)
 
-    # ---------- letture ----------
-    def sorte(self, cosa):
-        """Un numero da 0 a 1 (escluso), sempre uguale per la stessa cosa ma diverso in ogni Custode."""
-        return int.from_bytes(hashlib.sha256(f"{self._seme}:{cosa}".encode()).digest()[:6], "big") / 2**48
+    # ---------- readings ----------
+    def chance(self, what):
+        """A number from 0 to 1 (excluded), always the same for the same thing but different in every Lastcopy."""
+        return int.from_bytes(hashlib.sha256(f"{self._chance_seed}:{what}".encode()).digest()[:6], "big") / 2**48
 
-    def ogni_lettura(self):
-        return self.fonti.preferenze()["ore_lettura"] * ORA
+    def reading_interval(self):
+        return self.sources.preferences()["reading_hours"] * HOUR
 
-    def fresca(self):
-        """Oltre questa età i dati sono vecchi: non prendo e non lascio nulla."""
-        return 2 * self.ogni_lettura() + ORA
+    def max_age(self):
+        """Past this age the data is old: nothing is taken and nothing is released."""
+        return 2 * self.reading_interval() + HOUR
 
-    def lettura_dovuta(self, ora):
-        prossima = self.prossima_lettura()
-        return ora >= float(self.a.nota("riprova_dopo", 0)) and (not prossima or ora >= prossima)
+    def reading_due(self, now):
+        upcoming = self.next_reading()
+        return now >= float(self.store.note("retry_after", 0)) and (not upcoming or now >= upcoming)
 
-    def prossima_lettura(self):
-        """Non sempre alla stessa distanza: tanti Custode non devono finire per leggere i siti insieme."""
-        u = self.a.ultima_lettura()
-        return u and u["ts"] + self.ogni_lettura() + self.sorte(f"lettura {u['ts']}") * SPOSTA
+    def next_reading(self):
+        """Not always at the same interval: many Lastcopy installations must not end up reading the sites together."""
+        u = self.store.last_reading()
+        return u and u["ts"] + self.reading_interval() + self.chance(f"reading {u['ts']}") * SPREAD
 
-    def lettura_riuscita(self, ora, uploads, raccolte):
-        with self.blocco:
-            self.a.salva_lettura(ora, uploads, raccolte)
-            self.a.annota("errore_sciop", "")
-            self.a.annota("letture_fallite", 0)
-            self.proponi(ora)
+    def reading_done(self, now, uploads, collections):
+        with self.lock:
+            self.store.save_reading(now, uploads, collections)
+            self.store.set_note("sciop_error", "")
+            self.store.set_note("failed_readings", 0)
+            self.propose(now)
 
-    def lettura_fallita(self, ora, errore):
-        with self.blocco:
-            log.warning("SciOp non letto: %s", errore)
-            self.a.annota("errore_sciop", errore)
-            # Ogni volta aspetto il doppio, fino a metà del tempo tra due letture, più altrettanto a caso.
-            fallite = int(self.a.nota("letture_fallite", 0))
-            attesa = min(RIPROVA * 2 ** min(fallite, 10), self.ogni_lettura() / 2)
-            self.a.annota("letture_fallite", fallite + 1)
-            self.a.annota("riprova_dopo", ora + attesa * (1 + self.sorte(f"riprova {ora}")))
+    def reading_failed(self, now, error):
+        with self.lock:
+            log.warning("SciOp not read: %s", error)
+            self.store.set_note("sciop_error", error)
+            # Each time the wait doubles, up to half the time between two readings, plus as much again at random.
+            failures = int(self.store.note("failed_readings", 0))
+            waiting = min(RETRY * 2 ** min(failures, 10), self.reading_interval() / 2)
+            self.store.set_note("failed_readings", failures + 1)
+            self.store.set_note("retry_after", now + waiting * (1 + self.chance(f"retry {now}")))
 
-    def dati_freschi(self, ora):
-        u = self.a.ultima_lettura()
-        return bool(u) and ora - u["ts"] <= self.fresca()
+    def fresh_data(self, now):
+        u = self.store.last_reading()
+        return bool(u) and now - u["ts"] <= self.max_age()
 
-    # ---------- spazio ----------
-    def libero(self):
-        """Byte liberi, None se il disco non è montato."""
-        return self.disco()[0]
+    # ---------- space ----------
+    def free(self):
+        """Free bytes, None if the disk is not mounted."""
+        return self.disk()[0]
 
-    def disco(self):
+    def disk(self):
         try:
-            return self._spazio()
+            return self._space()
         except OSError as e:
-            if str(e) != self._guasto:  # la pagina chiede ogni pochi secondi: lo scrivo una volta
+            if str(e) != self._fault:  # the page asks every few seconds: this is logged once
                 log.error("%s", e)
-            self._guasto = str(e)
+            self._fault = str(e)
             return None, None
 
-    def _entra(self, byte, conf, occupato, da_scaricare):
-        libero = self.libero()
-        return (libero is not None and byte <= conf.massimo_per_torrent and occupato + byte <= conf.massimo_totale
-                and libero - da_scaricare - byte >= conf.liberi_minimi)
+    def _fits(self, size, conf, used, to_download):
+        free = self.free()
+        return (free is not None and size <= conf.max_per_torrent and used + size <= conf.max_total
+                and free - to_download - size >= conf.min_free)
 
-    def _impegni(self, *stati):
-        """(byte occupati a download finito, byte ancora da scaricare)."""
-        ss = self.a.scelte(*stati)
-        return sum(s["byte"] for s in ss), sum(s["byte"] if s["mancano"] is None else s["mancano"] for s in ss)
+    def _commitments(self, *states):
+        """(bytes used once downloads finish, bytes still to download)."""
+        ss = self.store.choices(*states)
+        return sum(s["size"] for s in ss), sum(s["size"] if s["missing"] is None else s["missing"] for s in ss)
 
-    def da_lasciare(self, ora, conf=None):
-        """Cosa lascerei per rientrare nello spazio. Prima i sì già dati, poi i più al sicuro."""
-        eccesso = self._impegni("custodito")[0] - (conf or self.conf).massimo_totale
-        if eccesso <= 0:
+    def to_release(self, now, conf=None):
+        """What to release to fit in the space again. First those already agreed, then the safest ones."""
+        excess = self._commitments("kept")[0] - (conf or self.conf).max_total
+        if excess <= 0:
             return []
 
-        def chiave(s):  # con SciOp spento vale l'ultimo numero conosciuto
-            return not s["si_lascio"], (1 if s["completo"] else 0) - self.a.ultimo_seeder(s["hash"])
-        lista = []
-        for s in sorted(self.a.scelte("custodito"), key=chiave):
-            if eccesso > 0:
-                lista.append(s)
-                eccesso -= s["byte"]
-        for s in list(lista):  # tolgo chi, alla fine, non serve per rientrare
-            if not s["si_lascio"] and eccesso + s["byte"] <= 0:
-                lista.remove(s)
-                eccesso += s["byte"]
-        return lista
+        def key(s):  # with SciOp down, the last known number counts
+            return not s["release_ok"], (1 if s["completed"] else 0) - self.store.last_seeders(s["hash"])
+        items = []
+        for s in sorted(self.store.choices("kept"), key=key):
+            if excess > 0:
+                items.append(s)
+                excess -= s["size"]
+        for s in list(items):  # drop those that turn out not to be needed to fit
+            if not s["release_ok"] and excess + s["size"] <= 0:
+                items.remove(s)
+                excess += s["size"]
+        return items
 
-    # ---------- scelta ----------
-    def ammessi(self):
-        approvate = self.conf.approvate  # una volta sola: conf si ricalcola a ogni uso
-        return [t for t in self.a.presenti() if t["raccolta"] in approvate]
+    # ---------- choice ----------
+    def allowed(self):
+        approved = self.conf.approved  # only once: conf is recomputed at every use
+        return [t for t in self.store.current() if t["collection"] in approved]
 
-    def storia_corta(self):
-        """True finché le letture non coprono 24 ore: fino ad allora non propongo niente."""
-        e = self.a.una("SELECT MAX(ts)-MIN(ts) d FROM letture")["d"]
-        return e is None or e < DISTANZA
+    def short_history(self):
+        """True until the readings cover 24 hours: nothing is proposed before that."""
+        e = self.store.one("SELECT MAX(ts)-MIN(ts) d FROM readings")["d"]
+        return e is None or e < SPAN
 
-    def candidati(self, ora, conf=None, provvisori=False):
-        """provvisori=True salta le 24 ore di storia: serve solo per l'anteprima nella pagina."""
+    def candidates(self, now, conf=None, provisional=False):
+        """provisional=True skips the 24 hours of history: it is only for the preview on the page."""
         conf = conf or self.conf
-        decisi = {s["hash"] for s in self.a.scelte("approvato", "custodito", "rifiutato", "lasciato", "rinunciato")}
-        buoni, raro = [], range(1, self.fonti.preferenze()["raro_fino_a"] + 1)
-        for t in self.ammessi():
-            if t["hash"] in decisi or t["seeder"] not in raro or t["byte"] > conf.massimo_per_torrent:
+        decided = {s["hash"] for s in self.store.choices("approved", "kept", "rejected", "released", "given_up")}
+        good, is_rare = [], range(1, self.sources.preferences()["rare_up_to"] + 1)
+        for t in self.allowed():
+            if t["hash"] in decided or t["seeders"] not in is_rare or t["size"] > conf.max_per_torrent:
                 continue
-            storia = self.a.storia(t["hash"], ora - FINESTRA)
-            basse = [s["ts"] for s in storia if s["seeder"] in raro]
-            if provvisori or (len(basse) >= 3 and basse[-1] - basse[0] >= DISTANZA):
-                buoni.append({**t, "storia": storia})
-        # Ogni fonte può avere la sua modalità: le liste si alternano, così nessuna passa sempre per ultima.
-        generale, per_fonte, liste = self.fonti.preferenze()["scelta"], self.fonti.scelte_per_fonte(), {}
-        for t in buoni:
-            liste.setdefault(per_fonte.get(t["raccolta"], generale), []).append(t)
-        pronte = [ordina(liste[k], k, self.sorte) for k in sorted(liste, key=lambda k: k != generale)]
-        return [t for fila in zip_longest(*pronte) for t in fila if t]
+            history = self.store.history(t["hash"], now - WINDOW)
+            low = [s["ts"] for s in history if s["seeders"] in is_rare]
+            if provisional or (len(low) >= 3 and low[-1] - low[0] >= SPAN):
+                good.append({**t, "history": history})
+        # Each source can have its own mode: the lists take turns, so none is always last.
+        general, by_source, lists = self.sources.preferences()["priority"], self.sources.priority_by_source(), {}
+        for t in good:
+            lists.setdefault(by_source.get(t["collection"], general), []).append(t)
+        ordered = [rank(lists[k], k, self.chance) for k in sorted(lists, key=lambda k: k != general)]
+        return [t for lane in zip_longest(*ordered) for t in lane if t]
 
-    def _riempi(self, lista, conf):
-        """Prende in ordine; chi non entra lascia il posto ai più piccoli che seguono."""
-        occupato, da_scaricare = self._impegni("approvato", "custodito")
-        piano = []
-        for c in lista:
-            if self._entra(c["byte"], conf, occupato, da_scaricare):
-                occupato, da_scaricare = occupato + c["byte"], da_scaricare + c["byte"]
-                piano.append(c)
-        return piano
+    def _fill(self, items, conf):
+        """Takes them in order; one that does not fit leaves its place to the smaller ones that follow."""
+        used, to_download = self._commitments("approved", "kept")
+        plan = []
+        for c in items:
+            if self._fits(c["size"], conf, used, to_download):
+                used, to_download = used + c["size"], to_download + c["size"]
+                plan.append(c)
+        return plan
 
-    def proponi(self, ora):
-        """Rifà la lista delle proposte. Quelle già decise da te non si toccano."""
-        prima = {s["hash"]: s for s in self.a.scelte("proposto")}
-        # Con dati vecchi non cerco nulla di nuovo: tolgo solo ciò che non entra più.
-        piano = self._riempi(self.candidati(ora) if self.dati_freschi(ora) else prima.values(), self.conf)
-        with self.a.db:
-            self.a.db.execute("DELETE FROM scelte WHERE stato='proposto'")
-            for n, c in enumerate(piano, 1):
-                v = prima.get(c["hash"], {})
-                self.a.db.execute("INSERT INTO scelte(hash,stato,posto,motivo,proposta,avvisato) "
-                                  "VALUES(?,'proposto',?,?,?,?)",
-                                  (c["hash"], n, frase(c, c["storia"], n) if "storia" in c else c["motivo"],
-                                   v.get("proposta", ora), v.get("avvisato", 0)))
+    def propose(self, now):
+        """Rebuilds the list of proposals. Those already decided by the user are not touched."""
+        before = {s["hash"]: s for s in self.store.choices("proposed")}
+        # With old data nothing new is searched: only what no longer fits is removed.
+        plan = self._fill(self.candidates(now) if self.fresh_data(now) else before.values(), self.conf)
+        with self.store.db:
+            self.store.db.execute("DELETE FROM choices WHERE state='proposed'")
+            for n, c in enumerate(plan, 1):
+                v = before.get(c["hash"], {})
+                self.store.db.execute("INSERT INTO choices(hash,state,position,reason,proposed_at,notified) "
+                                      "VALUES(?,'proposed',?,?,?,?)",
+                                      (c["hash"], n, phrase(c, c["history"], n) if "history" in c else c["reason"],
+                                       v.get("proposed_at", now), v.get("notified", 0)))
 
-    # ---------- impostazioni ----------
-    def _valida(self, testi):
-        capienza = self.disco()[1]
-        if capienza is None:
-            raise ConfigErrata("il disco non risponde, riprova più tardi")
-        return controlla_spazio(testi, capienza)
+    # ---------- settings ----------
+    def _validate(self, texts):
+        capacity = self.disk()[1]
+        if capacity is None:
+            raise ConfigError("the disk is not responding, try again later")
+        return check_space(texts, capacity)
 
-    def salva_impostazioni(self, testi, ora):
-        """testi=None torna ai valori di partenza."""
-        with self.blocco:
-            nuovi = {} if testi is None else self._valida(testi)
-            self.a.annota("impostazioni", json.dumps(nuovi))
-            self.scelti_da_te = nuovi
-            self.proponi(ora)
-            self.giro(ora)
-            fatto = "Salvato" if nuovi else "Tornato ai valori di partenza"
-            if self.da_lasciare(ora):
-                return fatto + ". Occupo più del nuovo massimo: nell'elenco vedi cosa lascerei, aspetto il tuo sì"
-            return fatto
+    def save_settings(self, texts, now):
+        """texts=None goes back to the starting values."""
+        with self.lock:
+            new_values = {} if texts is None else self._validate(texts)
+            self.store.set_note("settings", json.dumps(new_values))
+            self.user_settings = new_values
+            self.propose(now)
+            self.tick(now)
+            done = "Saved" if new_values else "Defaults restored"
+            if self.to_release(now):
+                return done + ". I am using more than the new maximum: the list shows what I would let go, waiting for your OK"
+            return done
 
-    def cambia_fonti(self, azione, d, ora):
-        """Fonti e modalità dalla pagina. ConfigErrata se il valore non va."""
+    def change_sources(self, action, d, now):
+        """Sources and modes from the page. ConfigError if the value is wrong."""
         slug = d.get("id", "")
-        if azione == "aggiungi_fonte":
-            slug = self.fonti.riconosci(d.get("link", ""))
-            self.fonti.scopri(slug, ora)  # può metterci un po': fuori dal blocco
-        with self.blocco:
-            if azione == "preferenze":
-                self.fonti.salva_preferenze(d)
-                self.giro(ora)  # velocità e orari valgono subito
-                fatto = "Salvato"
-            elif azione == "preferenze_partenza":
-                self.fonti.torna_alla_partenza()
-                self.giro(ora)
-                fatto = "Tornato ai valori di partenza"
-            elif azione == "nome_fonte":
-                self.fonti.rinomina(slug, d.get("nome", ""))
-                fatto = "Salvato"
-            elif azione == "scelta_fonte":
-                self.fonti.scegli(slug, d.get("scelta", ""))
-                fatto = "Salvato"
+        if action == "add_source":
+            slug = self.sources.recognize(d.get("link", ""))
+            self.sources.discover(slug, now)  # it can take a while: outside the lock
+        with self.lock:
+            if action == "preferences":
+                self.sources.save_preferences(d)
+                self.tick(now)  # speeds and hours apply at once
+                done = "Saved"
+            elif action == "reset_preferences":
+                self.sources.reset_preferences()
+                self.tick(now)
+                done = "Defaults restored"
+            elif action == "source_name":
+                self.sources.rename(slug, d.get("name", ""))
+                done = "Saved"
+            elif action == "source_priority":
+                self.sources.set_priority(slug, d.get("priority", ""))
+                done = "Saved"
             else:
-                accesa = azione == "aggiungi_fonte" or d.get("accesa") == "si"
-                self.fonti.accendi(slug, accesa, self.partenza.vietate)
-                fatto = ("Fonte spenta, quello che hai già preso resta" if not accesa
-                         else "Fonte accesa, prime proposte tra circa un giorno" if slug.startswith(PREFISSO) or siti.di(slug)
-                         else "Fonte accesa")
-            self.proponi(ora)
-            return fatto
+                enabled = action == "add_source" or d.get("enabled") == "yes"
+                self.sources.enable(slug, enabled, self.defaults.blocked)
+                done = ("Source off, what you already have stays" if not enabled
+                        else "Source on, first proposals in about a day" if slug.startswith(PREFIX) or sites.of(slug)
+                        else "Source on")
+            self.propose(now)
+            return done
 
-    def senza_seeder(self):
-        return [t for t in self.ammessi() if t["seeder"] == 0]
+    def without_seeders(self):
+        return [t for t in self.allowed() if t["seeders"] == 0]
 
-    def troppo_grandi(self):
-        massimo = self.conf.massimo_per_torrent
-        return sorted((t for t in self.ammessi()
-                       if t["seeder"] == 1 and t["byte"] > massimo),
-                      key=lambda t: (-t["attesa"], t["byte"]))
+    def too_large(self):
+        maximum = self.conf.max_per_torrent
+        return sorted((t for t in self.allowed()
+                       if t["seeders"] == 1 and t["size"] > maximum),
+                      key=lambda t: (-t["waiting"], t["size"]))
 
-    # ---------- comandi dalla pagina ----------
-    def comando(self, azione, hash_, ora):
-        """Restituisce una frase per la pagina. approva e annulla accettano più id separati da spazi."""
-        with self.blocco:
-            if azione in ("pausa", "riprendi"):
-                self.a.annota("pausa", "si" if azione == "pausa" else "no")
-                return "In pausa" if azione == "pausa" else "Ripartito"
-            if azione == "approva":
-                ok = sum(self.a.scrivi("UPDATE scelte SET stato='approvato', dal=? WHERE hash=? AND stato='proposto'",
-                                       ora, h) for h in hash_.split())
+    # ---------- commands from the page ----------
+    def command(self, action, hash_, now):
+        """Returns a sentence for the page. approve and undo accept several ids separated by spaces."""
+        with self.lock:
+            if action in ("pause", "resume"):
+                self.store.set_note("paused", "yes" if action == "pause" else "no")
+                return "Paused" if action == "pause" else "Resumed"
+            if action == "approve":
+                ok = sum(self.store.write("UPDATE choices SET state='approved', since=? WHERE hash=? AND state='proposed'",
+                                          now, h) for h in hash_.split())
                 if not ok:
-                    return MOTIVI_NO
-                return "Approvato" if self.motore_pronto() else "Approvato: parte quando il download è acceso"
-            if azione == "rifiuta":
-                ok = self.a.scrivi("UPDATE scelte SET stato='rifiutato', fine=? WHERE hash=? AND stato='proposto'",
-                                   ora, hash_)
-                self.proponi(ora)
-                return "Rifiutato" if ok else MOTIVI_NO
-            if azione == "annulla":
-                ok = sum(self.a.scrivi("DELETE FROM scelte WHERE hash=? AND stato IN ('approvato','rifiutato')", h)
+                    return NOT_FOUND
+                return "Approved" if self.engine_ready() else "Approved: it starts when downloads are on"
+            if action == "reject":
+                ok = self.store.write("UPDATE choices SET state='rejected', ended=? WHERE hash=? AND state='proposed'",
+                                      now, hash_)
+                self.propose(now)
+                return "Rejected" if ok else NOT_FOUND
+            if action == "undo":
+                ok = sum(self.store.write("DELETE FROM choices WHERE hash=? AND state IN ('approved','rejected')", h)
                          for h in hash_.split())
-                self.proponi(ora)
-                return "Annullato" if ok else MOTIVI_NO
-            if azione == "lascia":
-                chiesti = {s["hash"]: s for s in self.da_lasciare(ora)
-                           + [s for s in self.a.scelte("custodito") if s["chiede_lascio"]]}
-                if hash_ not in chiesti:
-                    return MOTIVI_NO
-                self.a.scrivi("UPDATE scelte SET si_lascio=1 WHERE hash=?", hash_)
-                if self._lascia(chiesti[hash_], ora, "lasciato", da_solo=False):
-                    return "Lasciato"
-                return "Segnato: lo lascio appena posso, al massimo uno al giorno"
-            if azione in ("ferma", "riparti"):
-                ok = self.a.scrivi("UPDATE scelte SET pausa=? WHERE hash=? AND stato='custodito'", int(azione == "ferma"), hash_)
-                self.giro(ora)
-                return MOTIVI_NO if not ok else "Fermato" if azione == "ferma" else "Ripartito"
-            if azione == "togli":  # lo hai chiesto tu e hai confermato: subito, senza le attese di _lascia
-                s = next((s for s in self.a.scelte("custodito") if s["hash"] == hash_), None)
+                self.propose(now)
+                return "Undone" if ok else NOT_FOUND
+            if action == "release":
+                asked = {s["hash"]: s for s in self.to_release(now)
+                         + [s for s in self.store.choices("kept") if s["asks_release"]]}
+                if hash_ not in asked:
+                    return NOT_FOUND
+                self.store.write("UPDATE choices SET release_ok=1 WHERE hash=?", hash_)
+                if self._release(asked[hash_], now, "released", on_its_own=False):
+                    return "It was let go"
+                return "Noted: I will let it go as soon as I can, at most one a day"
+            if action in ("stop", "start"):
+                ok = self.store.write("UPDATE choices SET paused=? WHERE hash=? AND state='kept'", int(action == "stop"), hash_)
+                self.tick(now)
+                return NOT_FOUND if not ok else "Stopped" if action == "stop" else "Resumed"
+            if action == "remove":  # requested and confirmed by the user: at once, without the waits of _release
+                s = next((s for s in self.store.choices("kept") if s["hash"] == hash_), None)
                 if not s:
-                    return MOTIVI_NO
+                    return NOT_FOUND
                 try:
-                    self.motore.rimuovi(hash_)
-                except (MotoreErrore, OSError) as e:
-                    log.warning("non tolto: %s", e)
-                    return "Il download non risponde, non ho cancellato niente"
-                self.a.scrivi("UPDATE scelte SET stato='lasciato', fine=?, chiede_lascio=0, pausa=0 WHERE hash=?", ora, hash_)
-                self.proponi(ora)
-                return "Tolto, i file sono cancellati"
-            if azione == "ripensa":
-                ok = self.a.scrivi("DELETE FROM scelte WHERE hash=? AND stato IN ('lasciato','rinunciato')", hash_)
-                self.proponi(ora)
-                return "Rimesso tra i possibili" if ok else MOTIVI_NO
-            return "Comando sconosciuto"
+                    self.engine.remove(hash_)
+                except (EngineError, OSError) as e:
+                    log.warning("not removed: %s", e)
+                    return "The download service is not responding, nothing was deleted"
+                self.store.write("UPDATE choices SET state='released', ended=?, asks_release=0, paused=0 WHERE hash=?", now, hash_)
+                self.propose(now)
+                return "Removed, the files are deleted"
+            if action == "reconsider":
+                ok = self.store.write("DELETE FROM choices WHERE hash=? AND state IN ('released','given_up')", hash_)
+                self.propose(now)
+                return "Put back among the candidates" if ok else NOT_FOUND
+            return "Unknown command"
 
-    def in_pausa(self):
-        return self.conf.pausa or self.a.nota("pausa") == "si"
+    def is_paused(self):
+        return self.conf.paused or self.store.note("paused") == "yes"
 
-    # ---------- giro ogni 5 minuti ----------
-    def motore_pronto(self):
+    # ---------- one tick every 5 minutes ----------
+    def engine_ready(self):
         try:
-            return bool(self.motore.pronto())
-        except (MotoreErrore, OSError):
+            return bool(self.engine.ready())
+        except (EngineError, OSError):
             return False
 
-    def vuole_porta(self):
-        """Il controllo passa da un servizio esterno. Finché non scegli: acceso senza VPN, spento con la VPN."""
-        p = self.fonti.preferenze()["controlla_porta"]
-        return not self.motore.vpn if p is None else p
+    def wants_port(self):
+        """The check goes through an outside service. Until the user chooses: on without a VPN, off with one."""
+        p = self.sources.preferences()["check_port"]
+        return not self.engine.vpn if p is None else p
 
-    def controlla_porta(self, ora):
-        """Può metterci un minuto: va chiamata senza tenere il blocco."""
-        if not self.vuole_porta():
-            self._porta_dopo = 0  # se lo riaccendi, parte al giro dopo
+    def check_port(self, now):
+        """It can take a minute: call it without holding the lock."""
+        if not self.wants_port():
+            self._port_after = 0  # if it is turned on again, it runs at the next tick
             return
-        if ora < self._porta_dopo:
+        if now < self._port_after:
             return
         try:
-            esito = self.motore.raggiungibile()
-        except (MotoreErrore, OSError) as e:
-            log.warning("porta non controllata: %s", e)
-            esito = None
-        si_sa = bool(esito) and (esito["ipv4"], esito["ipv6"]) != (None, None)
-        self._porta_dopo = ora + (PORTA_OGNI if si_sa else ORA)
-        with self.blocco:
-            self.a.annota("da_fuori", json.dumps(esito and {**esito, "quando": ora}))
+            outcome = self.engine.reachable()
+        except (EngineError, OSError) as e:
+            log.warning("port not checked: %s", e)
+            outcome = None
+        known = bool(outcome) and (outcome["ipv4"], outcome["ipv6"]) != (None, None)
+        self._port_after = now + (PORT_EVERY if known else HOUR)
+        with self.lock:
+            self.store.set_note("from_outside", json.dumps(outcome and {**outcome, "when": now}))
 
-    def giro(self, ora):
-        with self.blocco:
-            passati = min(ora - self._ultimo_giro, 900) if self._ultimo_giro else 0
-            self._ultimo_giro = ora
-            libero, pronto = self.libero(), self.motore_pronto()
-            # Un GB di margine per ripartire, così non accende e spegne di continuo.
-            era_poco = self.a.nota("avviso:spazio") == "si"
-            guasto = libero is None
-            poco = guasto or libero < self.conf.liberi_minimi + (GB if era_poco else 0)
-            if pronto:
+    def tick(self, now):
+        with self.lock:
+            elapsed = min(now - self._last_tick, 900) if self._last_tick else 0
+            self._last_tick = now
+            free, ready = self.free(), self.engine_ready()
+            # One GB of margin before restarting, so it does not keep switching on and off.
+            was_low = self.store.note("alert:space") == "yes"
+            fault = free is None
+            low_space = fault or free < self.conf.min_free + (GB if was_low else 0)
+            if ready:
                 try:
-                    self.motore.ferma(download=poco, tutto=guasto or self.in_pausa(),
-                                      fermi=[s["hash"] for s in self.a.scelte("custodito") if s["pausa"]])
-                    self.motore.limiti(self.conf.upload_kbs(time.localtime(ora).tm_hour), self.conf.peer_massimi,
-                                       self.fonti.preferenze()["download"])
-                    self._aggiorna_custoditi(ora, 0 if poco or self.in_pausa() else passati)
-                    self._firma()
-                    # Fermarlo interrompe la rilettura: quella non vale, si rifà.
-                    self.a.scrivi("UPDATE scelte SET in_controllo=NULL WHERE in_controllo AND (pausa OR ?)", int(guasto or self.in_pausa()))
-                    if not (guasto or self.in_pausa()):
-                        self._ricontrolla(ora)
-                    if not self.in_pausa():
-                        if not poco:
-                            self._rimetti(ora)
-                            self._prendi(ora)
-                        self._valuta_lasci(ora)
-                except (MotoreErrore, OSError) as e:
-                    log.warning("motore: %s", e)
-                    pronto = False
-            self._avvisi(ora, poco, pronto, guasto)
+                    self.engine.stop(download=low_space, everything=fault or self.is_paused(),
+                                     stopped=[s["hash"] for s in self.store.choices("kept") if s["paused"]])
+                    self.engine.limits(self.conf.upload_kbs(time.localtime(now).tm_hour), self.conf.max_peers,
+                                       self.sources.preferences()["download"])
+                    self._update_kept(now, 0 if low_space or self.is_paused() else elapsed)
+                    self._sign()
+                    # Stopping it interrupts the verification: that one does not count and is done again.
+                    self.store.write("UPDATE choices SET verifying=NULL WHERE verifying AND (paused OR ?)", int(fault or self.is_paused()))
+                    if not (fault or self.is_paused()):
+                        self._verify(now)
+                    if not self.is_paused():
+                        if not low_space:
+                            self._restore(now)
+                            self._fetch(now)
+                        self._consider_releases(now)
+                except (EngineError, OSError) as e:
+                    log.warning("engine: %s", e)
+                    ready = False
+            self._alerts(now, low_space, ready, fault)
 
-    def vivi(self):
-        """Lo stato del motore, con quanto manca nella misura di SciOp, che non conta i riempitivi."""
-        byte = {s["hash"]: s["byte"] for s in self.a.scelte("custodito")}
-        return {h: {**t, "mancano": byte.get(h, 0) if t["mancano"] is None else -(-t["mancano"] * min(byte.get(h, t["totale"]), t["totale"]) // t["totale"])
-                    if t.get("totale") else t["mancano"]} for h, t in self.motore.stato().items()}
+    def live(self):
+        """The state of the engine, with what is missing in SciOp's measure, which does not count padding."""
+        size = {s["hash"]: s["size"] for s in self.store.choices("kept")}
+        return {h: {**t, "missing": size.get(h, 0) if t["missing"] is None else -(-t["missing"] * min(size.get(h, t["total"]), t["total"]) // t["total"])
+                    if t.get("total") else t["missing"]} for h, t in self.engine.state().items()}
 
-    def _aggiorna_custoditi(self, ora, passati):
-        stato = self.vivi()
-        self.a.segna_collegati(ora, {h: t.get("peer", 0) for h, t in stato.items()}, ora - TIENI_COLLEGATI)
-        for s in self.a.scelte("custodito"):
-            m = stato.get(s["hash"])
+    def _update_kept(self, now, elapsed):
+        state = self.live()
+        self.store.record_peers(now, {h: t.get("peer", 0) for h, t in state.items()}, now - KEEP_PEERS)
+        for s in self.store.choices("kept"):
+            m = state.get(s["hash"])
             if not m:
                 continue
-            sito = siti.di(s["raccolta"])
-            if sito and sito.peso_a_parole and m.get("totale", 0) > s["byte"] * PESO_TOLLERATO:
-                self.motore.rimuovi(s["hash"])
-                self.a.scrivi("UPDATE scelte SET stato='rinunciato', fine=?, motivo=? WHERE hash=?",
-                              ora, "pesa più di quanto diceva la pagina", s["hash"])
+            site = sites.of(s["collection"])
+            if site and site.approximate_size and m.get("total", 0) > s["size"] * SIZE_TOLERANCE:
+                self.engine.remove(s["hash"])
+                self.store.write("UPDATE choices SET state='given_up', ended=?, reason=? WHERE hash=?",
+                                 now, "larger than the page said", s["hash"])
                 continue
-            if m.get("in_controllo"):  # i numeri cambiano mentre rilegge: valgono alla fine
+            if m.get("verifying"):  # the numbers change while it verifies: they count at the end
                 continue
-            avanza = s["mancano"] is None or m["mancano"] < s["mancano"]
-            completo = s["completo"] or (ora if m["mancano"] == 0 else None)
-            fermo = 0 if avanza or completo else s["fermo"] + (0 if s["pausa"] else passati)
-            self.a.scrivi("UPDATE scelte SET mancano=?, caricati=?, completo=?, fermo=? WHERE hash=?",
-                          m["mancano"], m["caricati"], completo, fermo, s["hash"])
+            advancing = s["missing"] is None or m["missing"] < s["missing"]
+            completed = s["completed"] or (now if m["missing"] == 0 else None)
+            stalled = 0 if advancing or completed else s["stalled"] + (0 if s["paused"] else elapsed)
+            self.store.write("UPDATE choices SET missing=?, uploaded=?, completed=?, stalled=? WHERE hash=?",
+                             m["missing"], m["uploaded"], completed, stalled, s["hash"])
 
-    def _ricontrolla(self, ora):
-        """Rilegge un archivio alla volta: un disco può rovinare i file senza dire niente.
-        Ne comincia uno solo di notte. La prima volta dopo un giorno: se la corrente va via, gli ultimi pezzi possono non essere arrivati sul disco."""
-        stato, custoditi = self.vivi(), self.a.scelte("custodito")
-        if any(t.get("in_controllo") for t in stato.values()):
+    def _verify(self, now):
+        """Verifies one archive at a time: a disk can damage files without saying anything.
+        It starts one only at night. The first time is after a day: if the power goes out, the last pieces may not have reached the disk."""
+        state, kept = self.live(), self.store.choices("kept")
+        if any(t.get("verifying") for t in state.values()):
             return
-        for s in custoditi:
-            if s["in_controllo"] and s["hash"] in stato:
-                danni = ora if stato[s["hash"]]["mancano"] else None
-                if danni:
-                    log.error("file rovinati, li riscarico: %s", s["hash"])
-                self.a.scrivi("UPDATE scelte SET in_controllo=NULL, controllato=?, danni=? WHERE hash=?", ora, danni, s["hash"])
+        for s in kept:
+            if s["verifying"] and s["hash"] in state:
+                damaged = now if state[s["hash"]]["missing"] else None
+                if damaged:
+                    log.error("damaged files, downloading them again: %s", s["hash"])
+                self.store.write("UPDATE choices SET verifying=NULL, verified_at=?, damaged=? WHERE hash=?", now, damaged, s["hash"])
                 return
-        if not self.conf.notte(time.localtime(ora).tm_hour):  # tiene occupato il disco anche per ore
+        if not self.conf.night(time.localtime(now).tm_hour):  # it can keep the disk busy for hours
             return
-        ogni = self.fonti.preferenze()["ricontrollo"] * GIORNO
-        da_fare = [s for s in custoditi if ogni and s["completo"] and not s["pausa"] and s["mancano"] == 0 and s["hash"] in stato
-                   and ora - max(s["completo"], s["controllato"] or 0) >= (ogni if s["controllato"] else min(ogni, GIORNO))]
-        if da_fare:
-            s = min(da_fare, key=lambda s: max(s["completo"], s["controllato"] or 0))
-            self.motore.ricontrolla(s["hash"])
-            self.a.scrivi("UPDATE scelte SET in_controllo=? WHERE hash=?", ora, s["hash"])
+        every = self.sources.preferences()["verify_days"] * DAY
+        due = [s for s in kept if every and s["completed"] and not s["paused"] and s["missing"] == 0 and s["hash"] in state
+               and now - max(s["completed"], s["verified_at"] or 0) >= (every if s["verified_at"] else min(every, DAY))]
+        if due:
+            s = min(due, key=lambda s: max(s["completed"], s["verified_at"] or 0))
+            self.engine.verify(s["hash"])
+            self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
 
-    def _firma(self):
-        """Mette il tuo account Academic Torrents su un torrent per giro, una volta sola per ognuno."""
-        for s in self.a.scelte("custodito"):
-            if self.a.nota("firma:" + s["hash"]) is not None:
+    def _sign(self):
+        """Puts the user's Academic Torrents account on one torrent per tick, only once for each."""
+        for s in self.store.choices("kept"):
+            if self.store.note("sign:" + s["hash"]) is not None:
                 continue
             try:
-                fatto = self.motore.firma(s["hash"])
-            except (MotoreErrore, OSError) as e:  # senza indirizzo nel registro: contiene la chiave
-                log.warning("account non aggiunto: %s", type(e).__name__)
+                done = self.engine.sign(s["hash"])
+            except (EngineError, OSError) as e:  # without the address in the log: it contains the key
+                log.warning("account not added: %s", type(e).__name__)
                 return
-            if fatto is not None:
-                self.a.annota("firma:" + s["hash"], "si" if fatto else "no")
+            if done is not None:
+                self.store.set_note("sign:" + s["hash"], "yes" if done else "no")
             return
 
-    def _rimetti(self, ora):
-        """Se la corrente va via, Transmission può dimenticare un torrent. I file già sul disco li rilegge da solo."""
-        if ora < self._rimetti_dopo:
+    def _restore(self, now):
+        """If the power goes out, Transmission can forget a torrent. It verifies the files already on the disk by itself."""
+        if now < self._restore_after:
             return
-        stato = self.motore.stato()
-        for s in self.a.scelte("custodito"):
-            if s["hash"] in stato or s["pausa"]:
+        state = self.engine.state()
+        for s in self.store.choices("kept"):
+            if s["hash"] in state or s["paused"]:
                 continue
             try:
-                self.motore.aggiungi(s)
-                log.warning("Transmission l'aveva perso, rimesso: %s", s["hash"])
-            except (MotoreErrore, OSError) as e:
-                log.warning("perso e non rimesso, riprovo tra un'ora: %s", e)
-                self._rimetti_dopo = ora + ORA
+                self.engine.add(s)
+                log.warning("Transmission had lost it, added again: %s", s["hash"])
+            except (EngineError, OSError) as e:
+                log.warning("lost and not added again, trying in an hour: %s", e)
+                self._restore_after = now + HOUR
 
-    def _prendi(self, ora):
-        if not self.dati_freschi(ora):
+    def _fetch(self, now):
+        if not self.fresh_data(now):
             return
-        if self.conf.automatico:
-            self.a.scrivi("UPDATE scelte SET stato='approvato', dal=? WHERE stato='proposto'", ora)
-        adesso = {t["hash"]: t for t in self.ammessi()}
-        for s in self.a.scelte("approvato"):
-            t = adesso.get(s["hash"])
-            if t and t["seeder"] and self._entra(t["byte"], self.conf, *self._impegni("custodito")):
+        if self.conf.automatic:
+            self.store.write("UPDATE choices SET state='approved', since=? WHERE state='proposed'", now)
+        latest = {t["hash"]: t for t in self.allowed()}
+        for s in self.store.choices("approved"):
+            t = latest.get(s["hash"])
+            if t and t["seeders"] and self._fits(t["size"], self.conf, *self._commitments("kept")):
                 try:
-                    self.motore.aggiungi(s)
-                except (MotoreErrore, OSError) as e:  # uno storto non blocca gli altri, riprovo al prossimo giro
-                    log.warning("non aggiunto: %s", e)
+                    self.engine.add(s)
+                except (EngineError, OSError) as e:  # a bad one does not block the others, it is tried again at the next tick
+                    log.warning("not added: %s", e)
                     continue
-                self.a.scrivi("UPDATE scelte SET stato='custodito', dal=? WHERE hash=?", ora, s["hash"])
+                self.store.write("UPDATE choices SET state='kept', since=? WHERE hash=?", now, s["hash"])
 
-    def altri_custodi(self, s, ora):
-        """Copie complete oltre alla mia, dall'ultima lettura. None se non lo so."""
-        storia = self.a.storia(s["hash"], ora - self.fresca())
-        if not storia or storia[-1]["seeder"] is None or storia[-1]["ts"] != self.a.ultima_lettura()["ts"]:
+    def other_keepers(self, s, now):
+        """Complete copies besides this one, from the last reading. None if unknown."""
+        history = self.store.history(s["hash"], now - self.max_age())
+        if not history or history[-1]["seeders"] is None or history[-1]["ts"] != self.store.last_reading()["ts"]:
             return None
-        return max(0, storia[-1]["seeder"] - (1 if s["completo"] else 0))
+        return max(0, history[-1]["seeders"] - (1 if s["completed"] else 0))
 
-    def copie_confermate(self, s, ora):
-        """Copie oltre alla mia dette dalle fonti E da almeno due tracker: uno solo può gonfiare. None se non lo so."""
-        altri = self.altri_custodi(s, ora)
-        if altri is None:
+    def confirmed_copies(self, s, now):
+        """Copies besides this one according to the sources AND at least two trackers: a single one can inflate. None if unknown."""
+        others = self.other_keepers(s, now)
+        if others is None:
             return None
         try:
-            viste = self.motore.copie(s["hash"])
-        except (MotoreErrore, OSError) as e:
-            log.warning("copie non controllate: %s", e)
+            seen = self.engine.copies(s["hash"])
+        except (EngineError, OSError) as e:
+            log.warning("copies not checked: %s", e)
             return None
-        if not viste:
+        if not seen:
             return None
-        seconda = viste[-2:][0]  # la seconda più alta, o l'unica
-        return min(altri, max(0, seconda - (1 if s["completo"] else 0)))
+        second = seen[-2:][0]  # the second highest, or the only one
+        return min(others, max(0, second - (1 if s["completed"] else 0)))
 
-    def _confermato(self, s, ora):
-        """L'ultimo controllo prima di lasciare, dopo puo_andare."""
-        p = self.fonti.preferenze()
-        if p["seed"] == "obiettivo" and not p["tieni_rari"]:
+    def _confirmed(self, s, now):
+        """The last check before releasing, after can_go."""
+        p = self.sources.preferences()
+        if p["seed"] == "goal" and not p["keep_rare"]:
             return True
-        soglia = p["altre_copie"] if p["seed"] == "servono" else 3
-        if not self._tocca_a_me(s, soglia, ora):
+        threshold = p["safe_copies"] if p["seed"] == "needed" else 3
+        if not self._my_turn(s, threshold, now):
             return False
-        copie = self.copie_confermate(s, ora)
-        return copie is not None and copie >= soglia
+        copies = self.confirmed_copies(s, now)
+        return copies is not None and copies >= threshold
 
-    def _tocca_a_me(self, s, soglia, ora):
-        """Un sorteggio a ogni lettura. Tanti Custode vedono le stesse copie: se uscissero tutti, l'archivio tornerebbe
-        raro. Meno copie ci sono in più, meno è probabile uscire: così escono pochi per volta e poi si fermano."""
-        altri = self.altri_custodi(s, ora)
-        if altri is None:
+    def _my_turn(self, s, threshold, now):
+        """A draw at every reading. Many Lastcopy installations see the same copies: if they all left, the archive would become
+        rare again. The fewer the surplus copies, the less likely it is to leave: so a few leave at a time and then they stop."""
+        others = self.other_keepers(s, now)
+        if others is None:
             return False
-        di_troppo = (altri + 1 - soglia) / (altri + 1)
-        return self.sorte(f"uscita {s['hash']} {self.a.ultima_lettura()['ts']}") < di_troppo * self.ogni_lettura() / USCITA
+        surplus = (others + 1 - threshold) / (others + 1)
+        return self.chance(f"exit {s['hash']} {self.store.last_reading()['ts']}") < surplus * self.reading_interval() / EXIT_TIME
 
-    def al_sicuro(self, s, ora):
-        p = self.fonti.preferenze()
-        if not s["completo"] or ora - s["completo"] < p["custodia_minima"] * GIORNO or self.altri_custodi(s, ora) is None:
+    def is_safe(self, s, now):
+        p = self.sources.preferences()
+        if not s["completed"] or now - s["completed"] < p["min_keep_days"] * DAY or self.other_keepers(s, now) is None:
             return False
-        storia = self.a.storia(s["hash"], ora - p["giorni_sicuro"] * GIORNO)
-        attese = p["giorni_sicuro"] * GIORNO / self.ogni_lettura()  # qualcuna può mancare, il 30%
-        return (len(storia) >= attese * 0.7
-                and all(x["seeder"] is not None and x["seeder"] - 1 >= p["altre_copie"] for x in storia))
+        history = self.store.history(s["hash"], now - p["safe_days"] * DAY)
+        expected = p["safe_days"] * DAY / self.reading_interval()  # some may be missing, 30%
+        return (len(history) >= expected * 0.7
+                and all(x["seeders"] is not None and x["seeders"] - 1 >= p["safe_copies"] for x in history))
 
-    def puo_andare(self, s, ora):
-        """Se proporre di lasciarlo, secondo la modalità di condivisione scelta nella pagina."""
-        p = self.fonti.preferenze()
-        if p["seed"] == "servono":
-            return self.al_sicuro(s, ora)
-        if p["seed"] == "sempre" or not s["completo"] or s["caricati"] < p["obiettivo"] * s["byte"]:
+    def can_go(self, s, now):
+        """Whether to propose releasing it, according to the sharing mode chosen on the page."""
+        p = self.sources.preferences()
+        if p["seed"] == "needed":
+            return self.is_safe(s, now)
+        if p["seed"] == "always" or not s["completed"] or s["uploaded"] < p["goal"] * s["size"]:
             return False
-        altri = self.altri_custodi(s, ora)
-        return not p["tieni_rari"] or (altri is not None and altri >= 3)
+        others = self.other_keepers(s, now)
+        return not p["keep_rare"] or (others is not None and others >= 3)
 
-    def _valuta_lasci(self, ora):
-        per_spazio = {s["hash"] for s in self.da_lasciare(ora)}
-        for s in self.a.scelte("custodito"):
-            if s["si_lascio"] and (s["hash"] in per_spazio or self.puo_andare(s, ora)):
-                self._lascia(s, ora, "lasciato", da_solo=False)
+    def _consider_releases(self, now):
+        for_space = {s["hash"] for s in self.to_release(now)}
+        for s in self.store.choices("kept"):
+            if s["release_ok"] and (s["hash"] in for_space or self.can_go(s, now)):
+                self._release(s, now, "released", on_its_own=False)
                 continue
-            if s["si_lascio"]:  # il motivo non c'è più, quindi nemmeno il sì
-                self.a.scrivi("UPDATE scelte SET si_lascio=0 WHERE hash=?", s["hash"])
-            if not s["completo"] and s["fermo"] >= self.fonti.preferenze()["fermo_massimo"] * GIORNO:
-                self._lascia(s, ora, "rinunciato")
-            elif self.puo_andare(s, ora):
-                # Una domanda già fatta resta: i tracker vanno e vengono, e l'avviso ripartirebbe ogni volta.
-                if (self.conf.automatico or not s["chiede_lascio"]) and not self._confermato(s, ora):
+            if s["release_ok"]:  # the reason is gone, and so is the agreement
+                self.store.write("UPDATE choices SET release_ok=0 WHERE hash=?", s["hash"])
+            if not s["completed"] and s["stalled"] >= self.sources.preferences()["max_stall_days"] * DAY:
+                self._release(s, now, "given_up")
+            elif self.can_go(s, now):
+                # A question already asked stays: trackers come and go, and the alert would fire again every time.
+                if (self.conf.automatic or not s["asks_release"]) and not self._confirmed(s, now):
                     continue
-                if self.conf.automatico:
-                    self._lascia(s, ora, "lasciato")
+                if self.conf.automatic:
+                    self._release(s, now, "released")
                 else:
-                    self.a.scrivi("UPDATE scelte SET chiede_lascio=1 WHERE hash=?", s["hash"])
-            elif s["chiede_lascio"]:
-                self.a.scrivi("UPDATE scelte SET chiede_lascio=0 WHERE hash=?", s["hash"])
+                    self.store.write("UPDATE choices SET asks_release=1 WHERE hash=?", s["hash"])
+            elif s["asks_release"]:
+                self.store.write("UPDATE choices SET asks_release=0 WHERE hash=?", s["hash"])
 
-    def _lascia(self, s, ora, stato, da_solo=True):
-        cambi = self.a.una("SELECT COUNT(*) n FROM scelte WHERE stato IN ('lasciato','rinunciato') AND fine>?",
-                           ora - GIORNO)["n"]
-        if cambi or not self.motore_pronto():
+    def _release(self, s, now, state, on_its_own=True):
+        changes = self.store.one("SELECT COUNT(*) n FROM choices WHERE state IN ('released','given_up') AND ended>?",
+                                 now - DAY)["n"]
+        if changes or not self.engine_ready():
             return False
-        if da_solo and s["completo"]:
-            altri = self.copie_confermate(s, ora)
-            if altri is None or altri < 3:  # sarei tra le ultime 3 copie complete
+        if on_its_own and s["completed"]:
+            others = self.confirmed_copies(s, now)
+            if others is None or others < 3:  # this would be one of the last 3 complete copies
                 return False
         try:
-            self.motore.rimuovi(s["hash"])
-        except (MotoreErrore, OSError) as e:
-            log.warning("non lasciato: %s", e)
+            self.engine.remove(s["hash"])
+        except (EngineError, OSError) as e:
+            log.warning("not released: %s", e)
             return False
-        self.a.scrivi("UPDATE scelte SET stato=?, fine=?, chiede_lascio=0 WHERE hash=?", stato, ora, s["hash"])
+        self.store.write("UPDATE choices SET state=?, ended=?, asks_release=0 WHERE hash=?", state, now, s["hash"])
         return True
 
-    def senza_copia(self, ora):
-        """True se lo storico non viene copiato da giorni."""
-        da = self.ultima_copia() or self.a.una("SELECT MIN(ts) ts FROM letture")["ts"]
-        return da is not None and ora - da > COPIA_VECCHIA
+    def lacks_backup(self, now):
+        """True if the history has not been backed up for days."""
+        last = self.last_backup() or self.store.one("SELECT MIN(ts) ts FROM readings")["ts"]
+        return last is not None and now - last > OLD_BACKUP
 
-    # ---------- avvisi: solo frasi fisse, mai nomi ----------
-    def _avvisi(self, ora, poco, pronto, guasto):
-        if not self.fonti.preferenze()["avvisi"]:
+    # ---------- alerts: only fixed sentences, never names ----------
+    def _alerts(self, now, low_space, ready, fault):
+        if not self.sources.preferences()["alerts"]:
             return
-        u = self.a.ultima_lettura()
-        self._una_volta("disco", guasto, "Custode: il disco non risponde, è tutto fermo")
-        self._una_volta("errori_disco", self.errori_disco() > 0, "Custode: il disco ha segnato degli errori, va controllato")
-        self._una_volta("copia", not guasto and self.senza_copia(ora), "Custode: lo storico non viene copiato da tre giorni")
-        self._una_volta("danni", bool(self.a.una("SELECT 1 x FROM scelte WHERE stato='custodito' AND danni AND mancano>0")),
-                        "Custode: ho trovato dei file rovinati, li sto riscaricando")
-        self._una_volta("spazio", poco and not guasto, "Custode: poco spazio sul disco, niente download")
-        self._una_volta("sciop", bool(u) and ora - u["ts"] > GIORNO, "Custode: SciOp non risponde da un giorno")
-        if self.motore.configurato:
-            self._una_volta("vpn", not pronto and not guasto, "Custode: il download non risponde, è tutto fermo")
-        if self.a.una("SELECT 1 x FROM scelte WHERE stato='proposto' AND avvisato=0"):
-            if self._avvisa("Custode: c'è una scelta da guardare"):
-                self.a.scrivi("UPDATE scelte SET avvisato=1 WHERE stato='proposto'")
-        self._una_volta("lascio", bool(self.da_lasciare(ora) or self.a.una(
-                            "SELECT 1 x FROM scelte WHERE stato='custodito' AND chiede_lascio")),
-                        "Custode: c'è una scelta da guardare")
+        u = self.store.last_reading()
+        self._once("disk", fault, "Lastcopy: the disk is not responding, everything is stopped")
+        self._once("disk_errors", self.disk_errors() > 0, "Lastcopy: the disk has recorded errors, please check it")
+        self._once("backup", not fault and self.lacks_backup(now), "Lastcopy: the history has not been backed up for three days")
+        self._once("damaged", bool(self.store.one("SELECT 1 x FROM choices WHERE state='kept' AND damaged AND missing>0")),
+                   "Lastcopy: I found damaged files, downloading them again")
+        self._once("space", low_space and not fault, "Lastcopy: low disk space, downloads stopped")
+        self._once("sciop", bool(u) and now - u["ts"] > DAY, "Lastcopy: SciOp has not responded for a day")
+        if self.engine.configured:
+            self._once("vpn", not ready and not fault, "Lastcopy: the download service is not responding, everything is stopped")
+        if self.store.one("SELECT 1 x FROM choices WHERE state='proposed' AND notified=0"):
+            if self._alert("Lastcopy: there is a choice to look at"):
+                self.store.write("UPDATE choices SET notified=1 WHERE state='proposed'")
+        self._once("release", bool(self.to_release(now) or self.store.one(
+                            "SELECT 1 x FROM choices WHERE state='kept' AND asks_release")),
+                   "Lastcopy: there is a choice to look at")
 
-    def _una_volta(self, chiave, attivo, testo):
-        gia = self.a.nota("avviso:" + chiave) == "si"
-        if attivo and not gia and self._avvisa(testo):
-            self.a.annota("avviso:" + chiave, "si")
-        elif not attivo and gia:
-            self.a.annota("avviso:" + chiave, "no")
+    def _once(self, key, active, text):
+        already = self.store.note("alert:" + key) == "yes"
+        if active and not already and self._alert(text):
+            self.store.set_note("alert:" + key, "yes")
+        elif not active and already:
+            self.store.set_note("alert:" + key, "no")

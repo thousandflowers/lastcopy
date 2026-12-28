@@ -1,33 +1,33 @@
 [Unit]
-Description=Custode: scarica e condivide (Transmission separato)
+Description=Lastcopy: downloads and shares (its own Transmission)
 After=network-online.target
 Wants=network-online.target
-# Senza il disco USB non parte: non deve riempire la scheda SD.
-RequiresMountsFor=@DISCO@
-ConditionPathIsMountPoint=@DISCO@
+# Does not start without the USB disk: it must not fill the SD card.
+RequiresMountsFor=@DISK@
+ConditionPathIsMountPoint=@DISK@
 
 [Service]
-User=custode
-# Se la corrente va via, un .torrent appena aggiunto può restare vuoto, e Transmission non lo riscriverebbe più.
-ExecStartPre=-/usr/bin/find /var/lib/custode-scarica/torrents -name "*.torrent" -size 0 -delete
-ExecStart=/usr/bin/transmission-daemon -f -g /var/lib/custode-scarica
+User=lastcopy
+# If the power goes out, a .torrent just added can be left empty, and Transmission would never write it again.
+ExecStartPre=-/usr/bin/find /var/lib/lastcopy-download/torrents -name "*.torrent" -size 0 -delete
+ExecStart=/usr/bin/transmission-daemon -f -g /var/lib/lastcopy-download
 Restart=always
 RestartSec=30
 TimeoutStopSec=60
-StateDirectory=custode-scarica
+StateDirectory=lastcopy-download
 StateDirectoryMode=0700
-RuntimeDirectory=custode-scarica
+RuntimeDirectory=lastcopy-download
 RuntimeDirectoryMode=0700
-# Può scrivere solo nella cartella di Custode: film e altro sono in sola lettura.
+# It can write only in Lastcopy's folder: films and everything else are read-only.
 ProtectSystem=strict
-ReadWritePaths=@DISCO@/custode
+ReadWritePaths=@DISK@/lastcopy
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
-# Gli altri programmi vengono prima.
+# Other programs come first.
 MemoryHigh=180M
 MemoryMax=240M
 CPUWeight=20
@@ -36,5 +36,5 @@ IOSchedulingClass=idle
 OOMScoreAdjust=900
 
 [Install]
-# Anche dal disco: se lo stacchi e lo riattacchi, riparte da solo.
-WantedBy=multi-user.target @MONTAGGIO@
+# From the disk too: if you unplug it and plug it back in, it restarts by itself.
+WantedBy=multi-user.target @MOUNT@

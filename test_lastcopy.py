@@ -1,4 +1,4 @@
-"""python3 -m unittest -v   (dati finti, niente rete esterna)"""
+"""python3 -m unittest -v   (fake data, no outside network)"""
 import ast
 import html.parser
 import base64
@@ -22,237 +22,237 @@ from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import academic
-import argomenti
-import chiave
-import copia
-import custode
-import disco
-import prepara
+import topics
+import account
+import backup
+import lastcopy
+import disk
+import prepare
 import sciop
-import siti
-import stato
+import sites
+import state
 import tracker
-from argomenti import ARGOMENTI
-from archivio import Archivio
-from fonti import ordina
-import lingue
-from lingue import LINGUE, PAROLE
-from cervello import GIORNO, ORA, Cervello
-from config import GB, ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
-from riempitivi import libera
-from motore import MotoreErrore, SenzaVPN, Transmission, annuncio_personale, scarica_torrent
-from web import crea_server
+from topics import TOPICS
+from store import Store
+from sources import rank
+import languages
+from languages import LANGUAGES, PHRASES
+from brain import DAY, HOUR, Brain
+from config import GB, ConfigError, read_home, read_conf, read_secrets
+from padding import free_up
+from engine import EngineError, NoVPN, Transmission, personal_announce, fetch_torrent
+from web import create_server
 
-QUI = os.path.dirname(os.path.abspath(__file__))
-CONF = leggi_conf(f"{QUI}/custode.conf")
-RACC = "chronicling-america"
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONF = read_conf(f"{HERE}/lastcopy.conf")
+COLL = "chronicling-america"
 T0 = 1_800_000_000
 
 
-def up(h, seeder, gb=1, attesa=0, raccolta=RACC, **altro):
-    return {"hash": h, "corto": h, "raccolta": raccolta, "nome": "nome-" + h, "byte": int(gb * GB),
-            "seeder": seeder, "attesa": attesa, "valido": True, **altro}
+def up(h, seeders, gb=1, waiting=0, collection=COLL, **other):
+    return {"hash": h, "short": h, "collection": collection, "name": "name-" + h, "size": int(gb * GB),
+            "seeders": seeders, "waiting": waiting, "valid": True, **other}
 
 
-def valori(totale=200, liberi=50, torrent=80):
-    return {"massimo_totale": str(totale), "liberi_minimi": str(liberi), "massimo_per_torrent": str(torrent)}
+def values(total=200, free=50, torrent=80):
+    return {"max_total": str(total), "min_free": str(free), "max_per_torrent": str(torrent)}
 
 
-class MotoreFinto:
-    configurato = True
+class FakeEngine:
+    configured = True
     vpn = True
 
     def __init__(self):
-        self.su, self.dentro, self.tolti, self.fermi = True, {}, [], None
+        self.up, self.inside, self.removed, self.stopped = True, {}, [], None
 
-    def pronto(self):
-        return self.su
+    def ready(self):
+        return self.up
 
-    def aggiungi(self, s):
-        if not self.su:
-            raise MotoreErrore("giù")
-        self.dentro[s["hash"]] = {"mancano": s["byte"], "caricati": 0}
+    def add(self, s):
+        if not self.up:
+            raise EngineError("down")
+        self.inside[s["hash"]] = {"missing": s["size"], "uploaded": 0}
 
-    def rimuovi(self, h):
-        if not self.su:
-            raise MotoreErrore("giù")
-        del self.dentro[h]
-        self.tolti.append(h)
+    def remove(self, h):
+        if not self.up:
+            raise EngineError("down")
+        del self.inside[h]
+        self.removed.append(h)
 
-    def stato(self):
-        return self.dentro
+    def state(self):
+        return self.inside
 
-    def ferma(self, download, tutto, fermi=()):
-        self.fermi, self.a_mano = (download, tutto), list(fermi)
+    def stop(self, download, everything, stopped=()):
+        self.stopped, self.by_hand = (download, everything), list(stopped)
 
-    def limiti(self, kbs, peer, download=0):
-        self.lim, self.giu = (kbs, peer), download
+    def limits(self, kbs, peer, download=0):
+        self.limits_set, self.down = (kbs, peer), download
 
-    def firma(self, h):
-        self.firmati = getattr(self, "firmati", []) + [h]
-        return self.risposta_firma
+    def sign(self, h):
+        self.signed = getattr(self, "signed", []) + [h]
+        return self.sign_response
 
-    risposta_firma = None
-    viste = [50, 50]  # copie complete dette dai tracker
+    sign_response = None
+    seen = [50, 50]  # complete copies reported by the trackers
 
-    def copie(self, h):
-        return self.viste
+    def copies(self, h):
+        return self.seen
 
-    def ricontrolla(self, h):
-        self.riletti = getattr(self, "riletti", []) + [h]
-        self.dentro[h]["in_controllo"] = True
+    def verify(self, h):
+        self.verified = getattr(self, "verified", []) + [h]
+        self.inside[h]["verifying"] = True
 
-    def raggiungibile(self):
-        self.controlli = getattr(self, "controlli", 0) + 1
-        return self.da_fuori
+    def reachable(self):
+        self.checks = getattr(self, "checks", 0) + 1
+        return self.from_outside
 
-    da_fuori = {"porta": 51414, "ipv4": False, "ipv6": True}
+    from_outside = {"port": 51414, "ipv4": False, "ipv6": True}
 
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.libero = 500 * GB
-        self.avvisi = []
-        self.m = MotoreFinto()
-        self.cv = self.nuovo(self.m)
+        self.free = 500 * GB
+        self.alerts = []
+        self.m = FakeEngine()
+        self.brain = self.new(self.m)
 
-    def nuovo(self, motore, conf=CONF):
-        a = Archivio(":memory:")
+    def new(self, engine, conf=CONF):
+        a = Store(":memory:")
         self.addCleanup(a.db.close)
-        cv = Cervello(a, motore, lambda t: self.avvisi.append(t) or True, lambda: (self.libero, 1000 * GB), conf)
-        cv.sorte = lambda cosa: 0  # niente caso: l'ordine e i tempi sono quelli esatti. Il caso si prova in ACaso
-        return cv
+        brain = Brain(a, engine, lambda t: self.alerts.append(t) or True, lambda: (self.free, 1000 * GB), conf)
+        brain.chance = lambda what: 0  # no chance: order and times are the exact ones. Chance is tested in ByChance
+        return brain
 
-    def letture(self, *giri, da=T0, cv=None):
-        """Una lettura ogni 6 ore. Restituisce l'ora dell'ultima."""
-        for i, uploads in enumerate(giri):
-            ora = da + i * 6 * ORA
-            (cv or self.cv).lettura_riuscita(ora, uploads, [])
-        return ora
+    def readings(self, *rounds, start=T0, brain=None):
+        """One reading every 6 hours. Returns the time of the last one."""
+        for i, uploads in enumerate(rounds):
+            now = start + i * 6 * HOUR
+            (brain or self.brain).reading_done(now, uploads, [])
+        return now
 
-    def scelti(self, *stati):
-        return [s["hash"] for s in self.cv.a.scelte(*(stati or ("proposto",)))]
+    def chosen(self, *states):
+        return [s["hash"] for s in self.brain.store.choices(*(states or ("proposed",)))]
 
-    def custodisci(self, h="a", seeder=2):
-        ora = self.letture(*[[up(h, seeder)]] * 5)
-        self.cv.comando("approva", h, ora)
-        self.cv.giro(ora)
-        self.assertEqual(self.scelti("custodito"), [h])
-        return ora
+    def keep(self, h="a", seeders=2):
+        now = self.readings(*[[up(h, seeders)]] * 5)
+        self.brain.command("approve", h, now)
+        self.brain.tick(now)
+        self.assertEqual(self.chosen("kept"), [h])
+        return now
 
 
-class SpazioFinito(Base):
-    def test_rispetta_totale_e_singolo(self):
-        giro = [up("grande", 1, 81)] + [up(f"t{i}", 1, 70) for i in range(4)]
-        self.letture(*[giro] * 5)
-        self.assertEqual(self.scelti(), ["t0", "t1"])  # 140 GB, il terzo sforerebbe i 200
-        self.assertEqual([t["hash"] for t in self.cv.troppo_grandi()], ["grande"])
+class NoSpaceLeft(Base):
+    def test_respects_total_and_single_limits(self):
+        tick = [up("large", 1, 81)] + [up(f"t{i}", 1, 70) for i in range(4)]
+        self.readings(*[tick] * 5)
+        self.assertEqual(self.chosen(), ["t0", "t1"])  # 140 GB, the third would exceed 200
+        self.assertEqual([t["hash"] for t in self.brain.too_large()], ["large"])
 
-    def test_avanza_spazio_e_lo_riempie_con_i_piccoli(self):
-        self.letture(*[[up("a", 1, 80, 9), up("b", 1, 80, 8), up("c", 1, 70, 7), up("d", 3, 30, 1)]] * 5)
-        self.assertEqual(self.scelti(), ["a", "b", "d"])
+    def test_fills_leftover_space_with_small_ones(self):
+        self.readings(*[[up("a", 1, 80, 9), up("b", 1, 80, 8), up("c", 1, 70, 7), up("d", 3, 30, 1)]] * 5)
+        self.assertEqual(self.chosen(), ["a", "b", "d"])
 
-    def test_conta_cio_che_deve_ancora_arrivare(self):
-        self.libero = 60 * GB
-        ora = self.letture(*[[up("a", 1, 6), up("b", 2, 6)]] * 5)
-        self.assertEqual(self.scelti(), ["a"])
-        self.cv.comando("approva", "a", ora)
-        self.cv.giro(ora)
-        self.cv.proponi(ora)
-        self.assertEqual((self.scelti("custodito"), self.scelti()), (["a"], []))
+    def test_counts_what_is_still_to_arrive(self):
+        self.free = 60 * GB
+        now = self.readings(*[[up("a", 1, 6), up("b", 2, 6)]] * 5)
+        self.assertEqual(self.chosen(), ["a"])
+        self.brain.command("approve", "a", now)
+        self.brain.tick(now)
+        self.brain.propose(now)
+        self.assertEqual((self.chosen("kept"), self.chosen()), (["a"], []))
 
-    def test_sotto_il_minimo_ferma_solo_i_download_e_avvisa_una_volta(self):
-        ora = self.custodisci()
-        self.libero = 49 * GB
-        self.cv.giro(ora + 300)
-        self.cv.giro(ora + 600)
-        self.assertEqual(self.m.fermi, (True, False))
-        self.assertEqual(sum("poco spazio" in t for t in self.avvisi), 1)
-        self.assertEqual(self.m.tolti, [])
-        self.libero = 52 * GB
-        self.cv.giro(ora + 900)
-        self.assertEqual(self.m.fermi, (False, False))
+    def test_below_the_minimum_stops_only_downloads_and_alerts_once(self):
+        now = self.keep()
+        self.free = 49 * GB
+        self.brain.tick(now + 300)
+        self.brain.tick(now + 600)
+        self.assertEqual(self.m.stopped, (True, False))
+        self.assertEqual(sum("low disk space" in t for t in self.alerts), 1)
+        self.assertEqual(self.m.removed, [])
+        self.free = 52 * GB
+        self.brain.tick(now + 900)
+        self.assertEqual(self.m.stopped, (False, False))
 
-    def test_spazio_finito_dopo_approva_non_aggiunge(self):
-        ora = self.letture(*[[up("a", 1, 5)]] * 5)
-        self.cv.comando("approva", "a", ora)
-        self.libero = 54 * GB
-        self.cv.giro(ora)
-        self.assertEqual(self.m.dentro, {})
+    def test_no_space_after_approval_adds_nothing(self):
+        now = self.readings(*[[up("a", 1, 5)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.free = 54 * GB
+        self.brain.tick(now)
+        self.assertEqual(self.m.inside, {})
 
-    def test_approvati_in_eccesso_entrano_quelli_che_ci_stanno(self):
-        ora = self.letture(*[[up("a", 1, 80), up("b", 1, 80)]] * 5)
+    def test_of_too_many_approved_those_that_fit_go_in(self):
+        now = self.readings(*[[up("a", 1, 80), up("b", 1, 80)]] * 5)
         for h in "ab":
-            self.cv.comando("approva", h, ora)
-        self.cv.salva_impostazioni(valori(100), ora)
-        self.assertEqual((self.scelti("custodito"), self.scelti("approvato")), (["a"], ["b"]))
+            self.brain.command("approve", h, now)
+        self.brain.save_settings(values(100), now)
+        self.assertEqual((self.chosen("kept"), self.chosen("approved")), (["a"], ["b"]))
 
-    def test_disco_staccato(self):
-        def via():
+    def test_disk_unplugged(self):
+        def gone():
             raise OSError
-        self.cv._spazio = via
-        self.letture(*[[up("a", 1)]] * 5)
-        self.assertEqual(self.scelti(), [])
+        self.brain._space = gone
+        self.readings(*[[up("a", 1)]] * 5)
+        self.assertEqual(self.chosen(), [])
 
 
-class SaluteDisco(Base):
-    def finto(self, opzioni="rw", numero="8:1", c_e=True, errori=None, dove="/srv/storage"):
+class DiskHealth(Base):
+    def fake(self, options="rw", number="8:1", present=True, errors=None, where="/srv/storage"):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        def scrivi(nome, testo):
-            os.makedirs(os.path.dirname(d.name + nome), exist_ok=True)
-            with open(d.name + nome, "w", encoding="utf-8") as f:
-                f.write(testo)
-        scrivi("/proc/self/mountinfo", "20 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n"
-               f"564 530 {numero} / {dove} ro,nosuid shared:370 master:212 - ext4 /dev/sda1 {opzioni}\n")
-        if c_e:
-            scrivi("/sys/dev/block/8:1", "")
-        if errori is not None:
-            scrivi("/sys/fs/ext4/sda1/errors_count", f"{errori}\n")
+        def write(name, text):
+            os.makedirs(os.path.dirname(d.name + name), exist_ok=True)
+            with open(d.name + name, "w", encoding="utf-8") as f:
+                f.write(text)
+        write("/proc/self/mountinfo", "20 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n"
+              f"564 530 {number} / {where} ro,nosuid shared:370 master:212 - ext4 /dev/sda1 {options}\n")
+        if present:
+            write("/sys/dev/block/8:1", "")
+        if errors is not None:
+            write("/sys/fs/ext4/sda1/errors_count", f"{errors}\n")
         return d.name
 
-    def test_guasto(self):
+    def test_fault(self):
         q = "/srv/storage"
-        self.assertIsNone(disco.guasto(q, self.finto()))  # il servizio lo vede in sola lettura: è normale
-        self.assertIsNone(disco.guasto(q, self.finto(numero="0:44", c_e=False)))
-        self.assertIsNone(disco.guasto("/srv/a b", self.finto(dove="/srv/a\\040b")))
-        self.assertEqual(disco.guasto(q, self.finto(dove="/srv/altro")), "non è montato")
-        self.assertEqual(disco.guasto(q, self.finto(c_e=False)), "è stato staccato")
-        for opzioni in ("ro,errors=remount-ro", "rw,errors=remount-ro,emergency_ro"):
-            self.assertIn("sola lettura", disco.guasto(q, self.finto(opzioni=opzioni)))
+        self.assertIsNone(disk.fault(q, self.fake()))  # the service sees it read-only: that is normal
+        self.assertIsNone(disk.fault(q, self.fake(number="0:44", present=False)))
+        self.assertIsNone(disk.fault("/srv/a b", self.fake(where="/srv/a\\040b")))
+        self.assertEqual(disk.fault(q, self.fake(where="/srv/other")), "is not mounted")
+        self.assertEqual(disk.fault(q, self.fake(present=False)), "was unplugged")
+        for options in ("ro,errors=remount-ro", "rw,errors=remount-ro,emergency_ro"):
+            self.assertIn("read-only", disk.fault(q, self.fake(options=options)))
 
-    def test_errori(self):
-        self.assertEqual([disco.errori("/srv/storage", self.finto(errori=n)) for n in (None, 0, 3)], [0, 0, 3])
-        self.assertEqual(disco.errori("/srv/altro", self.finto(errori=3)), 0)
+    def test_errors(self):
+        self.assertEqual([disk.errors("/srv/storage", self.fake(errors=n)) for n in (None, 0, 3)], [0, 0, 3])
+        self.assertEqual(disk.errors("/srv/other", self.fake(errors=3)), 0)
 
-    def test_ferma_tutto_e_avvisa_con_la_frase_giusta(self):
-        ora = self.custodisci()
-        self.cv._spazio = lambda: (_ for _ in ()).throw(OSError("il disco è stato staccato"))
-        self.avvisi.clear()
+    def test_stops_everything_and_alerts_with_the_right_sentence(self):
+        now = self.keep()
+        self.brain._space = lambda: (_ for _ in ()).throw(OSError("the disk was unplugged"))
+        self.alerts.clear()
         for i in (1, 2):
-            self.cv.giro(ora + i * 300)
-        self.assertEqual((self.m.fermi, self.avvisi), ((True, True), ["Custode: il disco non risponde, è tutto fermo"]))
-        self.cv._spazio = lambda: (500 * GB, 1000 * GB)
-        self.cv.errori_disco = lambda: 2
-        self.cv.giro(ora + 900)
-        self.assertEqual((self.m.fermi, self.avvisi[1:]), ((False, False), ["Custode: il disco ha segnato degli errori, va controllato"]))
-        self.assertEqual(stato.costruisci(self.cv, ora + 900)["errori_disco"], 2)
+            self.brain.tick(now + i * 300)
+        self.assertEqual((self.m.stopped, self.alerts), ((True, True), ["Lastcopy: the disk is not responding, everything is stopped"]))
+        self.brain._space = lambda: (500 * GB, 1000 * GB)
+        self.brain.disk_errors = lambda: 2
+        self.brain.tick(now + 900)
+        self.assertEqual((self.m.stopped, self.alerts[1:]), ((False, False), ["Lastcopy: the disk has recorded errors, please check it"]))
+        self.assertEqual(state.build(self.brain, now + 900)["disk_errors"], 2)
 
 
-class ApiSpenta(Base):
-    def test_errore_chiaro_se_non_risponde(self):
-        with self.assertRaises(sciop.SciopErrore):
-            sciop.leggi("http://127.0.0.1:9", pausa=0)
+class ApiDown(Base):
+    def test_clear_error_if_it_does_not_answer(self):
+        with self.assertRaises(sciop.SciopError):
+            sciop.read("http://127.0.0.1:9", delay=0)
 
-    def test_lettura_a_meta_o_rotta_scartata(self):
-        risposte = {"meta": {"items": [], "pages": 1, "total": 50}, "rotta": {"boh": 1}}
+    def test_partial_or_broken_reading_is_discarded(self):
+        answers = {"partial": {"items": [], "pages": 1, "total": 50}, "broken": {"whatever": 1}}
 
         class Api(BaseHTTPRequestHandler):
             def do_GET(self):
-                dati = json.dumps(risposte[self.path.split("/")[1]]).encode()
+                data = json.dumps(answers[self.path.split("/")[1]]).encode()
                 self.send_response(200)
                 self.end_headers()
-                self.wfile.write(dati)
+                self.wfile.write(data)
 
             def log_message(self, *a):
                 pass
@@ -260,261 +260,261 @@ class ApiSpenta(Base):
         threading.Thread(target=s.serve_forever, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
-        for caso in risposte:
-            with self.subTest(caso), self.assertRaises(sciop.SciopErrore):
-                sciop.leggi(f"http://127.0.0.1:{s.server_port}/{caso}", pausa=0)
+        for case in answers:
+            with self.subTest(case), self.assertRaises(sciop.SciopError):
+                sciop.read(f"http://127.0.0.1:{s.server_port}/{case}", delay=0)
 
-    def test_dati_vecchi_non_prende_e_non_lascia(self):
-        ora = self.letture(*[[up("a", 1)]] * 5)
-        self.cv.comando("approva", "a", ora)
-        self.cv.lettura_fallita(ora + 6 * ORA, "spenta")
-        self.assertFalse(self.cv.lettura_dovuta(ora + 6 * ORA + 60))
-        self.assertTrue(self.cv.lettura_dovuta(ora + 7 * ORA))
-        self.cv.giro(ora + 25 * ORA)
-        self.assertEqual(self.m.dentro, {})
-        self.assertIn("Custode: SciOp non risponde da un giorno", self.avvisi)
+    def test_old_data_takes_and_releases_nothing(self):
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.reading_failed(now + 6 * HOUR, "down")
+        self.assertFalse(self.brain.reading_due(now + 6 * HOUR + 60))
+        self.assertTrue(self.brain.reading_due(now + 7 * HOUR))
+        self.brain.tick(now + 25 * HOUR)
+        self.assertEqual(self.m.inside, {})
+        self.assertIn("Lastcopy: SciOp has not responded for a day", self.alerts)
 
 
-class VpnCaduta(Base):
-    def test_senza_vpn_approva_non_fa_partire_niente(self):
-        self.cv = self.nuovo(SenzaVPN(), replace(CONF, automatico=True))
-        ora = self.letture(*[[up("a", 1)]] * 5)
-        self.assertEqual(self.cv.comando("approva", "a", ora), "Approvato: parte quando il download è acceso")
+class VpnDown(Base):
+    def test_without_vpn_approving_starts_nothing(self):
+        self.brain = self.new(NoVPN(), replace(CONF, automatic=True))
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.assertEqual(self.brain.command("approve", "a", now), "Approved: it starts when downloads are on")
         for i in range(10):
-            self.cv.giro(ora + i * 300)
-        s = stato.costruisci(self.cv, ora)
-        self.assertEqual((s["custoditi"], s["in_attesa"][0]["stato"]), ([], "parte quando il download è acceso"))
-        self.assertEqual(s["in_attesa"][0]["stato"], "parte quando il download è acceso")
-        with self.assertRaises(MotoreErrore):
-            SenzaVPN().aggiungi({})
+            self.brain.tick(now + i * 300)
+        s = state.build(self.brain, now)
+        self.assertEqual((s["kept"], s["waiting"][0]["state"]), ([], "starts when downloading is on"))
+        self.assertEqual(s["waiting"][0]["state"], "starts when downloading is on")
+        with self.assertRaises(EngineError):
+            NoVPN().add({})
 
-    def test_cade_durante_la_custodia(self):
-        ora = self.custodisci()
-        self.m.su = False
-        for i in range(1, 9 * 24 * 12):  # 9 giorni giù
-            self.cv.giro(ora + i * 300)
-        self.assertEqual(self.avvisi.count("Custode: il download non risponde, è tutto fermo"), 1)
-        self.assertEqual((self.m.tolti, self.scelti("custodito")), ([], ["a"]))
-        self.m.su = True
-        self.cv.giro(ora + 9 * GIORNO)  # il tempo senza VPN non conta come download fermo
-        self.assertEqual(self.scelti("custodito"), ["a"])
+    def test_drops_while_keeping(self):
+        now = self.keep()
+        self.m.up = False
+        for i in range(1, 9 * 24 * 12):  # down for 9 days
+            self.brain.tick(now + i * 300)
+        self.assertEqual(self.alerts.count("Lastcopy: the download service is not responding, everything is stopped"), 1)
+        self.assertEqual((self.m.removed, self.chosen("kept")), ([], ["a"]))
+        self.m.up = True
+        self.brain.tick(now + 9 * DAY)  # time without the VPN does not count as a stalled download
+        self.assertEqual(self.chosen("kept"), ["a"])
 
 
-class SeederCheOscillano(Base):
-    def prova(self, *seeder):
-        self.letture(*[[up("a", s)] for s in seeder])
-        return self.scelti() == ["a"]
+class SwingingSeeders(Base):
+    def probe(self, *seeders):
+        self.readings(*[[up("a", s)] for s in seeders])
+        return self.chosen() == ["a"]
 
-    def test_ventiquattro_ore_servono_tutte(self):
-        self.assertFalse(self.prova(1, 1, 1, 1))
+    def test_all_twenty_four_hours_are_needed(self):
+        self.assertFalse(self.probe(1, 1, 1, 1))
 
-    def test_stabile(self):
-        self.assertTrue(self.prova(2, 2, 2, 2, 2))
+    def test_stable(self):
+        self.assertTrue(self.probe(2, 2, 2, 2, 2))
 
-    def test_oscilla_ma_basso_tre_volte_su_24_ore(self):
-        self.assertTrue(self.prova(2, 5, 3, 4, 2))
+    def test_swings_but_low_three_times_in_24_hours(self):
+        self.assertTrue(self.probe(2, 5, 3, 4, 2))
 
-    def test_basso_solo_due_volte(self):
-        self.assertFalse(self.prova(2, 5, 6, 4, 2))
+    def test_low_only_twice(self):
+        self.assertFalse(self.probe(2, 5, 6, 4, 2))
 
-    def test_adesso_e_risalito(self):
-        self.assertFalse(self.prova(2, 2, 2, 2, 2, 6))
+    def test_has_gone_up_again(self):
+        self.assertFalse(self.probe(2, 2, 2, 2, 2, 6))
 
-    def test_zero_e_dato_mancante(self):
-        self.assertFalse(self.prova(1, 1, 1, 1, 0))
-        self.assertEqual([t["hash"] for t in self.cv.senza_seeder()], ["a"])
+    def test_zero_and_missing_number(self):
+        self.assertFalse(self.probe(1, 1, 1, 1, 0))
+        self.assertEqual([t["hash"] for t in self.brain.without_seeders()], ["a"])
 
-    def test_dato_mancante(self):
-        self.assertFalse(self.prova(1, 1, 1, 1, None))
+    def test_missing_number(self):
+        self.assertFalse(self.probe(1, 1, 1, 1, None))
 
-    def test_ordine(self):
-        giro = [up("e", 2, 1, 1), up("d", 3, 1, 9), up("c", 1, 3, 1), up("b", 1, 2, 1), up("a", 1, 9, 5)]
-        self.letture(*[giro] * 5)
-        self.assertEqual(self.scelti(), ["a", "b", "c", "d", "e"])
+    def test_order(self):
+        tick = [up("e", 2, 1, 1), up("d", 3, 1, 9), up("c", 1, 3, 1), up("b", 1, 2, 1), up("a", 1, 9, 5)]
+        self.readings(*[tick] * 5)
+        self.assertEqual(self.chosen(), ["a", "b", "c", "d", "e"])
 
-    def custodia(self, seeder_per_lettura, conf=CONF):
-        self.cv.partenza = conf
-        ora = self.custodisci()
-        self.m.dentro["a"]["mancano"] = 0
-        self.cv.giro(ora + 300)
-        for i, s in enumerate(seeder_per_lettura, 1):
-            self.cv.lettura_riuscita(ora + i * 6 * ORA, [up("a", s)], [])
-            self.cv.giro(ora + i * 6 * ORA + 300)
-        return ora
+    def keep_for(self, seeders_by_reading, conf=CONF):
+        self.brain.defaults = conf
+        now = self.keep()
+        self.m.inside["a"]["missing"] = 0
+        self.brain.tick(now + 300)
+        for i, s in enumerate(seeders_by_reading, 1):
+            self.brain.reading_done(now + i * 6 * HOUR, [up("a", s)], [])
+            self.brain.tick(now + i * 6 * HOUR + 300)
+        return now
 
-    def test_al_sicuro_chiede(self):
-        self.custodia([6] * 57)
-        self.assertEqual(self.cv.a.scelte("custodito")[0]["chiede_lascio"], 1)
-        self.assertEqual(self.m.tolti, [])
+    def test_asks_when_safe(self):
+        self.keep_for([6] * 57)
+        self.assertEqual(self.brain.store.choices("kept")[0]["asks_release"], 1)
+        self.assertEqual(self.m.removed, [])
 
-    def test_automatico_lascia_ma_non_prima_di_14_giorni(self):
-        auto = replace(CONF, automatico=True)
-        self.custodia([6] * 55, auto)
-        self.assertEqual(self.m.tolti, [])
-        self.cv = self.nuovo(self.m)
-        self.m.dentro.clear()
-        self.custodia([6] * 57, auto)
-        self.assertEqual(self.m.tolti, ["a"])
+    def test_automatic_releases_but_not_before_14_days(self):
+        auto = replace(CONF, automatic=True)
+        self.keep_for([6] * 55, auto)
+        self.assertEqual(self.m.removed, [])
+        self.brain = self.new(self.m)
+        self.m.inside.clear()
+        self.keep_for([6] * 57, auto)
+        self.assertEqual(self.m.removed, ["a"])
 
-    def test_cinque_con_me_non_bastano_e_un_calo_riparte_da_capo(self):
-        auto = replace(CONF, automatico=True)
-        self.custodia([5] * 60, auto)
-        self.assertEqual(self.m.tolti, [])
-        self.cv = self.nuovo(self.m)
-        self.m.dentro.clear()
-        self.custodia([8] * 50 + [4] + [8] * 10, auto)
-        self.assertEqual(self.m.tolti, [])
+    def test_five_with_mine_are_not_enough_and_a_drop_starts_over(self):
+        auto = replace(CONF, automatic=True)
+        self.keep_for([5] * 60, auto)
+        self.assertEqual(self.m.removed, [])
+        self.brain = self.new(self.m)
+        self.m.inside.clear()
+        self.keep_for([8] * 50 + [4] + [8] * 10, auto)
+        self.assertEqual(self.m.removed, [])
 
-    def test_copie_gonfiate_da_un_tracker_non_bastano(self):
-        for automatico in (True, False):
-            for viste, va in (([0, 1, 90], False), ([], False), ([4], False), ([0, 4, 4, 5, 6, 9], True), ([6], True)):
-                with self.subTest(automatico=automatico, viste=viste):
-                    self.m = MotoreFinto()
-                    self.m.viste = viste
-                    self.cv = self.nuovo(self.m)
-                    self.custodia([8] * 57, replace(CONF, automatico=automatico))
-                    chiede = [s["chiede_lascio"] for s in self.cv.a.scelte("custodito")]
-                    self.assertEqual((self.m.tolti, chiede), (["a"], []) if va and automatico else ([], [int(va)]))
+    def test_copies_inflated_by_one_tracker_are_not_enough(self):
+        for automatic in (True, False):
+            for seen, goes in (([0, 1, 90], False), ([], False), ([4], False), ([0, 4, 4, 5, 6, 9], True), ([6], True)):
+                with self.subTest(automatic=automatic, seen=seen):
+                    self.m = FakeEngine()
+                    self.m.seen = seen
+                    self.brain = self.new(self.m)
+                    self.keep_for([8] * 57, replace(CONF, automatic=automatic))
+                    asks = [s["asks_release"] for s in self.brain.store.choices("kept")]
+                    self.assertEqual((self.m.removed, asks), (["a"], []) if goes and automatic else ([], [int(goes)]))
 
-    def test_una_domanda_gia_fatta_non_va_e_viene(self):
-        ora = self.custodia([8] * 57) + 57 * 6 * ORA
-        self.m.viste = [4, 4]  # i tracker cambiano idea
-        self.cv.giro(ora + 600)
-        self.assertEqual(self.cv.a.scelte("custodito")[0]["chiede_lascio"], 1)
-        self.cv.partenza = replace(CONF, automatico=True)  # ma da solo non cancella
-        self.cv.giro(ora + 900)
-        self.assertEqual(self.m.tolti, [])
+    def test_a_question_already_asked_does_not_come_and_go(self):
+        now = self.keep_for([8] * 57) + 57 * 6 * HOUR
+        self.m.seen = [4, 4]  # the trackers change their mind
+        self.brain.tick(now + 600)
+        self.assertEqual(self.brain.store.choices("kept")[0]["asks_release"], 1)
+        self.brain.defaults = replace(CONF, automatic=True)  # but it does not delete on its own
+        self.brain.tick(now + 900)
+        self.assertEqual(self.m.removed, [])
 
-    def test_avanzamento_dal_vivo(self):
-        ora = self.custodisci()
-        self.m.dentro["a"].update(mancano=GB // 4, velocita=5)
-        self.assertEqual(stato.avanzamento(self.cv)["torrent"], {"a": {"mancano": GB // 4, "velocita": 5, "peer": 0}})
-        self.assertEqual(stato.costruisci(self.cv, ora)["custoditi"][0]["mancano"], GB // 4)
-        self.m.stato = lambda: (_ for _ in ()).throw(MotoreErrore("giù"))
-        self.assertEqual(stato.avanzamento(self.cv)["torrent"], {})
-        self.assertEqual(stato.costruisci(self.cv, ora)["custoditi"][0]["mancano"], GB)
+    def test_live_progress(self):
+        now = self.keep()
+        self.m.inside["a"].update(missing=GB // 4, speed=5)
+        self.assertEqual(state.progress(self.brain)["torrent"], {"a": {"missing": GB // 4, "speed": 5, "peer": 0}})
+        self.assertEqual(state.build(self.brain, now)["kept"][0]["missing"], GB // 4)
+        self.m.state = lambda: (_ for _ in ()).throw(EngineError("down"))
+        self.assertEqual(state.progress(self.brain)["torrent"], {})
+        self.assertEqual(state.build(self.brain, now)["kept"][0]["missing"], GB)
 
-    def test_i_riempitivi_non_falsano_la_percentuale(self):
-        self.custodisci()
-        self.m.dentro["a"].update(totale=2 * GB, mancano=GB)
-        self.assertEqual(self.cv.vivi()["a"]["mancano"], GB // 2)
-        self.m.dentro["a"].update(mancano=1)
-        self.assertEqual(self.cv.vivi()["a"]["mancano"], 1)  # mai zero prima della fine
+    def test_padding_does_not_distort_the_percentage(self):
+        self.keep()
+        self.m.inside["a"].update(total=2 * GB, missing=GB)
+        self.assertEqual(self.brain.live()["a"]["missing"], GB // 2)
+        self.m.inside["a"].update(missing=1)
+        self.assertEqual(self.brain.live()["a"]["missing"], 1)  # never zero before the end
 
-    def test_ultime_tre_copie_mai_da_solo(self):
-        ora = self.custodia([3])
-        s = self.cv.a.scelte("custodito")[0]
-        self.assertFalse(self.cv._lascia(s, ora + 6 * ORA + 300, "lasciato"))
+    def test_last_three_copies_never_on_its_own(self):
+        now = self.keep_for([3])
+        s = self.brain.store.choices("kept")[0]
+        self.assertFalse(self.brain._release(s, now + 6 * HOUR + 300, "released"))
 
-    def test_download_fermo_rinuncia_uno_al_giorno(self):
-        ora = self.letture(*[[up("a", 1), up("b", 1)]] * 5)
+    def test_gives_up_stalled_downloads_one_a_day(self):
+        now = self.readings(*[[up("a", 1), up("b", 1)]] * 5)
         for h in "ab":
-            self.cv.comando("approva", h, ora)
-        fermi = []
+            self.brain.command("approve", h, now)
+        stopped = []
         for i in range(8 * 24 * 12 + 12):
-            self.cv.giro(ora + i * 300)
-            if len(self.m.tolti) > len(fermi):
-                fermi.append(i * 300)
-        self.assertEqual(len(fermi), 2)
-        self.assertGreaterEqual(fermi[0], 7 * GIORNO)
-        self.assertGreaterEqual(fermi[1] - fermi[0], GIORNO)
+            self.brain.tick(now + i * 300)
+            if len(self.m.removed) > len(stopped):
+                stopped.append(i * 300)
+        self.assertEqual(len(stopped), 2)
+        self.assertGreaterEqual(stopped[0], 7 * DAY)
+        self.assertGreaterEqual(stopped[1] - stopped[0], DAY)
 
 
-class SparitoDaSciop(Base):
-    def test_proposta_ritirata(self):
-        ora = self.letture(*[[up("a", 1), up("b", 5)]] * 5)
-        self.assertEqual(self.scelti(), ["a"])
-        self.cv.lettura_riuscita(ora + 6 * ORA, [up("b", 5)], [])
-        self.assertEqual(self.scelti(), [])
+class GoneFromSciop(Base):
+    def test_proposal_withdrawn(self):
+        now = self.readings(*[[up("a", 1), up("b", 5)]] * 5)
+        self.assertEqual(self.chosen(), ["a"])
+        self.brain.reading_done(now + 6 * HOUR, [up("b", 5)], [])
+        self.assertEqual(self.chosen(), [])
 
-    def test_rimosso_dai_moderatori(self):
-        self.letture(*[[up("a", 1)]] * 4, [up("a", 1, valido=False)])
-        self.assertEqual(self.scelti(), [])
+    def test_removed_by_moderators(self):
+        self.readings(*[[up("a", 1)]] * 4, [up("a", 1, valid=False)])
+        self.assertEqual(self.chosen(), [])
 
-    def test_approvato_ma_sparito_non_parte(self):
-        ora = self.letture(*[[up("a", 1), up("b", 5)]] * 5)
-        self.cv.comando("approva", "a", ora)
-        self.cv.lettura_riuscita(ora + 6 * ORA, [up("b", 5)], [])
-        self.cv.giro(ora + 6 * ORA)
-        self.assertEqual(self.m.dentro, {})
+    def test_approved_but_gone_does_not_start(self):
+        now = self.readings(*[[up("a", 1), up("b", 5)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.reading_done(now + 6 * HOUR, [up("b", 5)], [])
+        self.brain.tick(now + 6 * HOUR)
+        self.assertEqual(self.m.inside, {})
 
-    def test_custodito_resta(self):
-        self.cv.partenza = replace(CONF, automatico=True)
-        ora = self.custodisci()
-        self.m.dentro["a"]["mancano"] = 0
-        self.cv.giro(ora + 300)
+    def test_kept_one_stays(self):
+        self.brain.defaults = replace(CONF, automatic=True)
+        now = self.keep()
+        self.m.inside["a"]["missing"] = 0
+        self.brain.tick(now + 300)
         for i in range(1, 80):
-            self.cv.lettura_riuscita(ora + i * 6 * ORA, [up("b", 9)], [])
-            self.cv.giro(ora + i * 6 * ORA + 1)
-        self.assertEqual((self.m.tolti, self.scelti("custodito")), ([], ["a"]))
-        self.assertIsNone(self.cv.altri_custodi(self.cv.a.scelte("custodito")[0], ora + 79 * 6 * ORA))
+            self.brain.reading_done(now + i * 6 * HOUR, [up("b", 9)], [])
+            self.brain.tick(now + i * 6 * HOUR + 1)
+        self.assertEqual((self.m.removed, self.chosen("kept")), ([], ["a"]))
+        self.assertIsNone(self.brain.other_keepers(self.brain.store.choices("kept")[0], now + 79 * 6 * HOUR))
 
 
-class Regole(Base):
-    def test_solo_raccolte_approvate(self):
-        self.letture(*[[up("x", 1, raccolta="altro"), up("a", 1)]] * 5)
-        self.assertEqual(self.scelti(), ["a"])
+class Rules(Base):
+    def test_only_approved_collections(self):
+        self.readings(*[[up("x", 1, collection="other"), up("a", 1)]] * 5)
+        self.assertEqual(self.chosen(), ["a"])
 
-    def test_vietata_vince_e_config_errata(self):
-        with open(f"{QUI}/custode.conf", encoding="utf-8") as f:
-            testo = f.read()
+    def test_blocked_wins_and_wrong_config(self):
+        with open(f"{HERE}/lastcopy.conf", encoding="utf-8") as f:
+            text = f.read()
         with tempfile.TemporaryDirectory() as d:
-            for nuovo in (testo.replace("vietate =", "vietate = usfs-treesearch"),
-                          testo.replace("= proponi", "= forse"), testo.replace("= 80", "= tanto"), "ciao"):
+            for new in (text.replace("blocked =", "blocked = usfs-treesearch"),
+                        text.replace("= propose", "= maybe"), text.replace("= 80", "= lots"), "hello"):
                 with open(d + "/c", "w", encoding="utf-8") as f:
-                    f.write(nuovo)
-                if "vietate = usfs" in nuovo:
-                    self.assertNotIn("usfs-treesearch", leggi_conf(d + "/c").approvate)
+                    f.write(new)
+                if "blocked = usfs" in new:
+                    self.assertNotIn("usfs-treesearch", read_conf(d + "/c").approved)
                 else:
-                    self.assertRaises(ConfigErrata, leggi_conf, d + "/c")
+                    self.assertRaises(ConfigError, read_conf, d + "/c")
 
-    def test_rifiuta_annulla_pausa(self):
-        ora = self.letture(*[[up("a", 1)]] * 5)
-        self.cv.comando("rifiuta", "a", ora)
-        self.assertEqual(self.scelti(), [])
-        self.cv.comando("annulla", "a", ora)
-        self.assertEqual(self.scelti(), ["a"])
-        self.cv.comando("approva", "a", ora)
-        self.cv.comando("pausa", "", ora)
-        self.cv.giro(ora)
-        self.assertEqual((self.m.dentro, self.m.fermi), ({}, (False, True)))
+    def test_reject_undo_pause(self):
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("reject", "a", now)
+        self.assertEqual(self.chosen(), [])
+        self.brain.command("undo", "a", now)
+        self.assertEqual(self.chosen(), ["a"])
+        self.brain.command("approve", "a", now)
+        self.brain.command("pause", "", now)
+        self.brain.tick(now)
+        self.assertEqual((self.m.inside, self.m.stopped), ({}, (False, True)))
 
-    def test_avvisi_senza_nomi_e_una_volta(self):
-        ora = self.letture(*[[up("segreto", 1)]] * 5)
-        self.cv.giro(ora)
-        self.cv.lettura_riuscita(ora + 6 * ORA, [up("segreto", 1)], [])
-        self.cv.giro(ora + 6 * ORA)
-        self.assertEqual(self.avvisi, ["Custode: c'è una scelta da guardare"])
+    def test_alerts_without_names_and_only_once(self):
+        now = self.readings(*[[up("secret", 1)]] * 5)
+        self.brain.tick(now)
+        self.brain.reading_done(now + 6 * HOUR, [up("secret", 1)], [])
+        self.brain.tick(now + 6 * HOUR)
+        self.assertEqual(self.alerts, ["Lastcopy: there is a choice to look at"])
 
 
-@unittest.skipUnless(shutil.which("fallocate"), "solo su Linux")
-class Riempitivi(unittest.TestCase):
-    def test_libera_solo_gli_zeri_dentro_pad(self):
+@unittest.skipUnless(shutil.which("fallocate"), "Linux only")
+class Padding(unittest.TestCase):
+    def test_frees_only_zeros_inside_pad(self):
         with tempfile.TemporaryDirectory(dir=os.path.expanduser("~")) as d:
             os.makedirs(d + "/x/.pad")
-            for nome, dati in (("x/.pad/1", bytes(1 << 20)), ("x/.pad/2", b"a" * (1 << 20)), ("x/vero", bytes(1 << 20))):
-                with open(f"{d}/{nome}", "wb") as f:
-                    f.write(dati)
+            for name, data in (("x/.pad/1", bytes(1 << 20)), ("x/.pad/2", b"a" * (1 << 20)), ("x/original", bytes(1 << 20))):
+                with open(f"{d}/{name}", "wb") as f:
+                    f.write(data)
                     f.flush()
                     os.fsync(f.fileno())
-            self.assertGreater(libera(d), 1_000_000)
-            for nome, dati, pieno in (("x/.pad/1", bytes(1 << 20), False), ("x/.pad/2", b"a" * (1 << 20), True),
-                                      ("x/vero", bytes(1 << 20), True)):
-                with open(f"{d}/{nome}", "rb") as f:
-                    self.assertEqual(f.read(), dati)
-                self.assertEqual(os.stat(f"{d}/{nome}").st_blocks * 512 >= 1 << 20, pieno)
+            self.assertGreater(free_up(d), 1_000_000)
+            for name, data, full in (("x/.pad/1", bytes(1 << 20), False), ("x/.pad/2", b"a" * (1 << 20), True),
+                                     ("x/original", bytes(1 << 20), True)):
+                with open(f"{d}/{name}", "rb") as f:
+                    self.assertEqual(f.read(), data)
+                self.assertEqual(os.stat(f"{d}/{name}").st_blocks * 512 >= 1 << 20, full)
 
 
-class FileTorrent(unittest.TestCase):
-    def test_indirizzo_v2_se_c_e(self):
-        chiesti = []
+class TorrentFile(unittest.TestCase):
+    def test_v2_address_if_present(self):
+        asked = []
 
         class G(BaseHTTPRequestHandler):
             def do_GET(self):
-                chiesti.append(self.path)
+                asked.append(self.path)
                 self.send_response(200)
                 self.end_headers()
-                t = {"v1_infohash": "uno", "v2_infohash": "due" if "ibrido" in self.path else None, "file_name": "x y.torrent"}
+                t = {"v1_infohash": "one", "v2_infohash": "two" if "hybrid" in self.path else None, "file_name": "x y.torrent"}
                 self.wfile.write(json.dumps({"torrent": t}).encode() if "/api/" in self.path else b"d8:announce")
 
             def log_message(self, *a):
@@ -523,32 +523,32 @@ class FileTorrent(unittest.TestCase):
         threading.Thread(target=s.serve_forever, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
-        for corto, codice in (("ibrido", "due"), ("vecchio", "uno")):
-            self.assertEqual(scarica_torrent({"corto": corto}, f"http://127.0.0.1:{s.server_port}"), b"d8:announce")
-            self.assertEqual(chiesti[-1], f"/torrents/{codice}/x%20y.torrent")
+        for short, code in (("hybrid", "two"), ("old", "one")):
+            self.assertEqual(fetch_torrent({"short": short}, f"http://127.0.0.1:{s.server_port}"), b"d8:announce")
+            self.assertEqual(asked[-1], f"/torrents/{code}/x%20y.torrent")
 
 
-class TransmissionVero(unittest.TestCase):
-    """Un finto Transmission dietro la presa: conta cosa gli viene chiesto."""
+class RealTransmission(unittest.TestCase):
+    """A fake Transmission behind the socket: it records what it is asked."""
     def setUp(self):
         d = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(d.cleanup)
-        self.chiesti, self.torrent, self.porte, prova = [], [], {}, self
+        self.asked, self.torrent, self.ports, probe = [], [], {}, self
 
         class G(BaseHTTPRequestHandler):
             def do_POST(self):
                 q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                buono = self.headers["X-Transmission-Session-Id"] == "s1"
-                self.send_response(200 if buono else 409)
+                good = self.headers["X-Transmission-Session-Id"] == "s1"
+                self.send_response(200 if good else 409)
                 self.send_header("X-Transmission-Session-Id", "s1")
                 self.end_headers()
-                if buono:
-                    prova.chiesti.append((q["method"], q["arguments"]))
-                    esito = prova.porte.get(q["arguments"].get("ip_protocol"), "success")
-                    r = {"torrent-get": {"torrents": prova.torrent}, "session-get": {"peer-port": 50000},
-                         "port-test": {"port-is-open": esito is True},
+                if good:
+                    probe.asked.append((q["method"], q["arguments"]))
+                    outcome = probe.ports.get(q["arguments"].get("ip_protocol"), "success")
+                    r = {"torrent-get": {"torrents": probe.torrent}, "session-get": {"peer-port": 50000},
+                         "port-test": {"port-is-open": outcome is True},
                          "torrent-add": {"torrent-added": {"hashString": "a"}}}.get(q["method"], {})
-                    self.wfile.write(json.dumps({"result": esito if isinstance(esito, str) else "success", "arguments": r}).encode())
+                    self.wfile.write(json.dumps({"result": outcome if isinstance(outcome, str) else "success", "arguments": r}).encode())
 
             def address_string(self):
                 return ""
@@ -556,109 +556,109 @@ class TransmissionVero(unittest.TestCase):
             def log_message(self, *a):
                 pass
 
-        class Presa(socketserver.ThreadingUnixStreamServer):
+        class FakeSocket(socketserver.ThreadingUnixStreamServer):
             daemon_threads = True
-        s = Presa(d.name + "/x", G)
+        s = FakeSocket(d.name + "/x", G)
         threading.Thread(target=s.serve_forever, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
         self.m = Transmission(d.name + "/x", "/c", lambda s: b"d")
 
-    def test_aggiunge_nella_sua_cartella_e_controlla_il_torrent(self):
-        self.assertTrue(self.m.pronto())
-        self.m.aggiungi({"hash": "a", "nome": "x"})
-        self.assertEqual(self.chiesti[-1][1]["download-dir"], "/c/a")
-        self.assertRaises(MotoreErrore, self.m.aggiungi, {"hash": "altro", "nome": "x"})
-        self.assertEqual(self.chiesti[-1], ("torrent-remove", {"ids": ["a"], "delete-local-data": True}))
+    def test_adds_in_its_own_folder_and_checks_the_torrent(self):
+        self.assertTrue(self.m.ready())
+        self.m.add({"hash": "a", "name": "x"})
+        self.assertEqual(self.asked[-1][1]["download-dir"], "/c/a")
+        self.assertRaises(EngineError, self.m.add, {"hash": "other", "name": "x"})
+        self.assertEqual(self.asked[-1], ("torrent-remove", {"ids": ["a"], "delete-local-data": True}))
 
-    def test_ferma_solo_quello_che_serve(self):
-        t = lambda h, manca, stato: {"hashString": h, "leftUntilDone": manca, "uploadedEver": 0, "rateDownload": 7, "status": stato,
-                                     "sizeWhenDone": 10, "peersConnected": 3}
-        self.torrent = [t("scarica", 5, 4), t("condivide", 0, 6)]
-        self.m.ferma(download=True, tutto=False)
-        self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["scarica"]}))
-        self.m.ferma(download=False, tutto=True)
-        self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["scarica", "condivide"]}))
-        self.torrent = [t("scarica", 5, 0), t("condivide", 0, 6)]
-        self.m.ferma(download=False, tutto=False)
-        self.assertEqual(self.chiesti[-1], ("torrent-start", {"ids": ["scarica"]}))
+    def test_stops_only_what_is_needed(self):
+        t = lambda h, missing, state: {"hashString": h, "leftUntilDone": missing, "uploadedEver": 0, "rateDownload": 7, "status": state,
+                                       "sizeWhenDone": 10, "peersConnected": 3}
+        self.torrent = [t("fetch", 5, 4), t("shares", 0, 6)]
+        self.m.stop(download=True, everything=False)
+        self.assertEqual(self.asked[-1], ("torrent-stop", {"ids": ["fetch"]}))
+        self.m.stop(download=False, everything=True)
+        self.assertEqual(self.asked[-1], ("torrent-stop", {"ids": ["fetch", "shares"]}))
+        self.torrent = [t("fetch", 5, 0), t("shares", 0, 6)]
+        self.m.stop(download=False, everything=False)
+        self.assertEqual(self.asked[-1], ("torrent-start", {"ids": ["fetch"]}))
 
-    def test_firma(self):
-        self.assertIsNone(self.m.firma("a"))
+    def test_signs(self):
+        self.assertIsNone(self.m.sign("a"))
         base, url = "https://at.example/announce.php", "https://at.example/announce.php?passkey=" + "k" * 32
-        self.torrent = [{"trackerList": f"udp://uno/announce\n\n{base}\nudp://due/announce\n"}]
-        self.m.annuncio = lambda h: url
-        self.assertTrue(self.m.firma("a"))
-        metodo, dati = self.chiesti[-1]
-        self.assertEqual((metodo, dati["ids"]), ("torrent-set", ["a"]))
-        self.assertEqual(dati["trackerList"].split(), ["udp://uno/announce", "udp://due/announce", url])
-        self.m.annuncio = lambda h: None
-        self.assertIs(self.m.firma("a"), False)
+        self.torrent = [{"trackerList": f"udp://one/announce\n\n{base}\nudp://two/announce\n"}]
+        self.m.announce = lambda h: url
+        self.assertTrue(self.m.sign("a"))
+        method, data = self.asked[-1]
+        self.assertEqual((method, data["ids"]), ("torrent-set", ["a"]))
+        self.assertEqual(data["trackerList"].split(), ["udp://one/announce", "udp://two/announce", url])
+        self.m.announce = lambda h: None
+        self.assertIs(self.m.sign("a"), False)
 
-    def test_dice_quanti_sono_collegati(self):
+    def test_says_how_many_are_connected(self):
         self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 1, "rateDownload": 0, "status": 6,
                          "sizeWhenDone": 10, "peersConnected": 4}]
-        self.assertEqual(self.m.stato()["a"]["peer"], 4)
-        self.assertIn("peersConnected", self.chiesti[-1][1]["fields"])
+        self.assertEqual(self.m.state()["a"]["peer"], 4)
+        self.assertIn("peersConnected", self.asked[-1][1]["fields"])
 
-    def test_raggiungibile(self):
-        self.porte = {"ipv4": False, "ipv6": True}
-        self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": False, "ipv6": True})
-        self.porte = {"ipv4": True, "ipv6": "Couldn't test port: No Response (0)"}  # per esempio, niente IPv6 in casa
-        self.assertEqual(self.m.raggiungibile(), {"porta": 50000, "ipv4": True, "ipv6": None})
+    def test_reachable(self):
+        self.ports = {"ipv4": False, "ipv6": True}
+        self.assertEqual(self.m.reachable(), {"port": 50000, "ipv4": False, "ipv6": True})
+        self.ports = {"ipv4": True, "ipv6": "Couldn't test port: No Response (0)"}  # for example, no IPv6 at home
+        self.assertEqual(self.m.reachable(), {"port": 50000, "ipv4": True, "ipv6": None})
 
-    def test_ricontrolla(self):
-        self.m.ricontrolla("a")
-        self.assertEqual(self.chiesti[-1], ("torrent-verify", {"ids": ["a"]}))
+    def test_verify(self):
+        self.m.verify("a")
+        self.assertEqual(self.asked[-1], ("torrent-verify", {"ids": ["a"]}))
         self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 1, "rateDownload": 0, "status": 2,
                          "sizeWhenDone": 10, "peersConnected": 4}]
-        self.assertTrue(self.m.stato()["a"]["in_controllo"])
+        self.assertTrue(self.m.state()["a"]["verifying"])
 
-    def test_copie_dai_tracker(self):
+    def test_copies_from_trackers(self):
         t = lambda host, n: {"host": host, "seederCount": n}
-        self.torrent = [{"trackerStats": [t("uno.org:80", 9), t("uno.org:443", 8), t("https://due.org:443", 4), t("muto.org:1", -1)]}]
-        self.assertEqual(self.m.copie("a"), [4, 9])  # uno.org conta una volta sola
-        self.assertEqual(self.chiesti[-1][1]["ids"], ["a"])
+        self.torrent = [{"trackerStats": [t("one.org:80", 9), t("one.org:443", 8), t("https://two.org:443", 4), t("silent.org:1", -1)]}]
+        self.assertEqual(self.m.copies("a"), [4, 9])  # one.org counts only once
+        self.assertEqual(self.asked[-1][1]["ids"], ["a"])
         self.torrent = []
-        self.assertEqual(self.m.copie("a"), [])
+        self.assertEqual(self.m.copies("a"), [])
 
     def test_magnet(self):
-        self.m.scarica = lambda s: "magnet:?xt=urn:btih:a"
-        self.m.aggiungi({"hash": "a", "nome": "x"})
-        self.assertEqual(self.chiesti[-1][1], {"filename": "magnet:?xt=urn:btih:a", "download-dir": "/c/a"})
+        self.m.fetch = lambda s: "magnet:?xt=urn:btih:a"
+        self.m.add({"hash": "a", "name": "x"})
+        self.assertEqual(self.asked[-1][1], {"filename": "magnet:?xt=urn:btih:a", "download-dir": "/c/a"})
         self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 0, "rateDownload": 0, "status": 4,
                          "sizeWhenDone": 0, "peersConnected": 0, "metadataPercentComplete": 0}]
-        self.assertIsNone(self.m.stato()["a"]["mancano"])
-        self.m.ferma(download=True, tutto=False)  # disco pieno: si ferma anche lui
-        self.assertEqual(self.chiesti[-1], ("torrent-stop", {"ids": ["a"]}))
+        self.assertIsNone(self.m.state()["a"]["missing"])
+        self.m.stop(download=True, everything=False)  # disk
+        self.assertEqual(self.asked[-1], ("torrent-stop", {"ids": ["a"]}))
 
-    def test_vpn_spenta(self):
-        self.assertTrue(self.m.pronto())
-        self.m.vpn = "wg-non-esiste"
-        self.assertRaises(MotoreErrore, self.m.pronto)
+    def test_vpn_off(self):
+        self.assertTrue(self.m.ready())
+        self.m.vpn = "wg-missing"
+        self.assertRaises(EngineError, self.m.ready)
 
-    def test_spento(self):
-        self.assertRaises(MotoreErrore, Transmission("/tmp/non-esiste", "/c").pronto)
+    def test_off(self):
+        self.assertRaises(EngineError, Transmission("/tmp/missing", "/c").ready)
 
 
-class Academic(Base):
-    """Un sito finto che risponde come academictorrents.com."""
+class AcademicTest(Base):
+    """A fake site that answers like academictorrents.com."""
     H = "8b89d5825ca251ea355277d1f6e014891aa24875"
     CSV = ("TYPE,NAME,INFOHASH,SIZEBYTES,MIRRORS,DOWNLOADERS,TIMESCOMPLETED,DATEADDED,DATEMODIFIED\n"
-           f'Dataset,"Marte, mosaico",{H.upper()},45537078919,3,2,304,1,2\n'
-           "Dataset,rotto,zzz,10,1,0,0,1,2\nDataset,senza numero,8b202f57d4bf3304c10fcd11bdee224c3a9ff16f,5,?,0,0,1,2\n")
+           f'Dataset,"Mars, mosaic",{H.upper()},45537078919,3,2,304,1,2\n'
+           "Dataset,broken,zzz,10,1,0,0,1,2\nDataset,no number,8b202f57d4bf3304c10fcd11bdee224c3a9ff16f,5,?,0,0,1,2\n")
 
     def setUp(self):
         super().setUp()
-        self.pagine, prova = {"/collection/nasa.csv": self.CSV, f"/download/{self.H}": "d4:infoe"}, self
+        self.pages, probe = {"/collection/nasa.csv": self.CSV, f"/download/{self.H}": "d4:infoe"}, self
 
         class G(BaseHTTPRequestHandler):
             def do_GET(self):
-                prova.cookie = self.headers["Cookie"]
-                corpo = prova.pagine.get(self.path)
-                self.send_response(200 if corpo is not None else 404)
+                probe.cookie = self.headers["Cookie"]
+                body = probe.pages.get(self.path)
+                self.send_response(200 if body is not None else 404)
                 self.end_headers()
-                self.wfile.write((corpo or "").encode())
+                self.wfile.write((body or "").encode())
 
             def log_message(self, *a):
                 pass
@@ -668,1076 +668,1077 @@ class Academic(Base):
         self.addCleanup(s.shutdown)
         self.base = f"http://127.0.0.1:{s.server_port}"
 
-    def leggi(self, *approvate):
-        return academic.leggi(approvate, self.base, 0)
+    def read(self, *approved):
+        return academic.read(approved, self.base, 0)
 
-    def test_legge_solo_le_sue_e_scarta_le_righe_rotte(self):
-        voci, raccolte = self.leggi("academic/nasa", RACC)
-        self.assertEqual([(v["hash"], v["seeder"], v["attesa"], v["nome"]) for v in voci],
-                         [(self.H, 3, 2, "Marte, mosaico"), ("8b202f57d4bf3304c10fcd11bdee224c3a9ff16f", None, 0, "senza numero")])
-        self.assertEqual([r["slug"] for r in raccolte], ["academic/nasa"])
-        self.assertEqual(self.leggi(RACC), ([], []))
+    def test_reads_only_its_own_and_discards_broken_rows(self):
+        entries, collections = self.read("academic/nasa", COLL)
+        self.assertEqual([(v["hash"], v["seeders"], v["waiting"], v["name"]) for v in entries],
+                         [(self.H, 3, 2, "Mars, mosaic"), ("8b202f57d4bf3304c10fcd11bdee224c3a9ff16f", None, 0, "no number")])
+        self.assertEqual([r["slug"] for r in collections], ["academic/nasa"])
+        self.assertEqual(self.read(COLL), ([], []))
 
-    def test_errore_se_manca_o_cambia_formato(self):
-        self.assertEqual(len(self.leggi("academic/nasa", "academic/assente")[0]), 2)  # cancellata: si salta
-        self.pagine["/collection/nasa.csv"] = "<html>manutenzione</html>"
-        self.assertRaises(academic.AcademicErrore, self.leggi, "academic/nasa")
+    def test_error_if_missing_or_format_changes(self):
+        self.assertEqual(len(self.read("academic/nasa", "academic/absent")[0]), 2)  # deleted: it is skipped
+        self.pages["/collection/nasa.csv"] = "<html>maintenance</html>"
+        self.assertRaises(academic.AcademicError, self.read, "academic/nasa")
 
-    def test_insieme_a_sciop(self):
-        vera = academic.leggi
-        self.addCleanup(setattr, academic, "leggi", vera)
-        academic.leggi = lambda _: ([up("a", 9, raccolta="academic/nasa"), up("b", 1, raccolta="academic/nasa")], [])
-        uploads, _ = custode.con_academic(self.cv, [up("a", 1)], [])
-        self.assertEqual([(u["hash"], u["seeder"]) for u in uploads], [("a", 1), ("b", 1)])
+    def test_together_with_sciop(self):
+        original = academic.read
+        self.addCleanup(setattr, academic, "read", original)
+        academic.read = lambda _: ([up("a", 9, collection="academic/nasa"), up("b", 1, collection="academic/nasa")], [])
+        uploads, _ = lastcopy.with_academic(self.brain, [up("a", 1)], [])
+        self.assertEqual([(u["hash"], u["seeders"]) for u in uploads], [("a", 1), ("b", 1)])
 
-        def giu(_):
-            raise academic.AcademicErrore("spento")
-        academic.leggi = giu
-        self.assertEqual(len(custode.con_academic(self.cv, [up("a", 1)], [])[0]), 1)
-        self.assertIn("spento", stato.costruisci(self.cv, T0)["errore"])
+        def down(_):
+            raise academic.AcademicError("down")
+        academic.read = down
+        self.assertEqual(len(lastcopy.with_academic(self.brain, [up("a", 1)], [])[0]), 1)
+        self.assertIn("down", state.build(self.brain, T0)["error"])
 
     def test_account(self):
-        buona = "uid=7;pass=" + "a1" * 16
-        for scritto in (buona, buona.replace(";", "&"), f'"{buona}"', f"uid: 7, pass: {'a1' * 16}"):
-            self.assertEqual(chiave.pulisci(scritto), buona)
-        for scritto in ("", "a1" * 16, "uid=7;pass=corta", "uid=x;pass=" + "a1" * 16):
-            self.assertIsNone(chiave.pulisci(scritto))
-        self.pagine["/prova"] = "API Key Received\nYour username is prova\n"
-        self.assertEqual(chiave.nome_utente(buona, self.base + "/prova"), "prova")
-        self.assertEqual(self.cookie, buona)
-        self.pagine["/prova"] = "Invalid"
-        self.assertIsNone(chiave.nome_utente(buona, self.base + "/prova"))
+        good = "uid=7;pass=" + "a1" * 16
+        for written in (good, good.replace(";", "&"), f'"{good}"', f"uid: 7, pass: {'a1' * 16}"):
+            self.assertEqual(account.clean_key(written), good)
+        for written in ("", "a1" * 16, "uid=7;pass=short", "uid=x;pass=" + "a1" * 16):
+            self.assertIsNone(account.clean_key(written))
+        self.pages["/probe"] = "API Key Received\nYour username is probe\n"
+        self.assertEqual(account.username(good, self.base + "/probe"), "probe")
+        self.assertEqual(self.cookie, good)
+        self.pages["/probe"] = "Invalid"
+        self.assertIsNone(account.username(good, self.base + "/probe"))
         with tempfile.TemporaryDirectory() as d:
-            p = d + "/segreti.conf"
+            p = d + "/secrets.conf"
             with open(p, "w") as f:
-                f.write("[segreti]\ncanale_ntfy = c\npassword = p%x\n")
+                f.write("[secrets]\nntfy_channel = c\npassword = p%x\n")
             os.chmod(p, 0o640)
-            self.assertEqual(leggi_segreti(p)["academic"], "")
-            chiave.salva(buona, p)
-            self.assertEqual(leggi_segreti(p), {"canale_ntfy": "c", "password": "p%x", "academic": buona})
+            self.assertEqual(read_secrets(p)["academic"], "")
+            account.save(good, p)
+            self.assertEqual(read_secrets(p), {"ntfy_channel": "c", "password": "p%x", "academic": good})
             self.assertEqual(os.stat(p).st_mode & 0o777, 0o640)
-        scarica_torrent({"hash": self.H, "raccolta": "academic/nasa"}, academic=self.base, cookie=buona)
-        self.assertEqual(self.cookie, buona)
+        fetch_torrent({"hash": self.H, "collection": "academic/nasa"}, academic=self.base, cookie=good)
+        self.assertEqual(self.cookie, good)
 
-    def test_annuncio_personale(self):
+    def test_personal_announce(self):
         url = "https://academictorrents.com/announce.php?passkey=" + "0e" * 16
-        self.pagine[f"/download/{self.H}"] = f"d8:announce{len(url)}:{url}4:infoe"
-        self.assertEqual(annuncio_personale(self.H, "uid=1", self.base), url)
-        self.assertIsNone(annuncio_personale("0" * 40, "uid=1", self.base))
+        self.pages[f"/download/{self.H}"] = f"d8:announce{len(url)}:{url}4:infoe"
+        self.assertEqual(personal_announce(self.H, "uid=1", self.base), url)
+        self.assertIsNone(personal_announce("0" * 40, "uid=1", self.base))
 
-    def test_firma_una_volta_sola(self):
-        ora = self.custodisci()
-        self.cv.giro(ora + 300)
-        prima = len(self.m.firmati)
-        self.m.risposta_firma = True
+    def test_signs_only_once(self):
+        now = self.keep()
+        self.brain.tick(now + 300)
+        before = len(self.m.signed)
+        self.m.sign_response = True
         for i in (2, 3, 4):
-            self.cv.giro(ora + 300 * i)
-        self.assertEqual(len(self.m.firmati), prima + 1)
-        self.assertEqual(self.cv.a.nota("firma:a"), "si")
+            self.brain.tick(now + 300 * i)
+        self.assertEqual(len(self.m.signed), before + 1)
+        self.assertEqual(self.brain.store.note("sign:a"), "yes")
 
-    def test_scarica_il_file_e_mostra_il_link_giusto(self):
-        s = {"hash": self.H, "corto": self.H, "raccolta": "academic/nasa"}
-        self.assertEqual(scarica_torrent(s, academic=self.base), b"d4:infoe")
-        self.cv.partenza = replace(CONF, approvate=frozenset({"academic/nasa", RACC}))
-        self.letture(*[[up("a", 1, raccolta="academic/nasa"), up("b", 1)]] * 5)
-        voci = {v["id"]: (v["fonte"], v["link"]) for v in stato.costruisci(self.cv, T0 + 24 * ORA)["prossimi"]}
-        self.assertEqual(voci, {"a": ("Academic Torrents", "https://academictorrents.com/details/a"),
-                                "b": ("SciOp", "https://sciop.net/uploads/b")})
+    def test_fetches_the_file_and_shows_the_right_link(self):
+        s = {"hash": self.H, "short": self.H, "collection": "academic/nasa"}
+        self.assertEqual(fetch_torrent(s, academic=self.base), b"d4:infoe")
+        self.brain.defaults = replace(CONF, approved=frozenset({"academic/nasa", COLL}))
+        self.readings(*[[up("a", 1, collection="academic/nasa"), up("b", 1)]] * 5)
+        entries = {v["id"]: (v["source"], v["link"]) for v in state.build(self.brain, T0 + 24 * HOUR)["suggested"]}
+        self.assertEqual(entries, {"a": ("Academic Torrents", "https://academictorrents.com/details/a"),
+                                   "b": ("SciOp", "https://sciop.net/uploads/b")})
 
 
-class FontiEModalita(Base):
-    ALTRA = "noaa-altra"
+class SourcesAndModes(Base):
+    OTHER = "noaa-another"
 
-    def pronta(self, *uploads, conf=CONF):
-        self.cv.partenza = conf
+    def ready_with(self, *uploads, conf=CONF):
+        self.brain.defaults = conf
         for i in range(5):
-            self.cv.lettura_riuscita(T0 + i * 6 * ORA, list(uploads), [{"slug": s, "titolo": s, "minaccia": "", "fonte_online": 1}
-                                                                       for s in (RACC, self.ALTRA)])
-        return T0 + 24 * ORA
+            self.brain.reading_done(T0 + i * 6 * HOUR, list(uploads), [{"slug": s, "title": s, "threat": "", "source_online": 1}
+                                                                       for s in (COLL, self.OTHER)])
+        return T0 + 24 * HOUR
 
-    def cambia(self, azione, ora=T0 + 24 * ORA, **d):
-        return self.cv.cambia_fonti(azione, d, ora)
+    def change(self, action, now=T0 + 24 * HOUR, **d):
+        return self.brain.change_sources(action, d, now)
 
-    def test_modalita_di_scelta(self):
-        self.pronta(up("raro", 1, 9), up("cercato", 3, 8, 50), up("piccolo", 2, 1))
-        self.assertEqual(self.scelti(), ["raro", "cercato", "piccolo"][:1] + ["cercato", "piccolo"])
-        self.cambia("preferenze", scelta="richiesti")
-        self.assertEqual(self.scelti()[0], "cercato")
-        self.cambia("preferenze", scelta="numerosi")
-        self.assertEqual(self.scelti(), ["piccolo", "cercato", "raro"])
-        self.cambia("preferenze", scelta="convenienti")
-        self.assertEqual(self.scelti(), ["cercato", "piccolo", "raro"])  # 0,5 - 2 - 9 GB per ogni copia che manca
-        for storto in ({"scelta": "x"}, {"seed": ""}, {"obiettivo": "0"}, {"obiettivo": "nan"}, {"obiettivo": "101"}, {"automatico": "1"}):
-            self.assertRaises(ConfigErrata, self.cambia, "preferenze", **storto)
+    def test_choice_modes(self):
+        self.ready_with(up("is_rare", 1, 9), up("sought", 3, 8, 50), up("small", 2, 1))
+        self.assertEqual(self.chosen(), ["is_rare", "sought", "small"][:1] + ["sought", "small"])
+        self.change("preferences", priority="wanted")
+        self.assertEqual(self.chosen()[0], "sought")
+        self.change("preferences", priority="many")
+        self.assertEqual(self.chosen(), ["small", "sought", "is_rare"])
+        self.change("preferences", priority="efficient")
+        self.assertEqual(self.chosen(), ["sought", "small", "is_rare"])  # 0.5 - 2 - 9 GB for each missing copy
+        for wrong in ({"priority": "x"}, {"seed": ""}, {"goal": "0"}, {"goal": "nan"}, {"goal": "101"}, {"automatic": "1"}):
+            self.assertRaises(ConfigError, self.change, "preferences", **wrong)
 
-    def test_convenienti_pesa_lo_spazio(self):
-        self.cambia("preferenze", scelta="convenienti")
-        # Stesse copie: decide il peso. Una copia sola vale il doppio di due. Sotto 1 GB il peso non conta più.
-        self.pronta(up("grosso", 2, 60), up("leggero", 2, 5), up("unico", 1, 9), up("briciola", 3, 0.001), up("granello", 2, 0.5))
-        self.assertEqual(self.scelti(), ["granello", "briciola", "unico", "leggero", "grosso"])
+    def test_efficient_weighs_the_space(self):
+        self.change("preferences", priority="efficient")
+        # Same copies: the size decides. A single copy is worth twice as much as two. Below 1 GB the size no longer counts.
+        self.ready_with(up("heavy", 2, 60), up("light", 2, 5), up("unique", 1, 9), up("crumb", 3, 0.001), up("grain", 2, 0.5))
+        self.assertEqual(self.chosen(), ["grain", "crumb", "unique", "light", "heavy"])
 
-    def test_modalita_per_fonte_si_alternano(self):
-        self.pronta(up("a1", 1, 9), up("a2", 1, 10), up("b1", 3, 1, raccolta=self.ALTRA), up("b2", 1, 5, raccolta=self.ALTRA))
-        self.assertEqual(self.scelti(), ["a1", "a2"])
-        self.assertEqual(self.cambia("fonte", id=self.ALTRA, accesa="si"), "Fonte accesa")
-        self.cambia("scelta_fonte", id=self.ALTRA, scelta="numerosi")
-        self.assertEqual(self.scelti(), ["a1", "b1", "a2", "b2"])
-        self.cambia("fonte", id=RACC, accesa="no")
-        self.assertEqual(self.scelti(), ["b1", "b2"])
-        self.assertRaises(ConfigErrata, self.cambia, "fonte", id="inventata", accesa="si")
-        self.assertRaises(ConfigErrata, self.cambia, "scelta_fonte", id=RACC, scelta="boh")
+    def test_modes_by_source_take_turns(self):
+        self.ready_with(up("a1", 1, 9), up("a2", 1, 10), up("b1", 3, 1, collection=self.OTHER), up("b2", 1, 5, collection=self.OTHER))
+        self.assertEqual(self.chosen(), ["a1", "a2"])
+        self.assertEqual(self.change("source", id=self.OTHER, enabled="yes"), "Source on")
+        self.change("source_priority", id=self.OTHER, priority="many")
+        self.assertEqual(self.chosen(), ["a1", "b1", "a2", "b2"])
+        self.change("source", id=COLL, enabled="no")
+        self.assertEqual(self.chosen(), ["b1", "b2"])
+        self.assertRaises(ConfigError, self.change, "source", id="invented", enabled="yes")
+        self.assertRaises(ConfigError, self.change, "source_priority", id=COLL, priority="whatever")
 
-    def test_vietata_non_si_accende(self):
-        self.pronta(up("b", 1, raccolta=self.ALTRA), conf=replace(CONF, vietate=frozenset({self.ALTRA})))
-        self.assertRaises(ConfigErrata, self.cambia, "fonte", id=self.ALTRA, accesa="si")
+    def test_blocked_cannot_be_turned_on(self):
+        self.ready_with(up("b", 1, collection=self.OTHER), conf=replace(CONF, blocked=frozenset({self.OTHER})))
+        self.assertRaises(ConfigError, self.change, "source", id=self.OTHER, enabled="yes")
 
-    def test_condivisione(self):
-        ora = self.custodisci(seeder=3)
-        self.m.dentro["a"].update(mancano=0, caricati=3 * GB)
-        self.letture(*[[up("a", 3)]] * 1, da=ora + 300)
-        self.cv.giro(ora + 600)
-        puo = lambda: self.cv.puo_andare(self.cv.a.scelte("custodito")[0], ora + 600)
-        self.assertFalse(puo())
-        self.cambia("preferenze", seed="obiettivo", obiettivo="2,5")
-        self.assertFalse(puo())  # ridato il triplo, ma restano solo 2 altre copie
-        self.cambia("preferenze", tieni_rari="no")
-        self.assertTrue(puo())
-        self.cambia("preferenze", obiettivo="4")
-        self.assertFalse(puo())
-        self.cambia("preferenze", seed="sempre", obiettivo="1")
-        self.assertFalse(puo())
+    def test_sharing(self):
+        now = self.keep(seeders=3)
+        self.m.inside["a"].update(missing=0, uploaded=3 * GB)
+        self.readings(*[[up("a", 3)]] * 1, start=now + 300)
+        self.brain.tick(now + 600)
+        can = lambda: self.brain.can_go(self.brain.store.choices("kept")[0], now + 600)
+        self.assertFalse(can())
+        self.change("preferences", seed="goal", goal="2,5")
+        self.assertFalse(can())  # gave back three times as much, but only 2 other copies are left
+        self.change("preferences", keep_rare="no")
+        self.assertTrue(can())
+        self.change("preferences", goal="4")
+        self.assertFalse(can())
+        self.change("preferences", seed="always", goal="1")
+        self.assertFalse(can())
 
-    def test_fai_da_solo(self):
-        ora = self.pronta(up("a", 1))
-        self.cv.giro(ora)
-        self.assertEqual(self.scelti("custodito"), [])
-        self.cambia("preferenze", automatico="si")
-        self.cv.giro(ora + 1)
-        self.assertEqual(self.scelti("custodito"), ["a"])
+    def test_on_its_own(self):
+        now = self.ready_with(up("a", 1))
+        self.brain.tick(now)
+        self.assertEqual(self.chosen("kept"), [])
+        self.change("preferences", automatic="yes")
+        self.brain.tick(now + 1)
+        self.assertEqual(self.chosen("kept"), ["a"])
 
-    def test_numeri_dalla_pagina(self):
-        ora = self.pronta(up("a", 4), up("b", 1))
-        self.assertEqual(self.scelti(), ["b"])
-        self.cambia("preferenze", raro_fino_a="4", upload_giorno="700", upload_notte="700", download="2000", peer_massimi="50")
-        self.assertEqual(self.scelti(), ["b", "a"])
-        self.assertEqual((self.m.lim, self.m.giu), ((700, 50), 2000))
-        self.cambia("preferenze", ore_lettura="3")
-        self.assertTrue(self.cv.lettura_dovuta(ora + 3 * ORA))
-        self.assertEqual(stato.costruisci(self.cv, ora)["preferenze"]["upload_giorno"], 700)
-        for storto in ({"raro_fino_a": "0"}, {"ore_lettura": "5"}, {"notte_da": "24"}, {"upload_giorno": "-1"}, {"download": "1e3"}, {"altre_copie": ""}):
-            self.assertRaises(ConfigErrata, self.cambia, "preferenze", **storto)
-        self.cambia("preferenze_partenza")
-        self.assertEqual(self.scelti(), ["b"])
-        self.assertEqual(self.m.lim[1], CONF.peer_massimi)
+    def test_numbers_from_the_page(self):
+        now = self.ready_with(up("a", 4), up("b", 1))
+        self.assertEqual(self.chosen(), ["b"])
+        self.change("preferences", rare_up_to="4", upload_day="700", upload_night="700", download="2000", max_peers="50")
+        self.assertEqual(self.chosen(), ["b", "a"])
+        self.assertEqual((self.m.limits_set, self.m.down), ((700, 50), 2000))
+        self.change("preferences", reading_hours="3")
+        self.assertTrue(self.brain.reading_due(now + 3 * HOUR))
+        self.assertEqual(state.build(self.brain, now)["preferences"]["upload_day"], 700)
+        for wrong in ({"rare_up_to": "0"}, {"reading_hours": "5"}, {"night_from": "24"}, {"upload_day": "-1"}, {"download": "1e3"}, {"safe_copies": ""}):
+            self.assertRaises(ConfigError, self.change, "preferences", **wrong)
+        self.change("reset_preferences")
+        self.assertEqual(self.chosen(), ["b"])
+        self.assertEqual(self.m.limits_set[1], CONF.max_peers)
 
-    def test_notte_che_passa_la_mezzanotte(self):
-        c = replace(CONF, notte_da=23, notte_a=6, upload_giorno=1, upload_notte=2)
+    def test_night_across_midnight(self):
+        c = replace(CONF, night_from=23, night_to=6, upload_day=1, upload_night=2)
         self.assertEqual([c.upload_kbs(h) for h in (22, 23, 0, 5, 6)], [1, 2, 2, 2, 1])
 
-    def test_nome_di_una_fonte(self):
-        self.pronta(up("a", 1))
-        self.cambia("nome_fonte", id=RACC, nome="  Vecchi   giornali ")
-        self.assertEqual(stato.costruisci(self.cv, T0 + 24 * ORA)["prossimi"][0]["raccolta"], "Vecchi giornali")
-        self.cambia("nome_fonte", id=RACC, nome="")
-        self.assertEqual(self.cv.conf.nomi[RACC], CONF.nomi[RACC])
-        self.assertRaises(ConfigErrata, self.cambia, "nome_fonte", id=RACC, nome="x" * 81)
+    def test_name_of_a_source(self):
+        self.ready_with(up("a", 1))
+        self.change("source_name", id=COLL, name="  Old   newspapers ")
+        self.assertEqual(state.build(self.brain, T0 + 24 * HOUR)["suggested"][0]["collection"], "Old newspapers")
+        self.change("source_name", id=COLL, name="")
+        self.assertEqual(self.brain.conf.names[COLL], CONF.names[COLL])
+        self.assertRaises(ConfigError, self.change, "source_name", id=COLL, name="x" * 81)
 
-    def test_avvisi_spenti(self):
-        ora = self.pronta(up("a", 1))
-        self.cambia("preferenze", avvisi="no")
-        self.avvisi.clear()
-        self.cv.giro(ora)
-        self.assertEqual(self.avvisi, [])
+    def test_alerts_off(self):
+        now = self.ready_with(up("a", 1))
+        self.change("preferences", alerts="no")
+        self.alerts.clear()
+        self.brain.tick(now)
+        self.assertEqual(self.alerts, [])
 
-    def test_ferma_togli_e_rimetti_uno_solo(self):
-        ora = self.custodisci()
-        self.assertEqual(self.cv.comando("ferma", "a", ora), "Fermato")
-        self.assertEqual(self.m.a_mano, ["a"])
-        self.cv.giro(ora + 600)
-        self.assertEqual(self.cv.a.scelte("custodito")[0]["fermo"], 0)
-        self.assertEqual(self.cv.comando("riparti", "a", ora), "Ripartito")
-        self.assertEqual(self.m.a_mano, [])
-        self.m.su = False
-        self.assertIn("non ho cancellato", self.cv.comando("togli", "a", ora))
-        self.assertEqual(self.scelti("custodito"), ["a"])
-        self.m.su = True
-        self.cv.comando("togli", "a", ora)
-        self.assertEqual((self.m.tolti, self.scelti("lasciato")), (["a"], ["a"]))
-        self.cv.comando("ripensa", "a", ora)
-        self.assertEqual(self.scelti(), ["a"])
-        for azione in ("ferma", "togli", "ripensa"):
-            self.assertIn("non trovata", self.cv.comando(azione, "a", ora))
+    def test_stop_remove_and_restore_just_one(self):
+        now = self.keep()
+        self.assertEqual(self.brain.command("stop", "a", now), "Stopped")
+        self.assertEqual(self.m.by_hand, ["a"])
+        self.brain.tick(now + 600)
+        self.assertEqual(self.brain.store.choices("kept")[0]["stalled"], 0)
+        self.assertEqual(self.brain.command("start", "a", now), "Resumed")
+        self.assertEqual(self.m.by_hand, [])
+        self.m.up = False
+        self.assertIn("nothing was deleted", self.brain.command("remove", "a", now))
+        self.assertEqual(self.chosen("kept"), ["a"])
+        self.m.up = True
+        self.brain.command("remove", "a", now)
+        self.assertEqual((self.m.removed, self.chosen("released")), (["a"], ["a"]))
+        self.brain.command("reconsider", "a", now)
+        self.assertEqual(self.chosen(), ["a"])
+        for action in ("stop", "remove", "reconsider"):
+            self.assertIn("not found", self.brain.command(action, "a", now))
 
     def test_link(self):
-        r = self.cv.fonti.riconosci
+        r = self.brain.sources.recognize
         self.assertEqual(r("https://academictorrents.com/collection/nasa-datasets"), "academic/nasa-datasets")
         self.assertEqual(r(" academictorrents.com/collection/space-data--image-archives.csv?x=1 "), "academic/space-data--image-archives")
-        self.assertEqual(r("https://sciop.net/datasets/noaa-altra/"), "noaa-altra")
-        for storto in ("", "nasa", "https://altro.com/collection/x", "https://academictorrents.com.altro.com/collection/x",
-                       "https://academictorrents.com/collection/../login.php", "file:///etc/passwd"):
-            self.assertRaises(ConfigErrata, r, storto)
+        self.assertEqual(r("https://sciop.net/datasets/noaa-another/"), "noaa-another")
+        for wrong in ("", "nasa", "https://other.com/collection/x", "https://academictorrents.com.other.com/collection/x",
+                      "https://academictorrents.com/collection/../login.php", "file:///etc/passwd"):
+            self.assertRaises(ConfigError, r, wrong)
 
-    def test_catalogo_e_aggiungi(self):
-        self.addCleanup(setattr, siti, "SITI", siti.SITI)
-        siti.SITI = ()
-        veri = academic.catalogo, academic.collezione
-        self.addCleanup(lambda: (setattr(academic, "catalogo", veri[0]), setattr(academic, "collezione", veri[1])))
-        academic.catalogo = lambda: [{"slug": "academic/x", "titolo": "X", "descrizione": "prova", "torrent": 2}]
-        chieste = []
+    def test_catalog_and_add(self):
+        self.addCleanup(setattr, sites, "SITES", sites.SITES)
+        sites.SITES = ()
+        originals = academic.catalog, academic.fetch_collection
+        self.addCleanup(lambda: (setattr(academic, "catalog", originals[0]), setattr(academic, "fetch_collection", originals[1])))
+        academic.catalog = lambda: [{"slug": "academic/x", "title": "X", "description": "probe", "torrent": 2}]
+        requested = []
 
-        def collezione(slug):
-            chieste.append(slug)
-            if slug == "academic/assente":
-                raise academic.Sparita("x")
+        def fetch_collection(slug):
+            requested.append(slug)
+            if slug == "academic/absent":
+                raise academic.Gone("x")
             return [up("a", 1, 2), up("b", 9, 3)]
-        academic.collezione = collezione
-        self.pronta(up("c", 2, 4))
+        academic.fetch_collection = fetch_collection
+        self.ready_with(up("c", 2, 4))
         for i in range(4):
-            self.cv.fonti.aggiorna_catalogo(T0 + i)
-        self.assertEqual(chieste, ["academic/x"])
-        self.cambia("aggiungi_fonte", link="https://academictorrents.com/collection/nuova")
-        self.assertRaises(ConfigErrata, self.cambia, "aggiungi_fonte", link="https://academictorrents.com/collection/assente")
-        voci = {f["id"]: (f["rari"], f["rari_gb"], f["accesa"]) for f in self.cv.fonti.elenco(self.cv.conf)}
-        self.assertEqual(voci, {RACC: (1, 4.0, True), "academic/x": (1, 2.0, False), "academic/nuova": (1, 2.0, True)})
+            self.brain.sources.update_catalog(T0 + i)
+        self.assertEqual(requested, ["academic/x"])
+        self.change("add_source", link="https://academictorrents.com/collection/new_section")
+        self.assertRaises(ConfigError, self.change, "add_source", link="https://academictorrents.com/collection/absent")
+        entries = {f["id"]: (f["rare"], f["rare_gb"], f["enabled"]) for f in self.brain.sources.listing(self.brain.conf)}
+        self.assertEqual(entries, {COLL: (1, 4.0, True), "academic/x": (1, 2.0, False), "academic/new_section": (1, 2.0, True)})
 
-    def test_legge_la_pagina_del_catalogo(self):
-        riga = ('<tr><td><a href="/collection/nasa"><b>Dati &amp; NASA</b></a><div class="coll-descr">Marte <b>e</b> Luna</div></td>'
-                "<td>2020-09-04</td><td>13</td><td>215.82GB</td></tr>")
-        vero = academic._prendi
-        self.addCleanup(setattr, academic, "_prendi", vero)
-        academic._prendi = lambda url: riga
-        self.assertEqual(academic.catalogo(), [{"slug": "academic/nasa", "titolo": "Dati & NASA", "descrizione": "Marte e Luna", "torrent": 13}])
-        academic._prendi = lambda url: "<html>"
-        self.assertRaises(academic.AcademicErrore, academic.catalogo)
+    def test_reads_the_catalog_page(self):
+        row = ('<tr><td><a href="/collection/nasa"><b>Data &amp; NASA</b></a><div class="coll-descr">Mars <b>and</b> Moon</div></td>'
+               "<td>2020-09-04</td><td>13</td><td>215.82GB</td></tr>")
+        original = academic._fetch
+        self.addCleanup(setattr, academic, "_fetch", original)
+        academic._fetch = lambda url: row
+        self.assertEqual(academic.catalog(), [{"slug": "academic/nasa", "title": "Data & NASA", "description": "Mars and Moon", "torrent": 13}])
+        academic._fetch = lambda url: "<html>"
+        self.assertRaises(academic.AcademicError, academic.catalog)
 
 
-class TrackerFinto:
-    """Un tracker UDP che risponde le copie scritte in numeri."""
-    def __init__(self, prova, numeri, a_meta=False):
+class FakeTracker:
+    """A UDP tracker that answers with the copies written in numbers."""
+    def __init__(self, probe, numbers, partial=False):
         self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.s.bind(("127.0.0.1", 0))
-        self.porta, self.numeri, self.a_meta = self.s.getsockname()[1], numeri, a_meta
-        threading.Thread(target=self.gira, daemon=True).start()
-        prova.addCleanup(self.s.close)
+        self.port, self.numbers, self.partial = self.s.getsockname()[1], numbers, partial
+        threading.Thread(target=self.run, daemon=True).start()
+        probe.addCleanup(self.s.close)
 
-    def gira(self):
+    def run(self):
         while True:
             try:
-                d, chi = self.s.recvfrom(4096)
+                d, sender = self.s.recvfrom(4096)
             except OSError:
                 return
-            _, azione, codice = struct.unpack(">QII", d[:16])
-            r = struct.pack(">II", azione, codice)
-            if azione == 0:
+            _, action, code = struct.unpack(">QII", d[:16])
+            r = struct.pack(">II", action, code)
+            if action == 0:
                 r += struct.pack(">Q", 99)
             else:
                 hh = [d[i:i + 20].hex() for i in range(16, len(d), 20)]
-                r += b"".join(struct.pack(">III", *self.numeri.get(h, (0, 0, 0))) for h in hh[:1 if self.a_meta else None])
-            self.s.sendto(r, chi)
+                r += b"".join(struct.pack(">III", *self.numbers.get(h, (0, 0, 0))) for h in hh[:1 if self.partial else None])
+            self.s.sendto(r, sender)
 
 
-class QuattroSiti(Base):
+class FourSites(Base):
     H = ["%040x" % n for n in range(1, 101)]
 
     def test_tracker(self):
-        t = TrackerFinto(self, {self.H[0]: (2, 9, 5), self.H[99]: (7, 0, 1)})
-        r = tracker.copie("127.0.0.1", t.porta, self.H, 2)  # più di 70: due richieste
+        t = FakeTracker(self, {self.H[0]: (2, 9, 5), self.H[99]: (7, 0, 1)})
+        r = tracker.copies("127.0.0.1", t.port, self.H, 2)  # more than 70: two requests
         self.assertEqual((len(r), r[self.H[0]], r[self.H[99]], r[self.H[1]]), (100, (2, 5), (7, 1), (0, 0)))
-        rotto = TrackerFinto(self, {}, a_meta=True)
-        self.assertRaises(OSError, tracker.copie, "127.0.0.1", rotto.porta, self.H[:3], 2)
+        broken = FakeTracker(self, {}, partial=True)
+        self.assertRaises(OSError, tracker.copies, "127.0.0.1", broken.port, self.H[:3], 2)
 
-    def risponde(self, pagine):
-        """Al posto della rete. Le chiavi sono pezzi di indirizzo."""
-        chiesti = []
+    def respond(self, pages):
+        """In place of the network. The keys are pieces of an address."""
+        asked = []
 
-        def leggi(url, massimo=0):
-            chiesti.append(url)
-            for k, v in pagine.items():
+        def read(url, maximum=0):
+            asked.append(url)
+            for k, v in pages.items():
                 if url.endswith(k):
                     return v if isinstance(v, bytes) else v.encode()
-            raise siti.SitoErrore("non c'è")
-        for modulo, nome, nuovo in ((siti, "_leggi", leggi), (siti, "PAUSA", 0)):
-            self.addCleanup(setattr, modulo, nome, getattr(modulo, nome))
-            setattr(modulo, nome, nuovo)
-        return chiesti
+            raise sites.SiteError("not there")
+        for module, name, new in ((sites, "_read", read), (sites, "DELAY", 0)):
+            self.addCleanup(setattr, module, name, getattr(module, name))
+            setattr(module, name, new)
+        return asked
 
-    def copie(self, numeri):
-        self.addCleanup(setattr, tracker, "copie", tracker.copie)
-        tracker.copie = lambda host, porta, hh: {h: numeri.get(h, (0, 0)) for h in hh}
+    def copies(self, numbers):
+        self.addCleanup(setattr, tracker, "copies", tracker.copies)
+        tracker.copies = lambda host, port, hh: {h: numbers.get(h, (0, 0)) for h in hh}
 
     def test_arch(self):
-        riga = (f'<tr><td><a href="magnet:?xt=urn:btih:{self.H[0]}&amp;dn=archlinux-2016.06.01-x86_64.iso"></a></td><td>2016-06-01</td>'
-                '<td><a href="/releng/releases/2016.06.01/">2016.06.01</a></td><td>4.5</td><td>No</td><td>1.5\xa0GB</td></tr>')
-        self.risponde({"/releases/": "<table>" + riga})
-        self.copie({self.H[0]: (2, 1)})
-        v = siti.di("arch/versioni").collezione(self.cv.a, "arch/versioni", T0)
-        self.assertEqual([(x["hash"], x["nome"], x["byte"], x["seeder"], x["attesa"]) for x in v],
+        row = (f'<tr><td><a href="magnet:?xt=urn:btih:{self.H[0]}&amp;dn=archlinux-2016.06.01-x86_64.iso"></a></td><td>2016-06-01</td>'
+               '<td><a href="/releng/releases/2016.06.01/">2016.06.01</a></td><td>4.5</td><td>No</td><td>1.5\xa0GB</td></tr>')
+        self.respond({"/releases/": "<table>" + row})
+        self.copies({self.H[0]: (2, 1)})
+        v = sites.of("arch/versions").fetch_collection(self.brain.store, "arch/versions", T0)
+        self.assertEqual([(x["hash"], x["name"], x["size"], x["seeders"], x["waiting"]) for x in v],
                          [(self.H[0], "archlinux-2016.06.01-x86_64.iso", int(1.5 * 2**30), 2, 1)])
-        self.assertEqual(siti.di("arch/versioni").file(v[0]), "https://archlinux.org/releng/releases/2016.06.01/torrent/")
+        self.assertEqual(sites.of("arch/versions").file(v[0]), "https://archlinux.org/releng/releases/2016.06.01/torrent/")
 
-    def test_lichess_apre_ogni_file_una_volta_sola(self):
+    def test_lichess_opens_each_file_only_once(self):
         import hashlib
         info = b"d6:lengthi42e4:name1:xe"
-        chiesti = self.risponde({"lichess.org/": '<a href="atomic/a_1.pgn.zst.torrent"><a href="horde/b.pgn.zst.torrent">',
-                                 "a_1.pgn.zst.torrent": b"d8:announce3:udp4:info" + info + b"8:url-list1:ue"})
-        self.copie({})
-        s, r = siti.di("lichess/atomic"), "lichess/atomic"
-        v = s.collezione(self.cv.a, r, T0)
-        self.assertEqual([(x["hash"], x["byte"], x["nome"]) for x in v], [(hashlib.sha1(info).hexdigest(), 42, "a_1")])
-        self.assertEqual(len(chiesti), 2)
-        s.collezione(self.cv.a, r, T0 + GIORNO)
-        self.assertEqual(len(chiesti), 2)  # elenco in memoria
-        s.collezione(self.cv.a, r, T0 + 8 * GIORNO)
-        self.assertEqual(len(chiesti), 3)  # riletto l'elenco, non il file
-        self.assertEqual(len(s.gruppi()), 2)
+        asked = self.respond({"lichess.org/": '<a href="atomic/a_1.pgn.zst.torrent"><a href="horde/b.pgn.zst.torrent">',
+                              "a_1.pgn.zst.torrent": b"d8:announce3:udp4:info" + info + b"8:url-list1:ue"})
+        self.copies({})
+        s, r = sites.of("lichess/atomic"), "lichess/atomic"
+        v = s.fetch_collection(self.brain.store, r, T0)
+        self.assertEqual([(x["hash"], x["size"], x["name"]) for x in v], [(hashlib.sha1(info).hexdigest(), 42, "a_1")])
+        self.assertEqual(len(asked), 2)
+        s.fetch_collection(self.brain.store, r, T0 + DAY)
+        self.assertEqual(len(asked), 2)  # list already stored
+        s.fetch_collection(self.brain.store, r, T0 + 8 * DAY)
+        self.assertEqual(len(asked), 3)  # the list was read again, not the file
+        self.assertEqual(len(s.groups()), 2)
 
-    def test_openface_filtra(self):
-        buono = {"repo_id": "x/y", "repo_type": "model", "license": "mit", "infohash_v1": self.H[0], "infohash_v2": "a" * 64,
-                 "total_size_bytes": 5, "tags": [], "security": {"has_pickle_files": False}}
-        cattivi = [{"license": "other"}, {"repo_id": "x/y-Uncensored"}, {"security": {"has_pickle_files": True}},
-                   {"repo_type": "dataset"}, {"infohash_v1": None}, {"infohash_v2": "../x"}]
-        righe = [json.dumps({"manifest": {**buono, **c}}).encode() for c in [{}, *cattivi]]
+    def test_openface_filters(self):
+        good = {"repo_id": "x/y", "repo_type": "model", "license": "mit", "infohash_v1": self.H[0], "infohash_v2": "a" * 64,
+                "total_size_bytes": 5, "tags": [], "security": {"has_pickle_files": False}}
+        bad = [{"license": "other"}, {"repo_id": "x/y-Uncensored"}, {"security": {"has_pickle_files": True}},
+               {"repo_type": "dataset"}, {"infohash_v1": None}, {"infohash_v2": "../x"}]
+        rows = [json.dumps({"manifest": {**good, **c}}).encode() for c in [{}, *bad]]
 
         class R(list):
             __enter__, __exit__ = lambda s: s, lambda s, *a: None
-        self.addCleanup(setattr, siti, "_apri", siti._apri)
-        siti._apri = lambda url: R(righe)
-        self.assertEqual(siti.OpenFace().elenco("modelli", {}), [(self.H[0], "a" * 64, "x/y", 5)])
+        self.addCleanup(setattr, sites, "_open", sites._open)
+        sites._open = lambda url: R(rows)
+        self.assertEqual(sites.OpenFace().listing("models", {}), [(self.H[0], "a" * 64, "x/y", 5)])
 
-    def test_linuxtracker_pagine_e_copie_esterne(self):
-        def riga(h, copie):
-            return (f'<tr>\n<td><a class="torrent-name" href="/torrents/{h}/">Uno &amp; due</a></td><td>X</td><td>oggi</td>'
-                    f"<td>7.5 GB</td><td><strong>{copie}</strong></td><td><strong>1</strong><small>+2 ext</small></td></tr>")
-        chiesti = self.risponde({"category=5&page=1": "<table>" + riga(self.H[0], "1</strong><small>+1 ext</small><strong>") + "?category=5&page=2",
-                                 "category=5&page=2": "<table>" + riga(self.H[1], "0")})
-        v = siti.di("linuxtracker/5").collezione(self.cv.a, "linuxtracker/5", T0)
-        self.assertEqual([(x["hash"], x["seeder"], x["attesa"], x["nome"]) for x in v],
-                         [(self.H[0], 2, 3, "Uno & due"), (self.H[1], 0, 3, "Uno & due")])
-        self.assertEqual(len(chiesti), 2)
-        self.assertRaises(siti.SitoErrore, siti.di("linuxtracker/x").collezione, self.cv.a, "linuxtracker/../x", T0)
+    def test_linuxtracker_pages_and_outside_copies(self):
+        def row(h, copies):
+            return (f'<tr>\n<td><a class="torrent-name" href="/torrents/{h}/">One &amp; two</a></td><td>X</td><td>today</td>'
+                    f"<td>7.5 GB</td><td><strong>{copies}</strong></td><td><strong>1</strong><small>+2 ext</small></td></tr>")
+        asked = self.respond({"category=5&page=1": "<table>" + row(self.H[0], "1</strong><small>+1 ext</small><strong>") + "?category=5&page=2",
+                              "category=5&page=2": "<table>" + row(self.H[1], "0")})
+        v = sites.of("linuxtracker/5").fetch_collection(self.brain.store, "linuxtracker/5", T0)
+        self.assertEqual([(x["hash"], x["seeders"], x["waiting"], x["name"]) for x in v],
+                         [(self.H[0], 2, 3, "One & two"), (self.H[1], 0, 3, "One & two")])
+        self.assertEqual(len(asked), 2)
+        self.assertRaises(sites.SiteError, sites.of("linuxtracker/x").fetch_collection, self.brain.store, "linuxtracker/../x", T0)
 
-    def test_wikimedia_solo_hash_e_peso(self):
+    def test_wikimedia_only_hash_and_size(self):
         import base64
         b32 = base64.b32encode(bytes.fromhex(self.H[1])).decode()
-        voce = lambda testo, link: f'<li>{testo} (<a href="{link}">magnet</a>)</li>'
-        self.risponde({"Data_dump_torrents":
-                       voce("enwiki-20200401-pages.xml.bz2 (16.72 GiB)", f"magnet:?xt=urn:btih:{self.H[0]}&amp;dn=enwiki-20200401&amp;tr=udp%3a%2f%2f192.168.1.1%3a80")
-                       + voce("frwiki-20250601-pages.xml.bz2 (6.40 Go --&gt; 30 Go)", f"magnet:?xt=urn:btih:{b32}")
-                       + voce("senza peso", f"magnet:?xt=urn:btih:{self.H[2]}&amp;dn=x")})
-        self.copie({self.H[0]: (1, 0)})
-        s = siti.di("wikimedia/copie")
-        v = s.collezione(self.cv.a, "wikimedia/copie", T0)
-        self.assertEqual({x["hash"]: (x["nome"], x["byte"], x["seeder"]) for x in v},
+        entry = lambda text, link: f'<li>{text} (<a href="{link}">magnet</a>)</li>'
+        self.respond({"Data_dump_torrents":
+                      entry("enwiki-20200401-pages.xml.bz2 (16.72 GiB)", f"magnet:?xt=urn:btih:{self.H[0]}&amp;dn=enwiki-20200401&amp;tr=udp%3a%2f%2f192.168.1.1%3a80")
+                      + entry("frwiki-20250601-pages.xml.bz2 (6.40 Go --&gt; 30 Go)", f"magnet:?xt=urn:btih:{b32}")
+                      + entry("no size", f"magnet:?xt=urn:btih:{self.H[2]}&amp;dn=x")})
+        self.copies({self.H[0]: (1, 0)})
+        s = sites.of("wikimedia/copies")
+        v = s.fetch_collection(self.brain.store, "wikimedia/copies", T0)
+        self.assertEqual({x["hash"]: (x["name"], x["size"], x["seeders"]) for x in v},
                          {self.H[0]: ("enwiki-20200401", int(16.72 * 2**30), 1),
                           self.H[1]: ("frwiki-20250601-pages.xml.bz2", int(6.4 * 2**30), 0)})
-        # I tracker scritti nella pagina non passano: la può cambiare chiunque.
-        magnet = scarica_torrent({"hash": self.H[0], "corto": self.H[0], "raccolta": "wikimedia/copie"})
+        # The trackers written on the page do not get through: anyone can edit it.
+        magnet = fetch_torrent({"hash": self.H[0], "short": self.H[0], "collection": "wikimedia/copies"})
         self.assertTrue(magnet.startswith("magnet:?xt=urn:btih:" + self.H[0]))
         self.assertNotIn("192.168", magnet)
-        self.risponde({"Data_dump_torrents": "<p>vuota</p>"})
-        self.assertRaises(siti.SitoErrore, s.elenco, "copie", {})
+        self.respond({"Data_dump_torrents": "<p>empty</p>"})
+        self.assertRaises(sites.SiteError, s.listing, "copies", {})
 
-    def test_magnet_piu_pesante_del_previsto(self):
-        self.cv.a.salva_lettura(T0, [up(h, 1, gb=10, raccolta=r) for h, r in
-                                     (("a", "wikimedia/copie"), ("b", "wikimedia/copie"), ("c", RACC))], [])
+    def test_magnet_larger_than_expected(self):
+        self.brain.store.save_reading(T0, [up(h, 1, gb=10, collection=r) for h, r in
+                                           (("a", "wikimedia/copies"), ("b", "wikimedia/copies"), ("c", COLL))], [])
         for h in "abc":
-            self.cv.a.scrivi("INSERT INTO scelte(hash,stato,dal) VALUES(?,'custodito',?)", h, T0)
-        self.m.dentro = {"a": {"mancano": None, "caricati": 0, "totale": 0},
-                              "b": {"mancano": 11 * GB, "caricati": 0, "totale": int(10.7 * GB)},
-                              "c": {"mancano": 5 * GB, "caricati": 0, "totale": 20 * GB}}
-        self.cv.giro(T0 + 60)
-        a = next(s for s in self.cv.a.scelte("custodito") if s["hash"] == "a")
-        self.assertEqual((a["mancano"], a["completo"]), (10 * GB, None))  # non si sa ancora: non è completo
-        self.m.dentro["a"] = {"mancano": 90 * GB, "caricati": 0, "totale": 90 * GB}
-        self.cv.giro(T0 + 120)
-        self.assertEqual(self.m.tolti, ["a"])
-        self.assertEqual([s["hash"] for s in self.cv.a.scelte("rinunciato")], ["a"])
+            self.brain.store.write("INSERT INTO choices(hash,state,since) VALUES(?,'kept',?)", h, T0)
+        self.m.inside = {"a": {"missing": None, "uploaded": 0, "total": 0},
+                         "b": {"missing": 11 * GB, "uploaded": 0, "total": int(10.7 * GB)},
+                         "c": {"missing": 5 * GB, "uploaded": 0, "total": 20 * GB}}
+        self.brain.tick(T0 + 60)
+        a = next(s for s in self.brain.store.choices("kept") if s["hash"] == "a")
+        self.assertEqual((a["missing"], a["completed"]), (10 * GB, None))  # not known yet: it is not complete
+        self.m.inside["a"] = {"missing": 90 * GB, "uploaded": 0, "total": 90 * GB}
+        self.brain.tick(T0 + 120)
+        self.assertEqual(self.m.removed, ["a"])
+        self.assertEqual([s["hash"] for s in self.brain.store.choices("given_up")], ["a"])
 
-    def test_un_sito_giu_non_ferma_gli_altri(self):
-        self.risponde({"category=5&page=1": "<table>"})
-        voci, raccolte, errori = siti.leggi(self.cv.a, {"arch/versioni", "linuxtracker/5", RACC, "academic/x"}, T0)
-        self.assertEqual((voci, [r["slug"] for r in raccolte], len(errori)), ([], ["linuxtracker/5"], 1))
+    def test_one_site_down_does_not_stop_the_others(self):
+        self.respond({"category=5&page=1": "<table>"})
+        entries, collections, errors = sites.read(self.brain.store, {"arch/versions", "linuxtracker/5", COLL, "academic/x"}, T0)
+        self.assertEqual((entries, [r["slug"] for r in collections], len(errors)), ([], ["linuxtracker/5"], 1))
 
-    def test_dal_catalogo_alla_proposta(self):
-        self.addCleanup(setattr, siti, "leggi", siti.leggi)
-        self.cv.a.scrivi("INSERT INTO catalogo(slug,titolo,descrizione,letto) VALUES('arch/versioni','Arch','',1)")
-        self.assertIn("un giorno", self.cv.cambia_fonti("fonte", {"id": "arch/versioni", "accesa": "si"}, T0))
-        siti.leggi = lambda a, approvate, ora: ([up(self.H[0], 1, raccolta="arch/versioni")]
-                                                if "arch/versioni" in approvate else [], [], ["Arch: prova"])
+    def test_from_catalog_to_proposal(self):
+        self.addCleanup(setattr, sites, "read", sites.read)
+        self.brain.store.write("INSERT INTO catalog(slug,title,description,read_at) VALUES('arch/versions','Arch','',1)")
+        self.assertIn("a day", self.brain.change_sources("source", {"id": "arch/versions", "enabled": "yes"}, T0))
+        sites.read = lambda a, approved, now: ([up(self.H[0], 1, collection="arch/versions")]
+                                               if "arch/versions" in approved else [], [], ["Arch: probe"])
         for i in range(5):
-            self.cv.lettura_riuscita(T0 + i * 6 * ORA, *custode.con_siti(self.cv, [up("a", 1)], [], T0))
-        s = stato.costruisci(self.cv, T0 + 24 * ORA)
-        self.assertEqual({v["id"]: v["fonte"] for v in s["prossimi"]}, {"a": "SciOp", self.H[0]: "Arch Linux"})
-        self.assertIn("Arch: prova", s["errore"])
-        voce = next(f for f in self.cv.fonti.elenco(self.cv.conf) if f["id"] == "arch/versioni")
-        self.assertEqual((voce["da"], voce["accesa"]), ("Arch Linux", True))
+            self.brain.reading_done(T0 + i * 6 * HOUR, *lastcopy.with_sites(self.brain, [up("a", 1)], [], T0))
+        s = state.build(self.brain, T0 + 24 * HOUR)
+        self.assertEqual({v["id"]: v["source"] for v in s["suggested"]}, {"a": "SciOp", self.H[0]: "Arch Linux"})
+        self.assertIn("Arch: probe", s["error"])
+        entry = next(f for f in self.brain.sources.listing(self.brain.conf) if f["id"] == "arch/versions")
+        self.assertEqual((entry["site"], entry["enabled"]), ("Arch Linux", True))
 
 
-class Argomenti(Base):
-    def test_descrizione_senza_segni(self):
-        self.assertEqual(sciop.senza_segni("## Fonte\n\n**Tutti** i [dati](https://x.y/z) di `a_b`\n- uno"), "Fonte Tutti i dati di a_b uno")
-        self.assertEqual(sciop.senza_segni(None), "")
+class TopicsTest(Base):
+    def test_description_as_plain_text(self):
+        self.assertEqual(sciop.plain_text("## Source\n\n**All** the [data](https://x.y/z) of `a_b`\n- one"), "Source All the data of a_b one")
+        self.assertEqual(sciop.plain_text(None), "")
 
-    def test_parole(self):
-        self.assertEqual(argomenti.di("NOAA Weather Data SciOp"), ["clima"])
-        self.assertEqual(argomenti.di("Natural Language Processing Datasets"), ["ia"])
-        self.assertEqual(argomenti.di("Presidio Trust", "national-parks"), ["clima"])  # la descrizione solo se serve
-        self.assertEqual(argomenti.di("Misc"), [])
-        ids = [a["id"] for a in argomenti.ARGOMENTI]
+    def test_words(self):
+        self.assertEqual(topics.of("NOAA Weather Data SciOp"), ["climate"])
+        self.assertEqual(topics.of("Natural Language Processing Datasets"), ["ai"])
+        self.assertEqual(topics.of("Presidio Trust", "national-parks"), ["climate"])  # the description only if needed
+        self.assertEqual(topics.of("Misc"), [])
+        ids = [a["id"] for a in topics.TOPICS]
         self.assertEqual(len(ids), len(set(ids)))
 
-    def test_nell_elenco(self):
-        self.cv.a.scrivi("INSERT INTO catalogo(slug,titolo,descrizione,letto) VALUES('linuxtracker/7','Debian','',1),"
-                         "('academic/a b','Misc','',1)")
-        self.cv.lettura_riuscita(T0, [up("a", 1), up("b", 1, raccolta="x")], [
-            {"slug": RACC, "titolo": "Chronicling America", "minaccia": "", "fonte_online": True, "descrizione": "Giornali", "etichette": "history gov"},
-            {"slug": "x", "titolo": "X", "minaccia": "", "fonte_online": True, "etichette": "video sensitive-material"}])
-        f = {x["id"]: x for x in self.cv.fonti.elenco(self.cv.conf)}
-        self.assertEqual((f[RACC]["argomenti"], f[RACC]["descrizione"], f[RACC]["link"], f[RACC]["sensibile"]),
-                         (["storia"], "Giornali", "https://sciop.net/datasets/" + RACC, False))
-        self.assertEqual((f["x"]["argomenti"], f["x"]["sensibile"]), (["media"], True))
-        self.assertEqual((f["linuxtracker/7"]["argomenti"], f["linuxtracker/7"]["link"]),
-                         (["sistemi"], "https://linuxtracker.org/torrents/?q=&category=7"))
-        self.assertEqual((f["academic/a b"]["argomenti"], f["academic/a b"]["link"]),
+    def test_in_the_list(self):
+        self.brain.store.write("INSERT INTO catalog(slug,title,description,read_at) VALUES('linuxtracker/7','Debian','',1),"
+                               "('academic/a b','Misc','',1)")
+        self.brain.reading_done(T0, [up("a", 1), up("b", 1, collection="x")], [
+            {"slug": COLL, "title": "Chronicling America", "threat": "", "source_online": True, "description": "Newspapers", "tags": "history gov"},
+            {"slug": "x", "title": "X", "threat": "", "source_online": True, "tags": "video sensitive-material"}])
+        f = {x["id"]: x for x in self.brain.sources.listing(self.brain.conf)}
+        self.assertEqual((f[COLL]["topics"], f[COLL]["description"], f[COLL]["link"], f[COLL]["sensitive"]),
+                         (["history"], "Newspapers", "https://sciop.net/datasets/" + COLL, False))
+        self.assertEqual((f["x"]["topics"], f["x"]["sensitive"]), (["media"], True))
+        self.assertEqual((f["linuxtracker/7"]["topics"], f["linuxtracker/7"]["link"]),
+                         (["systems"], "https://linuxtracker.org/torrents/?q=&category=7"))
+        self.assertEqual((f["academic/a b"]["topics"], f["academic/a b"]["link"]),
                          ([], "https://academictorrents.com/collection/a%20b"))
 
-    @unittest.skipUnless(shutil.which("node"), "serve node")
-    def test_adozione(self):
-        f = lambda id, tema, rari, gb, torrent=10, **k: {"id": id, "nome": id, "argomenti": [tema] if tema else [], "rari": rari, "rari_gb": gb,
-                                                         "torrent": torrent, "accesa": False, "vietata": False, "sensibile": False, **k}
-        fonti = [f("poco", "clima", 1, 5), f("tanto", "clima", 9, 90), f("enorme", "clima", 1, 5000, 1), f("arte", "storia", 5, 20),
-                 f("triste", "storia", 10, 1, sensibile=True), f("no", "storia", 10, 1, vietata=True), f("boh", None, 10, 1),
-                 f("ignota", "clima", None, None), f("mia", "clima", 10, 1, accesa=True)]
-        def prova(**r):
-            js = f"console.log(JSON.stringify(require('{QUI}/adotta.js').scegli({json.dumps(fonti)},{json.dumps(r)}).map(f=>[f.id,f.entrano])))"
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_adoption(self):
+        f = lambda id, topic, rare, gb, torrent=10, **k: {"id": id, "name": id, "topics": [topic] if topic else [], "rare": rare, "rare_gb": gb,
+                                                          "torrent": torrent, "enabled": False, "blocked": False, "sensitive": False, **k}
+        sources = [f("little", "climate", 1, 5), f("lots", "climate", 9, 90), f("huge", "climate", 1, 5000, 1), f("art", "history", 5, 20),
+                   f("sad", "history", 10, 1, sensitive=True), f("no", "history", 10, 1, blocked=True), f("whatever", None, 10, 1),
+                   f("unknown", "climate", None, None), f("mine", "climate", 10, 1, enabled=True)]
+        def probe(**r):
+            js = f"console.log(JSON.stringify(require('{HERE}/adopt.js').choose({json.dumps(sources)},{json.dumps(r)}).map(f=>[f.id,f.fit])))"
             return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
-        # Una per argomento, poi le altre; quella già accesa per ultima.
-        self.assertEqual(prova(temi=[], spazio=50, modo="rischio"), [["tanto", 5], ["arte", 5], ["poco", 1]])
-        self.assertEqual(prova(temi=["clima"], spazio=50, modo="intero"), [["poco", 1], ["mia", 10]])
-        self.assertEqual(prova(temi=["storia"], spazio=1, modo="intero"), [])
+        # One per topic, then the others; the one already on comes last.
+        self.assertEqual(probe(themes=[], space=50, mode="risk"), [["lots", 5], ["art", 5], ["little", 1]])
+        self.assertEqual(probe(themes=["climate"], space=50, mode="whole"), [["little", 1], ["mine", 10]])
+        self.assertEqual(probe(themes=["history"], space=1, mode="whole"), [])
 
 
-class Collegati(Base):
-    def test_storico_tiene_il_massimo_dell_ora_e_scade(self):
-        ora = self.custodisci() // ORA * ORA + 10 * ORA
-        for minuti, n in ((0, 0), (5, 3), (10, 1), (60, 2)):
-            self.m.dentro["a"]["peer"] = n
-            self.cv.giro(ora + minuti * 60)
-        s = stato.costruisci(self.cv, ora + 61 * 60)["custoditi"][0]
+class Connections(Base):
+    def test_history_keeps_the_hourly_maximum_and_expires(self):
+        now = self.keep() // HOUR * HOUR + 10 * HOUR
+        for minutes, n in ((0, 0), (5, 3), (10, 1), (60, 2)):
+            self.m.inside["a"]["peer"] = n
+            self.brain.tick(now + minutes * 60)
+        s = state.build(self.brain, now + 61 * 60)["kept"][0]
         self.assertEqual(s["peer"], 2)
-        self.assertEqual(s["storia_collegati"][-2:], [[ora, 3], [ora + ORA, 2]])
-        self.assertEqual(len(s["storia_rete"]), 5)
-        self.assertEqual(s["storia_rete"][0][1:], [2, 0])
-        self.cv.giro(ora + 91 * GIORNO)
-        self.assertEqual(self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"], 1)
+        self.assertEqual(s["peer_history"][-2:], [[now, 3], [now + HOUR, 2]])
+        self.assertEqual(len(s["network_history"]), 5)
+        self.assertEqual(s["network_history"][0][1:], [2, 0])
+        self.brain.tick(now + 91 * DAY)
+        self.assertEqual(self.brain.store.one("SELECT COUNT(*) n FROM connections")["n"], 1)
 
-    def test_motore_spento_non_segna_zero(self):
-        ora = self.custodisci()
-        prima = self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"]
-        self.m.su = False
-        self.cv.giro(ora + 300)
-        self.assertEqual(self.cv.a.una("SELECT COUNT(*) n FROM collegati")["n"], prima)
+    def test_engine_off_does_not_record_zero(self):
+        now = self.keep()
+        before = self.brain.store.one("SELECT COUNT(*) n FROM connections")["n"]
+        self.m.up = False
+        self.brain.tick(now + 300)
+        self.assertEqual(self.brain.store.one("SELECT COUNT(*) n FROM connections")["n"], before)
 
 
-class CopiaStorico(Base):
-    def test_copia_tiene_sette_e_si_rilegge(self):
+class HistoryBackup(Base):
+    def test_backup_keeps_seven_and_can_be_read_back(self):
         with tempfile.TemporaryDirectory() as d:
-            a = Archivio(d + "/custode.db")
+            a = Store(d + "/lastcopy.db")
             self.addCleanup(a.db.close)
-            a.salva_lettura(T0, [up("a", 1)], [])
-            self.assertIsNone(copia.ultima(d))
+            a.save_reading(T0, [up("a", 1)], [])
+            self.assertIsNone(backup.latest(d))
             for g in range(1, 10):
-                copia.copia(d + "/custode.db", d, f"2026-12-{g:02}")
-            self.assertEqual(copia.copie(d), [f"custode-2026-12-{g:02}.db" for g in range(3, 10)])
-            self.assertIsNotNone(copia.ultima(d))
-            b = Archivio(d + "/custode-2026-12-09.db")
+                backup.make_backup(d + "/lastcopy.db", d, f"2026-12-{g:02}")
+            self.assertEqual(backup.backups(d), [f"lastcopy-2026-12-{g:02}.db" for g in range(3, 10)])
+            self.assertIsNotNone(backup.latest(d))
+            b = Store(d + "/lastcopy-2026-12-09.db")
             self.addCleanup(b.db.close)
-            self.assertEqual([t["hash"] for t in b.presenti()], ["a"])
+            self.assertEqual([t["hash"] for t in b.current()], ["a"])
 
-    def test_originale_rovinato_non_tocca_le_copie_buone(self):
+    def test_damaged_original_does_not_touch_good_backups(self):
         with tempfile.TemporaryDirectory() as d:
-            for nome in ("/custode.db", "/custode-2026-12-01.db"):
-                with open(d + nome, "wb") as f:
-                    f.write(b"non sono un archivio" * 500)
-            self.assertRaises(sqlite3.DatabaseError, copia.copia, d + "/custode.db", d, "2026-12-02")
-            self.assertEqual(copia.copie(d), ["custode-2026-12-01.db"])
+            for name in ("/lastcopy.db", "/lastcopy-2026-12-01.db"):
+                with open(d + name, "wb") as f:
+                    f.write(b"this is not a database" * 500)
+            self.assertRaises(sqlite3.DatabaseError, backup.make_backup, d + "/lastcopy.db", d, "2026-12-02")
+            self.assertEqual(backup.backups(d), ["lastcopy-2026-12-01.db"])
 
-    def test_avvisa_se_manca_da_tre_giorni(self):
-        ora = self.letture([up("a", 9)])
-        frase = "Custode: lo storico non viene copiato da tre giorni"
-        self.cv.giro(ora + 2 * GIORNO)
-        self.assertNotIn(frase, self.avvisi)
-        self.cv.giro(ora + 4 * GIORNO)
-        self.cv.giro(ora + 5 * GIORNO)
-        self.assertEqual(self.avvisi.count(frase), 1)
-        self.cv.ultima_copia = lambda: ora + 5 * GIORNO
-        self.assertFalse(self.cv.senza_copia(ora + 6 * GIORNO))
+    def test_alerts_if_missing_for_three_days(self):
+        now = self.readings([up("a", 9)])
+        phrase = "Lastcopy: the history has not been backed up for three days"
+        self.brain.tick(now + 2 * DAY)
+        self.assertNotIn(phrase, self.alerts)
+        self.brain.tick(now + 4 * DAY)
+        self.brain.tick(now + 5 * DAY)
+        self.assertEqual(self.alerts.count(phrase), 1)
+        self.brain.last_backup = lambda: now + 5 * DAY
+        self.assertFalse(self.brain.lacks_backup(now + 6 * DAY))
 
 
-class FileRovinati(Base):
+class DamagedFiles(Base):
     def setUp(self):
         super().setUp()
-        self.ora = self.letture(*[[up("a", 1), up("b", 1)]] * 5)
+        self.now = self.readings(*[[up("a", 1), up("b", 1)]] * 5)
         for h in "ab":
-            self.cv.comando("approva", h, self.ora)
-        self.cv.giro(self.ora)
-        for t in self.m.dentro.values():
-            t["mancano"] = 0
-        self.cv.giro(self.ora + 300)
-        self.m.riletti = []
-        self.cv.partenza = replace(self.cv.partenza, notte_da=0, notte_a=24)  # sempre notte, salvo dove serve
+            self.brain.command("approve", h, self.now)
+        self.brain.tick(self.now)
+        for t in self.m.inside.values():
+            t["missing"] = 0
+        self.brain.tick(self.now + 300)
+        self.m.verified = []
+        self.brain.defaults = replace(self.brain.defaults, night_from=0, night_to=24)  # always night, except where needed
 
-    def test_comincia_solo_di_notte(self):
-        self.cv.partenza = replace(self.cv.partenza, notte_da=3, notte_a=6)
-        giorno = time.mktime(time.localtime(self.ora + 3 * GIORNO)[:3] + (0, 0, 0, 0, 0, -1))
-        for ora in (0, 2.9, 6, 12, 23):
-            self.cv.giro(giorno + ora * ORA)
-        self.assertEqual(self.m.riletti, [])
-        self.cv.giro(giorno + GIORNO + 3 * ORA)
-        self.assertEqual(self.m.riletti, ["a"])
+    def test_starts_only_at_night(self):
+        self.brain.defaults = replace(self.brain.defaults, night_from=3, night_to=6)
+        day = time.mktime(time.localtime(self.now + 3 * DAY)[:3] + (0, 0, 0, 0, 0, -1))
+        for now in (0, 2.9, 6, 12, 23):
+            self.brain.tick(day + now * HOUR)
+        self.assertEqual(self.m.verified, [])
+        self.brain.tick(day + DAY + 3 * HOUR)
+        self.assertEqual(self.m.verified, ["a"])
 
-    def voce(self, h, ora):
-        return next(t for t in stato.costruisci(self.cv, ora)["custoditi"] if t["id"] == h)
+    def entry(self, h, now):
+        return next(t for t in state.build(self.brain, now)["kept"] if t["id"] == h)
 
-    def test_la_prima_volta_il_giorno_dopo(self):
-        """Dopo uno stacco di corrente un archivio appena finito può risultare completo senza esserlo."""
-        self.cv.giro(self.ora + GIORNO)
-        self.assertEqual(self.m.riletti, [])
-        self.cv.giro(self.ora + 300 + GIORNO)
-        self.assertEqual(self.m.riletti, ["a"])
+    def test_the_first_time_is_the_day_after(self):
+        """After a power cut an archive that has just finished can look complete without being so."""
+        self.brain.tick(self.now + DAY)
+        self.assertEqual(self.m.verified, [])
+        self.brain.tick(self.now + 300 + DAY)
+        self.assertEqual(self.m.verified, ["a"])
 
-    def test_uno_alla_volta_ogni_trenta_giorni(self):
-        self.cv.a.scrivi("UPDATE scelte SET controllato=completo")
-        dopo = self.ora + 300 + 30 * GIORNO
-        self.cv.giro(dopo - 600)
-        self.assertEqual(self.m.riletti, [])
+    def test_one_at_a_time_every_thirty_days(self):
+        self.brain.store.write("UPDATE choices SET verified_at=completed")
+        later = self.now + 300 + 30 * DAY
+        self.brain.tick(later - 600)
+        self.assertEqual(self.m.verified, [])
         for i in range(3):
-            self.cv.giro(dopo + i * 300)
-        self.assertEqual(self.m.riletti, ["a"])
-        self.assertTrue(self.voce("a", dopo)["in_controllo"])
-        self.m.dentro["a"]["in_controllo"] = False
-        self.cv.giro(dopo + 900)
-        self.assertEqual((bool(self.voce("a", dopo)["controllato"]), self.voce("a", dopo)["danni"]), (True, None))
-        self.cv.giro(dopo + 1200)
-        self.assertEqual(self.m.riletti, ["a", "b"])
-        self.m.dentro["b"]["in_controllo"] = False
-        self.cv.giro(dopo + 1500)
-        self.cv.giro(dopo + 1800)
-        self.assertEqual(self.m.riletti, ["a", "b"])
+            self.brain.tick(later + i * 300)
+        self.assertEqual(self.m.verified, ["a"])
+        self.assertTrue(self.entry("a", later)["verifying"])
+        self.m.inside["a"]["verifying"] = False
+        self.brain.tick(later + 900)
+        self.assertEqual((bool(self.entry("a", later)["verified_at"]), self.entry("a", later)["damaged"]), (True, None))
+        self.brain.tick(later + 1200)
+        self.assertEqual(self.m.verified, ["a", "b"])
+        self.m.inside["b"]["verifying"] = False
+        self.brain.tick(later + 1500)
+        self.brain.tick(later + 1800)
+        self.assertEqual(self.m.verified, ["a", "b"])
 
-    def test_danni_avvisa_e_non_cancella(self):
-        dopo = self.ora + 300 + 30 * GIORNO
-        self.avvisi.clear()
-        self.cv.giro(dopo)
-        self.m.dentro["a"].update(mancano=GB // 2)
-        self.cv.giro(dopo + 300)  # sta ancora rileggendo: non conta
-        self.assertEqual(self.cv.a.scelte("custodito")[0]["mancano"], 0)
-        self.m.dentro["a"].update(in_controllo=False)
-        self.cv.giro(dopo + 600)
-        self.cv.giro(dopo + 900)
-        frase = "Custode: ho trovato dei file rovinati, li sto riscaricando"
-        self.assertEqual((self.avvisi.count(frase), bool(self.voce("a", dopo)["danni"])), (1, True))
-        for i in range(8 * 24):  # nessuno glieli ridà: aspetta, non rinuncia
-            self.cv.giro(dopo + 1200 + i * ORA)
-        self.assertEqual((self.m.tolti, self.scelti("custodito")), ([], ["a", "b"]))
+    def test_damage_alerts_and_deletes_nothing(self):
+        later = self.now + 300 + 30 * DAY
+        self.alerts.clear()
+        self.brain.tick(later)
+        self.m.inside["a"].update(missing=GB // 2)
+        self.brain.tick(later + 300)  # it is still verifying: it does not count
+        self.assertEqual(self.brain.store.choices("kept")[0]["missing"], 0)
+        self.m.inside["a"].update(verifying=False)
+        self.brain.tick(later + 600)
+        self.brain.tick(later + 900)
+        phrase = "Lastcopy: I found damaged files, downloading them again"
+        self.assertEqual((self.alerts.count(phrase), bool(self.entry("a", later)["damaged"])), (1, True))
+        for i in range(8 * 24):  # nobody gives them back: it waits, it does not give up
+            self.brain.tick(later + 1200 + i * HOUR)
+        self.assertEqual((self.m.removed, self.chosen("kept")), ([], ["a", "b"]))
 
-    def test_interrotto_da_una_pausa_non_vale(self):
-        dopo = self.ora + 300 + 30 * GIORNO
-        for ferma, riparti in (("pausa", "riprendi"), ("ferma", "riparti")):
-            self.cv.giro(dopo)
-            self.assertEqual(self.m.riletti[-1], "a")
-            self.cv.comando(ferma, "a", dopo + 60)
-            self.m.dentro["a"]["in_controllo"] = False  # Transmission, fermandosi, smette di rileggere
-            self.cv.giro(dopo + 300)
-            self.cv.comando(riparti, "a", dopo + 400)
-            self.assertIsNone(self.voce("a", dopo)["controllato"])
-            self.m.dentro["b"]["in_controllo"] = False
-            self.cv.a.scrivi("UPDATE scelte SET in_controllo=NULL")
-            self.m.dentro["a"]["in_controllo"] = False
-            dopo += 600
+    def test_interrupted_by_a_pause_does_not_count(self):
+        later = self.now + 300 + 30 * DAY
+        for stop, start in (("pause", "resume"), ("stop", "start")):
+            self.brain.tick(later)
+            self.assertEqual(self.m.verified[-1], "a")
+            self.brain.command(stop, "a", later + 60)
+            self.m.inside["a"]["verifying"] = False  # when Transmission stops, it stops verifying
+            self.brain.tick(later + 300)
+            self.brain.command(start, "a", later + 400)
+            self.assertIsNone(self.entry("a", later)["verified_at"])
+            self.m.inside["b"]["verifying"] = False
+            self.brain.store.write("UPDATE choices SET verifying=NULL")
+            self.m.inside["a"]["verifying"] = False
+            later += 600
 
-    def test_mai_in_pausa_o_se_spento(self):
-        self.cv.fonti.salva_preferenze({"ricontrollo": "0"})
-        self.cv.giro(self.ora + 90 * GIORNO)
-        self.cv.fonti.salva_preferenze({"ricontrollo": "30"})
-        self.cv.a.annota("pausa", "si")
-        self.cv.giro(self.ora + 91 * GIORNO)
-        self.assertEqual(self.m.riletti, [])
+    def test_never_when_paused_or_off(self):
+        self.brain.sources.save_preferences({"verify_days": "0"})
+        self.brain.tick(self.now + 90 * DAY)
+        self.brain.sources.save_preferences({"verify_days": "30"})
+        self.brain.store.set_note("paused", "yes")
+        self.brain.tick(self.now + 91 * DAY)
+        self.assertEqual(self.m.verified, [])
 
 
-class Perso(Base):
-    """Dopo uno stacco di corrente Transmission può dimenticare un torrent aggiunto da poco."""
+class Lost(Base):
+    """After a power cut Transmission can forget a torrent added a short while ago."""
     def setUp(self):
         super().setUp()
-        self.ora = self.letture(*[[up("a", 1)]] * 5)
-        self.cv.comando("approva", "a", self.ora)
-        self.cv.giro(self.ora)
-        self.m.dentro.clear()
-        self.messi = []
-        self.m.aggiungi = lambda s: (self.messi.append(s["hash"]), self.m.dentro.update({s["hash"]: {"mancano": 0, "caricati": 0}}))
+        self.now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", self.now)
+        self.brain.tick(self.now)
+        self.m.inside.clear()
+        self.added = []
+        self.m.add = lambda s: (self.added.append(s["hash"]), self.m.inside.update({s["hash"]: {"missing": 0, "uploaded": 0}}))
 
-    def test_lo_rimette_una_volta(self):
-        self.cv.giro(self.ora + 300)
-        self.cv.giro(self.ora + 600)
-        self.assertEqual(self.messi, ["a"])
-        self.assertEqual(self.cv.a.scelte("custodito")[0]["hash"], "a")
+    def test_adds_it_again_once(self):
+        self.brain.tick(self.now + 300)
+        self.brain.tick(self.now + 600)
+        self.assertEqual(self.added, ["a"])
+        self.assertEqual(self.brain.store.choices("kept")[0]["hash"], "a")
 
-    def test_fermo_non_lo_rimette(self):
-        self.cv.a.scrivi("UPDATE scelte SET pausa=1")
-        self.cv.giro(self.ora + 300)
-        self.assertEqual(self.messi, [])
+    def test_stopped_is_not_added_again(self):
+        self.brain.store.write("UPDATE choices SET paused=1")
+        self.brain.tick(self.now + 300)
+        self.assertEqual(self.added, [])
 
-    def test_se_il_sito_non_risponde_riprova_dopo_un_ora(self):
-        def giu(s):
-            self.messi.append(s["hash"])
-            raise MotoreErrore("sito giù")
-        self.m.aggiungi = giu
-        for minuti in (5, 10, 60, 66):
-            self.cv.giro(self.ora + minuti * 60)
-        self.assertEqual(self.messi, ["a", "a"])
+    def test_if_the_site_does_not_answer_tries_again_after_an_hour(self):
+        def down(s):
+            self.added.append(s["hash"])
+            raise EngineError("site down")
+        self.m.add = down
+        for minutes in (5, 10, 60, 66):
+            self.brain.tick(self.now + minutes * 60)
+        self.assertEqual(self.added, ["a", "a"])
 
 
-def frasi_js(testo):
-    """Le chiavi di ogni T`...`, anche annidati, e di ogni pl(n, uno, molti)."""
-    def leggi(i):  # i è subito dopo l'apice
+def js_phrases(text):
+    """The keys of every T`...`, nested ones too, and of every pl(n, one, many)."""
+    def read(i):  # i is right after the backtick
         k, n = "", 0
-        while testo[i] != "`":
-            if testo.startswith("${", i):
-                k, n, i, aperte = k + "{%d}" % n, n + 1, i + 2, 1
-                while aperte:
-                    if testo[i] == "`":
-                        i = leggi(i + 1)[1]
-                    aperte += (testo[i] == "{") - (testo[i] == "}")
+        while text[i] != "`":
+            if text.startswith("${", i):
+                k, n, i, depth = k + "{%d}" % n, n + 1, i + 2, 1
+                while depth:
+                    if text[i] == "`":
+                        i = read(i + 1)[1]
+                    depth += (text[i] == "{") - (text[i] == "}")
                     i += 1
             else:
-                k, i = k + testo[i], i + 1
-        return k, i + 1 if testo[i + 1:i + 2] == "`" else i
-    chiavi = {leggi(m.end())[0] for m in re.finditer(r"\bT`", testo)}
-    return chiavi | {f"{a}|{b}" for a, b in re.findall(r"pl\([^;]*?, '([^']+)', '([^']+)'\)", testo)}
+                k, i = k + text[i], i + 1
+        return k, i + 1 if text[i + 1:i + 2] == "`" else i
+    keys = {read(m.end())[0] for m in re.finditer(r"\bT`", text)}
+    return keys | {f"{a}|{b}" for a, b in re.findall(r"pl\([^;]*?, '([^']+)', '([^']+)'\)", text)}
 
 
-class Traduzioni(Base):
-    def sorgente(self, nome):
-        with open(f"{QUI}/{nome}", encoding="utf-8") as f:
+class Translations(Base):
+    def source_text(self, name):
+        with open(f"{HERE}/{name}", encoding="utf-8") as f:
             return f.read()
 
-    def frasi_html(self, nome):
-        trovate = set()
+    def html_phrases(self, name):
+        found = set()
 
-        class Lettore(html.parser.HTMLParser):
-            muto = False
+        class Reader(html.parser.HTMLParser):
+            silent = False
 
             def handle_starttag(self, tag, attrs):
-                self.muto = tag in ("style", "script") or (tag == "option" and dict(attrs).get("value") in LINGUE)
-                trovate.update(v for k, v in attrs if k in ("aria-label", "placeholder"))
+                self.silent = tag in ("style", "script") or (tag == "option" and dict(attrs).get("value") in LANGUAGES)
+                found.update(v for k, v in attrs if k in ("aria-label", "placeholder"))
 
             def handle_data(self, d):
-                if not self.muto:
-                    trovate.add(d.strip())
-        Lettore().feed(self.sorgente(nome))
-        return {f for f in trovate if re.search("[a-z]", f) and f != "Custode"}
+                if not self.silent:
+                    found.add(d.strip())
+        Reader().feed(self.source_text(name))
+        return {f for f in found if re.search("[a-z]", f) and f != "Lastcopy"}
 
-    def frasi_server(self):
-        """Quelle che arrivano alla pagina o al telefono, lette dal codice."""
-        def testi(nodo):
-            if isinstance(nodo, ast.JoinedStr):
+    def server_phrases(self):
+        """Those that reach the page or the phone, read from the code."""
+        def texts(node):
+            if isinstance(node, ast.JoinedStr):
                 n = iter(range(9))
-                return ["".join(p.value if isinstance(p, ast.Constant) else "{%d}" % next(n) for p in nodo.values)]
-            if isinstance(nodo, ast.Constant):
-                return [nodo.value] if isinstance(nodo.value, str) else []
-            if isinstance(nodo, ast.IfExp):
-                return testi(nodo.body) + testi(nodo.orelse)
+                return ["".join(p.value if isinstance(p, ast.Constant) else "{%d}" % next(n) for p in node.values)]
+            if isinstance(node, ast.Constant):
+                return [node.value] if isinstance(node.value, str) else []
+            if isinstance(node, ast.IfExp):
+                return texts(node.body) + texts(node.orelse)
             return []
-        trovate = set()
-        for nome, funzioni in (("fonti.py", None), ("cervello.py", None), ("config.py", None), ("prepara.py", None), ("chiave.py", None), ("custode.py", None)):
-            for f in ast.walk(ast.parse(self.sorgente(nome))):
-                if not isinstance(f, ast.FunctionDef) or (funzioni and f.name not in funzioni):
+        found = set()
+        for name, functions in (("sources.py", None), ("brain.py", None), ("config.py", None), ("prepare.py", None), ("account.py", None), ("lastcopy.py", None)):
+            for f in ast.walk(ast.parse(self.source_text(name))):
+                if not isinstance(f, ast.FunctionDef) or (functions and f.name not in functions):
                     continue
                 for n in ast.walk(f):
-                    if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("ConfigErrata", "ValueError", "_una_volta", "_avvisa", "dico"):
-                        trovate.update(testi(n.args[0 if getattr(n.func, "id", "") == "dico" else -1]))
-                    elif isinstance(n, (ast.Return, ast.Assign)) and n.value and f.name in ("comando", "cambia_fonti", "salva_impostazioni"):
-                        trovate.update(testi(n.value))
-        # I gruppi dei siti: (nome, titolo, descrizione). I titoli che arrivano dal sito sono variabili, non testo.
-        for n in ast.walk(ast.parse(self.sorgente("siti.py"))):
+                    if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("ConfigError", "ValueError", "_once", "_alert", "say"):
+                        found.update(texts(n.args[0 if getattr(n.func, "id", "") == "say" else -1]))
+                    elif isinstance(n, (ast.Return, ast.Assign)) and n.value and f.name in ("command", "change_sources", "save_settings"):
+                        found.update(texts(n.value))
+        # The groups of the sites: (name, title, description). Titles that come from the site are variables, not text.
+        for n in ast.walk(ast.parse(self.source_text("sites.py"))):
             if isinstance(n, ast.Tuple) and len(n.elts) == 3 and isinstance(n.elts[2], ast.Constant) and " " in str(n.elts[2].value):
-                trovate.update(testi(n.elts[1]) + testi(n.elts[2]))
-        return {f for f in trovate if len(f) > 4}
+                found.update(texts(n.elts[1]) + texts(n.elts[2]))
+        return {f for f in found if len(f) > 4}
 
-    def test_nessuna_frase_senza_traduzione(self):
-        usate = {k for f in ("pagina.js", "adotta.js") for k in frasi_js(self.sorgente(f))}
-        usate |= self.frasi_html("pagina.html") | self.frasi_html("adotta.html") | self.frasi_server()
-        usate |= {a["nome"] for a in ARGOMENTI} | set(CONF.nomi.values())
-        self.assertGreater(len(usate), 300)  # se non ne trova, è il test a essere rotto
-        self.assertEqual(sorted(usate - set(PAROLE)), [])
+    def test_no_sentence_without_translation(self):
+        used_phrases = {k for f in ("page.js", "adopt.js") for k in js_phrases(self.source_text(f))}
+        used_phrases |= self.html_phrases("page.html") | self.html_phrases("adopt.html") | self.server_phrases()
+        used_phrases |= {a["name"] for a in TOPICS} | set(CONF.names.values())
+        self.assertGreater(len(used_phrases), 300)  # if it finds none, it is the test that is broken
+        self.assertEqual(sorted(used_phrases - set(PHRASES)), [])
 
-    def test_ogni_traduzione_tiene_i_valori_e_le_forme(self):
-        for k, v in PAROLE.items():
+    def test_every_translation_keeps_values_and_forms(self):
+        for k, v in PHRASES.items():
             with self.subTest(k):
-                self.assertEqual(len(v), len(LINGUE) - 1)
+                self.assertEqual(len(v), len(LANGUAGES) - 1)
                 self.assertTrue(all(x.strip() for x in v))
                 if "|" in k:
                     self.assertEqual([x.count("|") for x in v], [1, 0, 2])
                 for x in v:
                     self.assertEqual(sorted(re.findall(r"\{\d\}", x)), sorted(re.findall(r"\{\d\}", k)))
 
-    def test_avvisi_nella_lingua_scelta(self):
-        self.assertEqual(self.cv.fonti.preferenze()["lingua"], "it")
-        self.cv.fonti.salva_preferenze({"lingua": "ru"})
-        self.cv._una_volta("prova", True, "Custode: c'è una scelta da guardare")
-        self.assertEqual(self.avvisi[-1], "Custode: нужно ваше решение")
-        self.cv.fonti.torna_alla_partenza()
-        self.assertEqual(self.cv.fonti.preferenze()["lingua"], "ru")
-        with self.assertRaises(ConfigErrata):
-            self.cv.fonti.salva_preferenze({"lingua": "xx"})
+    def test_alerts_in_the_chosen_language(self):
+        self.assertEqual(self.brain.sources.preferences()["language"], "en")
+        self.brain.sources.save_preferences({"language": "ru"})
+        self.brain._once("probe", True, "Lastcopy: there is a choice to look at")
+        self.assertEqual(self.alerts[-1], "Lastcopy: нужно ваше решение")
+        self.brain.sources.reset_preferences()
+        self.assertEqual(self.brain.sources.preferences()["language"], "ru")
+        with self.assertRaises(ConfigError):
+            self.brain.sources.save_preferences({"language": "xx"})
 
-    def test_terminale_in_italiano_o_in_inglese(self):
-        guasto = "custode.conf, [casa]: le porte vanno da 1024 a 65535. Correggi e rilancia installa.sh"
-        for ambiente, atteso in (({"LANG": "it_IT.UTF-8"}, guasto), ({"LANG": "it_IT.UTF-8", "LC_ALL": "C"}, None), ({"LANG": "en_GB.UTF-8"}, None), ({}, None)):
-            with self.subTest(ambiente), unittest.mock.patch.dict(os.environ, ambiente, clear=True):
-                self.assertEqual(lingue.errore(guasto), atteso or "custode.conf, [casa]: ports go from 1024 to 65535. Correct it and run installa.sh again")
-        with unittest.mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(lingue.errore("custode.conf: notte_da manca o non è valido"), "custode.conf: notte_da is missing or not valid")
-            self.assertEqual(lingue.errore("mai vista"), "mai vista")
-        # Negli script ogni messaggio ha le due lingue: dico "italiano" "inglese"
-        for nome in ("installa.sh", "aggiorna.sh", "disinstalla.sh"):
-            for m in re.finditer(r'\bdico ("[^"]*")(.?)', self.sorgente(nome)):
-                self.assertEqual(m[2], " ", f"{nome}: {m[1]}")
+    def test_terminal_in_italian_or_english(self):
+        fault = "lastcopy.conf, [home]: ports go from 1024 to 65535. Correct it and run install.sh again"
+        italian = "lastcopy.conf, [home]: le porte vanno da 1024 a 65535. Correggi e rilancia install.sh"
+        for environment, expected in (({"LANG": "it_IT.UTF-8"}, italian), ({"LANG": "it_IT.UTF-8", "LC_ALL": "C"}, fault), ({"LANG": "en_GB.UTF-8"}, fault), ({}, fault)):
+            with self.subTest(environment), unittest.mock.patch.dict(os.environ, environment, clear=True):
+                self.assertEqual(languages.error(fault), expected)
+        with unittest.mock.patch.dict(os.environ, {"LANG": "it_IT.UTF-8"}, clear=True):
+            self.assertEqual(languages.error("lastcopy.conf: night_from is missing or not valid"), "lastcopy.conf: night_from manca o non è valido")
+            self.assertEqual(languages.error("never seen"), "never seen")
+        # In the scripts every message has both languages: say "English" "Italian"
+        for name in ("install.sh", "update.sh", "uninstall.sh"):
+            for m in re.finditer(r'\bsay ("[^"]*")(.?)', self.source_text(name)):
+                self.assertEqual(m[2], " ", f"{name}: {m[1]}")
 
-    @unittest.skipUnless(shutil.which("node"), "serve node")
-    def test_plurali_e_frasi_del_server(self):
-        def prova(lingua, js):
-            finto = ("Object.defineProperty(globalThis,'navigator',{value:{languages:['%s-XX']},configurable:true});"
-                     "globalThis.localStorage={getItem:()=>null};" % lingua)
-            codice = finto + "const PAROLE=" + json.dumps(PAROLE) + ";" + self.sorgente("lingua.js").replace("\ntraduciPagina();", "") + f";console.log({js})"
-            return subprocess.run(["node", "-e", codice], capture_output=True, text=True, check=True).stdout.strip()
-        giorni = "[1,2,5,21].map(n=>pl(n,'giorno','giorni')).join()"
-        self.assertEqual(prova("it", giorni), "1 giorno,2 giorni,5 giorni,21 giorni")
-        self.assertEqual(prova("en", giorni), "1 day,2 days,5 days,21 days")
-        self.assertEqual(prova("ru", giorni), "1 день,2 дня,5 дней,21 день")
-        self.assertEqual(prova("zh", giorni), "1 天,2 天,5 天,21 天")
-        self.assertEqual(prova("de", "lingua"), "en")
-        self.assertEqual(prova("en", "dalServer('Non salvato: scrivi un numero intero tra 3 e 50')"), "Not saved: enter a whole number between 3 and 50")
-        self.assertEqual(prova("en", "dalServer('Non salvato: lo spazio di Custode deve essere un numero intero di GB, maggiore di zero')"),
-                         "Not saved: Custode's space must be a whole number of GB, greater than zero")
-        fonte = json.dumps({"nome": "Partite di scacchi, antichess", "titolo": "Un titolo del sito", "descrizione": None})
-        self.assertEqual(json.loads(prova("en", f"JSON.stringify(nomeTradotto({fonte}))")),
-                         {"nome": "Chess games, antichess", "titolo": "Un titolo del sito", "descrizione": None})
-        self.assertEqual(prova("en", "dalServer('frase mai vista')"), "frase mai vista")
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_plurals_and_server_sentences(self):
+        def probe(language, js):
+            fake = ("Object.defineProperty(globalThis,'navigator',{value:{languages:['%s-XX']},configurable:true});"
+                    "globalThis.localStorage={getItem:()=>null};" % language)
+            code = fake + "const PHRASES=" + json.dumps(PHRASES) + ";" + self.source_text("language.js").replace("\ntranslatePage();", "") + f";console.log({js})"
+            return subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout.strip()
+        days = "[1,2,5,21].map(n=>pl(n,'day','days')).join()"
+        self.assertEqual(probe("it", days), "1 giorno,2 giorni,5 giorni,21 giorni")
+        self.assertEqual(probe("en", days), "1 day,2 days,5 days,21 days")
+        self.assertEqual(probe("ru", days), "1 день,2 дня,5 дней,21 день")
+        self.assertEqual(probe("zh", days), "1 天,2 天,5 天,21 天")
+        self.assertEqual(probe("de", "language"), "en")
+        self.assertEqual(probe("it", "translateServer('Not saved: enter a whole number between 3 and 50')"), "Non salvato: scrivi un numero intero tra 3 e 50")
+        self.assertEqual(probe("it", "translateServer(\"Not saved: Lastcopy's space must be a whole number of GB, greater than zero\")"),
+                         "Non salvato: lo spazio di Lastcopy deve essere un numero intero di GB, maggiore di zero")
+        source = json.dumps({"name": "Chess games, antichess", "title": "A title from the site", "description": None})
+        self.assertEqual(json.loads(probe("it", f"JSON.stringify(translated({source}))")),
+                         {"name": "Partite di scacchi, antichess", "title": "A title from the site", "description": None})
+        self.assertEqual(probe("it", "translateServer('sentence never seen')"), "sentence never seen")
 
 
-class ACaso(Base):
-    """Tanti Custode uguali non devono fare tutti la stessa cosa nello stesso momento."""
+class ByChance(Base):
+    """Many identical Lastcopy installations must not all do the same thing at the same time."""
 
-    def tanti(self, n, **conf):
-        nati = [self.nuovo(MotoreFinto(), replace(CONF, **conf)) for _ in range(n)]
-        for cv in nati:
-            del cv.sorte  # torna quella vera
-        return nati
+    def several(self, n, **conf):
+        born = [self.new(FakeEngine(), replace(CONF, **conf)) for _ in range(n)]
+        for brain in born:
+            del brain.chance  # the real one comes back
+        return born
 
-    def test_la_sorte_resta_uguale_ma_cambia_in_ogni_custode(self):
-        a, b = self.tanti(2)
-        self.assertEqual(a.sorte("x"), a.sorte("x"))
-        self.assertNotEqual(a.sorte("x"), b.sorte("x"))
-        rinato = Cervello(a.a, a.motore, a._avvisa, a._spazio, a.partenza)  # dopo un riavvio
-        self.assertEqual(a.sorte("x"), rinato.sorte("x"))
-        self.assertTrue(all(0 <= a.sorte(i) < 1 for i in range(1000)))
+    def test_chance_stays_the_same_but_differs_in_every_installation(self):
+        a, b = self.several(2)
+        self.assertEqual(a.chance("x"), a.chance("x"))
+        self.assertNotEqual(a.chance("x"), b.chance("x"))
+        reborn = Brain(a.store, a.engine, a._alert, a._space, a.defaults)  # after a restart
+        self.assertEqual(a.chance("x"), reborn.chance("x"))
+        self.assertTrue(all(0 <= a.chance(i) < 1 for i in range(1000)))
 
-    def test_scelgono_archivi_diversi_ma_prima_le_copie_uniche(self):
-        giro = [up(f"u{i}", 1, 40, attesa=i % 5) for i in range(20)] + [up(f"d{i}", 2, 1, attesa=90) for i in range(5)]
-        presi = []
-        for cv in self.tanti(20):
-            self.letture(*[giro] * 5, cv=cv)
-            scelti = [s["hash"] for s in sorted(cv.a.scelte("proposto"), key=lambda s: s["posto"])]
-            self.assertTrue(all(h[0] == "u" for h in scelti[:5]), scelti)
-            presi += scelti[:5]
-        self.assertGreater(len(set(presi)), 14)  # senza caso sarebbero sempre gli stessi 5
+    def test_they_choose_different_archives_but_single_copies_first(self):
+        tick = [up(f"u{i}", 1, 40, waiting=i % 5) for i in range(20)] + [up(f"d{i}", 2, 1, waiting=90) for i in range(5)]
+        taken = []
+        for brain in self.several(20):
+            self.readings(*[tick] * 5, brain=brain)
+            chosen = [s["hash"] for s in sorted(brain.store.choices("proposed"), key=lambda s: s["position"])]
+            self.assertTrue(all(h[0] == "u" for h in chosen[:5]), chosen)
+            taken += chosen[:5]
+        self.assertGreater(len(set(taken)), 14)  # without chance they would always be the same 5
 
-    def test_chi_e_piu_atteso_esce_piu_spesso(self):
-        lista = [up("tanto", 1, attesa=9), up("poco", 1, attesa=0)]
-        primi = [ordina(lista, "rari", cv.sorte)[0]["hash"] for cv in self.tanti(200)]
-        self.assertTrue(150 < primi.count("tanto") < 200, primi.count("tanto"))  # in media 182
+    def test_the_most_awaited_comes_first_more_often(self):
+        items = [up("lots", 1, waiting=9), up("little", 1, waiting=0)]
+        firsts = [rank(items, "rare", brain.chance)[0]["hash"] for brain in self.several(200)]
+        self.assertTrue(150 < firsts.count("lots") < 200, firsts.count("lots"))  # 182 on average
 
-    def test_non_lasciano_tutti_insieme(self):
-        nati = self.tanti(20, automatico=True)
-        for cv in nati:
-            self.letture(*[[up("a", 1)]] * 5, cv=cv)
-            cv.comando("approva", "a", T0 + 24 * ORA)
-            cv.giro(T0 + 24 * ORA)
-            cv.motore.dentro["a"]["mancano"] = 0
-        minimo, prima, insieme = 20, 20, 0
+    def test_they_do_not_all_release_together(self):
+        born = self.several(20, automatic=True)
+        for brain in born:
+            self.readings(*[[up("a", 1)]] * 5, brain=brain)
+            brain.command("approve", "a", T0 + 24 * HOUR)
+            brain.tick(T0 + 24 * HOUR)
+            brain.engine.inside["a"]["missing"] = 0
+        minimum, before, together = 20, 20, 0
         for i in range(5, 5 + 60 * 4):
-            ora, restano = T0 + i * 6 * ORA, sum("a" in cv.motore.dentro for cv in nati)
-            minimo, insieme, prima = min(minimo, restano), max(insieme, prima - restano), restano
-            for cv in nati:
-                cv.motore.viste = [restano, restano]
-                cv.lettura_riuscita(ora, [up("a", restano)], [])
-                cv.giro(ora)
-        self.assertLess(minimo, 20)   # qualcuno libera il posto
-        self.assertGreaterEqual(minimo, 4)
-        self.assertLess(insieme, 8)   # senza caso escono tutti e 20 nello stesso giro
+            now, remaining = T0 + i * 6 * HOUR, sum("a" in brain.engine.inside for brain in born)
+            minimum, together, before = min(minimum, remaining), max(together, before - remaining), remaining
+            for brain in born:
+                brain.engine.seen = [remaining, remaining]
+                brain.reading_done(now, [up("a", remaining)], [])
+                brain.tick(now)
+        self.assertLess(minimum, 20)   # some make room
+        self.assertGreaterEqual(minimum, 4)
+        self.assertLess(together, 8)   # without chance all 20 leave at the same tick
 
-    def test_le_letture_si_spostano_e_chi_non_risponde_aspetta_sempre_di_piu(self):
-        prossime = {round(cv.prossima_lettura() - T0) for cv in self.tanti(10) if self.letture([], cv=cv)}
-        self.assertGreater(len(prossime), 5)
-        self.assertTrue(all(6 * ORA <= p < 6.5 * ORA for p in prossime))
-        attese = []
+    def test_readings_shift_and_failures_wait_longer_and_longer(self):
+        upcoming = {round(brain.next_reading() - T0) for brain in self.several(10) if self.readings([], brain=brain)}
+        self.assertGreater(len(upcoming), 5)
+        self.assertTrue(all(6 * HOUR <= p < 6.5 * HOUR for p in upcoming))
+        expected = []
         for _ in range(5):
-            self.cv.lettura_fallita(T0, "giù")
-            attese.append((float(self.cv.a.nota("riprova_dopo")) - T0) / ORA)
-        self.assertEqual(attese, [0.5, 1, 2, 3, 3])
-        self.letture([])
-        self.cv.lettura_fallita(T0, "giù")
-        self.assertEqual(float(self.cv.a.nota("riprova_dopo")) - T0, 0.5 * ORA)
+            self.brain.reading_failed(T0, "down")
+            expected.append((float(self.brain.store.note("retry_after")) - T0) / HOUR)
+        self.assertEqual(expected, [0.5, 1, 2, 3, 3])
+        self.readings([])
+        self.brain.reading_failed(T0, "down")
+        self.assertEqual(float(self.brain.store.note("retry_after")) - T0, 0.5 * HOUR)
 
 
-class DaFuori(Base):
+class FromOutside(Base):
     def setUp(self):
         super().setUp()
         self.m.vpn = ""
 
-    def test_con_la_vpn_parte_spento(self):
-        acceso = lambda: stato.costruisci(self.cv, T0)["preferenze"]["controlla_porta"]
-        self.assertTrue(acceso())
+    def test_with_vpn_it_starts_off(self):
+        is_on = lambda: state.build(self.brain, T0)["preferences"]["check_port"]
+        self.assertTrue(is_on())
         self.m.vpn = "wg-vpn"
-        self.assertEqual((acceso(), self.porta(T0), getattr(self.m, "controlli", 0)), (False, None, 0))
-        self.cv.fonti.salva_preferenze({"controlla_porta": "si"})
-        self.assertEqual((acceso(), self.porta(T0)["ipv6"], self.m.controlli), (True, True, 1))
-        self.cv.fonti.salva_preferenze({"controlla_porta": "no"})
-        self.assertIsNone(self.porta(T0 + GIORNO))
+        self.assertEqual((is_on(), self.port(T0), getattr(self.m, "checks", 0)), (False, None, 0))
+        self.brain.sources.save_preferences({"check_port": "yes"})
+        self.assertEqual((is_on(), self.port(T0)["ipv6"], self.m.checks), (True, True, 1))
+        self.brain.sources.save_preferences({"check_port": "no"})
+        self.assertIsNone(self.port(T0 + DAY))
 
-    def porta(self, ora):
-        self.cv.controlla_porta(ora)
-        return stato.costruisci(self.cv, ora)["da_fuori"]
+    def port(self, now):
+        self.brain.check_port(now)
+        return state.build(self.brain, now)["from_outside"]
 
-    def test_due_volte_al_giorno_e_prima_se_non_si_sa(self):
-        self.assertIsNone(stato.costruisci(self.cv, T0)["da_fuori"])
-        self.assertEqual({k: v for k, v in self.porta(T0).items() if k != "quando"}, self.m.da_fuori)
-        self.porta(T0 + 11 * ORA)
-        self.assertEqual(self.m.controlli, 1)
-        self.m.da_fuori = {"porta": 51414, "ipv4": None, "ipv6": None}
-        self.porta(T0 + 12 * ORA)
-        self.porta(T0 + 13 * ORA)
-        self.assertEqual(self.m.controlli, 3)
+    def test_twice_a_day_and_sooner_if_unknown(self):
+        self.assertIsNone(state.build(self.brain, T0)["from_outside"])
+        self.assertEqual({k: v for k, v in self.port(T0).items() if k != "when"}, self.m.from_outside)
+        self.port(T0 + 11 * HOUR)
+        self.assertEqual(self.m.checks, 1)
+        self.m.from_outside = {"port": 51414, "ipv4": None, "ipv6": None}
+        self.port(T0 + 12 * HOUR)
+        self.port(T0 + 13 * HOUR)
+        self.assertEqual(self.m.checks, 3)
 
-    def test_motore_spento_o_in_pausa(self):
-        self.m.raggiungibile = lambda: (_ for _ in ()).throw(MotoreErrore("giù"))
-        self.assertIsNone(self.porta(T0))
-        self.cv.motore = SenzaVPN()
-        self.assertIsNone(self.porta(T0 + GIORNO))
+    def test_engine_off_or_paused(self):
+        self.m.reachable = lambda: (_ for _ in ()).throw(EngineError("down"))
+        self.assertIsNone(self.port(T0))
+        self.brain.engine = NoVPN()
+        self.assertIsNone(self.port(T0 + DAY))
 
 
-class Nomi(Base):
-    def test_leggibili(self):
-        for file, parti, atteso in (
+class Names(Base):
+    def test_readable(self):
+        for file, parts, expected in (
                 ("fu_jennings_ver01", ["fu-jennings-ver01"], "Jennings"), ("az_darkruby_ver02-PROPER", [], "Darkruby"),
                 ("ex1906", None, "EX1906"), ("treesearch_pdfs", [], "Treesearch pdfs"), ("x", [None], "X"),
                 ("visibleproofs", ["forensic-views-of-the-body"], "Forensic views of the body")):
             with self.subTest(file):
-                self.assertEqual(sciop.leggibile(file, parti), atteso)
+                self.assertEqual(sciop.label(file, parts), expected)
 
-    def test_nella_pagina(self):
-        ora = self.letture([up("a", 1, leggibile="Jennings"), up("b", 1)])
-        voci = {v["id"]: (v["nome"], v["file"], v["raccolta"]) for v in stato.costruisci(self.cv, ora)["candidati"]}
-        self.assertEqual(voci, {"a": ("Jennings", "nome-a", "Giornali storici"),
-                                "b": ("nome-b", "nome-b", "Giornali storici")})
+    def test_on_the_page(self):
+        now = self.readings([up("a", 1, label="Jennings"), up("b", 1)])
+        entries = {v["id"]: (v["name"], v["file"], v["collection"]) for v in state.build(self.brain, now)["candidates"]}
+        self.assertEqual(entries, {"a": ("Jennings", "name-a", "Historic newspapers"),
+                                   "b": ("name-b", "name-b", "Historic newspapers")})
 
-    def test_archivio_vecchio(self):
+    def test_old_store(self):
         with tempfile.TemporaryDirectory() as d:
-            a = Archivio(d + "/x.db")
-            a.salva_lettura(T0, [up("a", 1)], [])
-            a.scrivi("ALTER TABLE torrent DROP COLUMN leggibile")
+            a = Store(d + "/x.db")
+            a.save_reading(T0, [up("a", 1)], [])
+            a.write("ALTER TABLE torrent DROP COLUMN label")
             a.db.close()
-            b = Archivio(d + "/x.db")
-            self.assertEqual((b.ultima_lettura()["ts"], b.presenti()[0]["leggibile"]), (T0, None))
-            b.salva_lettura(T0 + 1, [up("a", 1, leggibile="A")], [])
-            self.assertEqual(b.presenti()[0]["leggibile"], "A")
+            b = Store(d + "/x.db")
+            self.assertEqual((b.last_reading()["ts"], b.current()[0]["label"]), (T0, None))
+            b.save_reading(T0 + 1, [up("a", 1, label="A")], [])
+            self.assertEqual(b.current()[0]["label"], "A")
             b.db.close()
 
 
-class Impostazioni(Base):
-    def test_partenza(self):
-        self.assertEqual((CONF.massimo_totale, CONF.liberi_minimi, CONF.massimo_per_torrent),
+class Settings(Base):
+    def test_defaults(self):
+        self.assertEqual((CONF.max_total, CONF.min_free, CONF.max_per_torrent),
                          (200 * GB, 50 * GB, 80 * GB))
 
-    def test_valori_impossibili(self):
-        cattivi = [valori(0), valori(-5), valori("1e3"), valori("nan"), valori("12.5"), valori(""), valori("٢٠٠"),
-                   valori("9" * 50), valori(951), valori(liberi=9), valori(liberi=900), valori(50, torrent=51), {}]
-        for v in cattivi:
+    def test_impossible_values(self):
+        bad = [values(0), values(-5), values("1e3"), values("nan"), values("12.5"), values(""), values("٢٠٠"),
+               values("9" * 50), values(951), values(free=9), values(free=900), values(50, torrent=51), {}]
+        for v in bad:
             with self.subTest(v):
-                self.assertRaises(ConfigErrata, self.cv.salva_impostazioni, v, T0)
-        self.assertEqual((self.cv.conf, self.cv.a.nota("impostazioni")), (CONF, None))
+                self.assertRaises(ConfigError, self.brain.save_settings, v, T0)
+        self.assertEqual((self.brain.conf, self.brain.store.note("settings")), (CONF, None))
 
-    def test_restano_dopo_riavvio_e_si_torna_indietro(self):
+    def test_they_survive_a_restart_and_can_be_reset(self):
         with tempfile.TemporaryDirectory() as d:
-            def avvia():
-                a = Archivio(d + "/x.db")
+            def start():
+                a = Store(d + "/x.db")
                 self.addCleanup(a.db.close)
-                return Cervello(a, self.m, lambda t: True, lambda: (self.libero, 1000 * GB), CONF)
-            avvia().salva_impostazioni(valori(120, 60, 40), T0)
-            cv = avvia()
-            cv.partenza = CONF  # rileggere custode.conf non cancella le tue scelte
-            self.assertEqual((cv.conf.massimo_totale, cv.conf.liberi_minimi, cv.conf.massimo_per_torrent),
+                return Brain(a, self.m, lambda t: True, lambda: (self.free, 1000 * GB), CONF)
+            start().save_settings(values(120, 60, 40), T0)
+            brain = start()
+            brain.defaults = CONF  # reading lastcopy.conf again does not delete the user's choices
+            self.assertEqual((brain.conf.max_total, brain.conf.min_free, brain.conf.max_per_torrent),
                              (120 * GB, 60 * GB, 40 * GB))
-            cv.salva_impostazioni(None, T0)
-            self.assertEqual(avvia().conf, CONF)
+            brain.save_settings(None, T0)
+            self.assertEqual(start().conf, CONF)
 
-    def test_archivio_vecchio_tiene_le_letture(self):
+    def test_old_store_keeps_the_readings(self):
         with tempfile.TemporaryDirectory() as d:
-            a = Archivio(d + "/x.db")
-            a.salva_lettura(T0, [up("a", 1)], [])
-            a.scrivi("ALTER TABLE scelte DROP COLUMN si_lascio")
+            a = Store(d + "/x.db")
+            a.save_reading(T0, [up("a", 1)], [])
+            a.write("ALTER TABLE choices DROP COLUMN release_ok")
             a.db.close()
-            b = Archivio(d + "/x.db")
-            self.assertEqual(b.ultima_lettura()["ts"], T0)
-            b.scrivi("UPDATE scelte SET si_lascio=1")
+            b = Store(d + "/x.db")
+            self.assertEqual(b.last_reading()["ts"], T0)
+            b.write("UPDATE choices SET release_ok=1")
             b.db.close()
 
-    def test_valgono_subito_anche_con_dati_vecchi(self):
-        for dopo in (0, 3 * GIORNO):
-            with self.subTest(dopo):
-                self.cv = self.nuovo(self.m)
-                ora = self.letture(*[[up("a", 1, 70), up("b", 1, 30)]] * 5)
-                self.assertEqual(self.scelti(), ["b", "a"])
-                self.cv.salva_impostazioni(valori(torrent=40), ora + dopo)
-                self.assertEqual(self.scelti(), ["b"])
+    def test_they_apply_at_once_even_with_old_data(self):
+        for later in (0, 3 * DAY):
+            with self.subTest(later):
+                self.brain = self.new(self.m)
+                now = self.readings(*[[up("a", 1, 70), up("b", 1, 30)]] * 5)
+                self.assertEqual(self.chosen(), ["b", "a"])
+                self.brain.save_settings(values(torrent=40), now + later)
+                self.assertEqual(self.chosen(), ["b"])
 
-    def test_prima_delle_24_ore_la_pagina_ha_i_provvisori(self):
-        ora = self.letture([up("a", 1, 70), up("b", 1, 30), up("grande", 1, 300), up("tanti", 4), up("zero", 0)])
-        s = stato.costruisci(self.cv, ora)
-        self.assertEqual(([c["id"] for c in s["candidati"]], s["provvisori"], s["prossimi"], s["osservate"]),
-                         (["b", "a", "grande"], True, [], 5))
-        self.assertEqual(self.scelti(), [])
-        ora = self.letture(*[[up("a", 1, 70)]] * 5)
-        self.assertFalse(stato.costruisci(self.cv, ora)["provvisori"])
+    def test_before_24_hours_the_page_has_provisional_ones(self):
+        now = self.readings([up("a", 1, 70), up("b", 1, 30), up("large", 1, 300), up("several", 4), up("zero", 0)])
+        s = state.build(self.brain, now)
+        self.assertEqual(([c["id"] for c in s["candidates"]], s["provisional"], s["suggested"], s["watched"]),
+                         (["b", "a", "large"], True, [], 5))
+        self.assertEqual(self.chosen(), [])
+        now = self.readings(*[[up("a", 1, 70)]] * 5)
+        self.assertFalse(state.build(self.brain, now)["provisional"])
 
-    def custodisci_tre(self):
-        giro = [up("a", 1, 50), up("b", 2, 50), up("c", 3, 50)]
-        ora = self.letture(*[giro] * 5)
+    def keep_three(self):
+        tick = [up("a", 1, 50), up("b", 2, 50), up("c", 3, 50)]
+        now = self.readings(*[tick] * 5)
         for h in "abc":
-            self.cv.comando("approva", h, ora)
-        self.cv.giro(ora)
-        self.assertEqual(sorted(self.m.dentro), ["a", "b", "c"])
-        return ora
+            self.brain.command("approve", h, now)
+        self.brain.tick(now)
+        self.assertEqual(sorted(self.m.inside), ["a", "b", "c"])
+        return now
 
-    def test_abbassare_non_cancella_e_aspetta_il_si(self):
+    def test_lowering_deletes_nothing_and_waits_for_the_ok(self):
         for auto in (False, True):
-            with self.subTest(automatico=auto):
-                self.m = MotoreFinto()
-                self.cv = self.nuovo(self.m, replace(CONF, automatico=auto))
-                ora, meno = self.custodisci_tre(), valori(60, torrent=50)
-                self.assertEqual([s["hash"] for s in self.cv.da_lasciare(ora, replace(self.cv.conf, massimo_totale=60 * GB))], ["c", "b"])
-                self.assertIn("aspetto il tuo sì", self.cv.salva_impostazioni(meno, ora))
+            with self.subTest(automatic=auto):
+                self.m = FakeEngine()
+                self.brain = self.new(self.m, replace(CONF, automatic=auto))
+                now, less = self.keep_three(), values(60, torrent=50)
+                self.assertEqual([s["hash"] for s in self.brain.to_release(now, replace(self.brain.conf, max_total=60 * GB))], ["c", "b"])
+                self.assertIn("waiting for your OK", self.brain.save_settings(less, now))
                 for i in range(1, 600):
-                    self.cv.giro(ora + i * 300)
-                self.assertEqual(self.m.tolti, [])
-                ora += 600 * 300
-                self.assertEqual(self.cv.comando("lascia", "a", ora), "scelta non trovata o già cambiata")
-                self.assertEqual(self.cv.comando("lascia", "c", ora), "Lasciato")
-                self.assertIn("uno al giorno", self.cv.comando("lascia", "b", ora))
-                self.cv.giro(ora + 300)
-                self.assertEqual(self.m.tolti, ["c"])
-                self.cv.giro(ora + GIORNO + 300)
-                self.assertEqual((self.m.tolti, self.scelti("custodito")), (["c", "b"], ["a"]))
+                    self.brain.tick(now + i * 300)
+                self.assertEqual(self.m.removed, [])
+                now += 600 * 300
+                self.assertEqual(self.brain.command("release", "a", now), "choice not found or already changed")
+                self.assertEqual(self.brain.command("release", "c", now), "It was let go")
+                self.assertIn("one a day", self.brain.command("release", "b", now))
+                self.brain.tick(now + 300)
+                self.assertEqual(self.m.removed, ["c"])
+                self.brain.tick(now + DAY + 300)
+                self.assertEqual((self.m.removed, self.chosen("kept")), (["c", "b"], ["a"]))
 
-    def test_non_propone_di_lasciare_piu_del_necessario(self):
-        ora = self.letture(*[[up("piccolo", 3, 5), up("grande", 2, 70), up("a", 1, 60)]] * 5)
-        for h in ("piccolo", "grande", "a"):
-            self.cv.comando("approva", h, ora)
-        self.cv.giro(ora)
-        self.assertEqual([s["hash"] for s in self.cv.da_lasciare(ora, replace(self.cv.conf, massimo_totale=80 * GB))], ["grande"])
+    def test_does_not_propose_releasing_more_than_needed(self):
+        now = self.readings(*[[up("small", 3, 5), up("large", 2, 70), up("a", 1, 60)]] * 5)
+        for h in ("small", "large", "a"):
+            self.brain.command("approve", h, now)
+        self.brain.tick(now)
+        self.assertEqual([s["hash"] for s in self.brain.to_release(now, replace(self.brain.conf, max_total=80 * GB))], ["large"])
 
-    def test_rialzare_ritira_il_si(self):
-        ora = self.custodisci_tre()
-        self.m.su = False
-        self.cv.salva_impostazioni(valori(110), ora)
-        self.assertIn("Segnato", self.cv.comando("lascia", "c", ora))
-        self.cv.salva_impostazioni(None, ora)
-        self.m.su = True
-        self.cv.giro(ora + 300)
-        self.assertEqual((self.m.tolti, [s["si_lascio"] for s in self.cv.a.scelte("custodito")]), ([], [0, 0, 0]))
+    def test_raising_withdraws_the_ok(self):
+        now = self.keep_three()
+        self.m.up = False
+        self.brain.save_settings(values(110), now)
+        self.assertIn("Noted", self.brain.command("release", "c", now))
+        self.brain.save_settings(None, now)
+        self.m.up = True
+        self.brain.tick(now + 300)
+        self.assertEqual((self.m.removed, [s["release_ok"] for s in self.brain.store.choices("kept")]), ([], [0, 0, 0]))
 
 
-class Pagina(Base):
+class Page(Base):
     def setUp(self):
         super().setUp()
-        self.cv = self.nuovo(SenzaVPN())
-        self.letture(*[[up("a", 1, nome="<script>x</script>")]] * 5)
-        self.s = crea_server(("127.0.0.1", 0), self.cv, "giusta", ["127.0.0.0/8"])
+        self.brain = self.new(NoVPN())
+        self.readings(*[[up("a", 1, name="<script>x</script>")]] * 5)
+        self.s = create_server(("127.0.0.1", 0), self.brain, "right", ["127.0.0.0/8"])
         threading.Thread(target=self.s.serve_forever, daemon=True).start()
         self.addCleanup(self.s.server_close)
         self.addCleanup(self.s.shutdown)
         self.host = f"127.0.0.1:{self.s.server_port}"
 
-    def chiedi(self, metodo, percorso, corpo=None, **testate):
+    def request(self, method, path, body=None, **headers):
         c = http.client.HTTPConnection("127.0.0.1", self.s.server_port, timeout=5)
-        c.request(metodo, percorso, corpo, testate)
+        c.request(method, path, body, headers)
         r = c.getresponse()
-        testo = r.read().decode()
+        text = r.read().decode()
         c.close()
-        return r.status, testo
+        return r.status, text
 
-    def comando(self, password="giusta", origine=None, **d):
-        return self.chiedi("POST", "/comando", urllib.parse.urlencode(d), Origin=origine or "http://" + self.host,
-                           Authorization="Basic " + base64.b64encode(b"x:" + password.encode()).decode())
+    def command(self, password="right", origin=None, **d):
+        return self.request("POST", "/command", urllib.parse.urlencode(d), Origin=origin or "http://" + self.host,
+                            Authorization="Basic " + base64.b64encode(b"x:" + password.encode()).decode())
 
-    def test_file_della_pagina(self):
-        for percorso in ("/", "/comando", "/pagina.js", "/stato.json"):
-            self.assertEqual(self.chiedi("GET", percorso)[0], 200, percorso)
-        self.assertNotIn("<script>", self.chiedi("GET", "/")[1])  # la CSP vieta gli script scritti nella pagina
-        self.assertEqual(json.loads(self.chiedi("GET", "/stato.json")[1])["vpn"], "non ancora scelta")
-        for percorso in ("/../custode.db", "/web.py", "/pagina.html", "/custode.conf", "/%2e%2e/segreti.conf"):
-            self.assertEqual(self.chiedi("GET", percorso)[0], 404, percorso)
+    def test_page_files(self):
+        for path in ("/", "/command", "/page.js", "/state.json"):
+            self.assertEqual(self.request("GET", path)[0], 200, path)
+        self.assertNotIn("<script>", self.request("GET", "/")[1])  # the CSP forbids scripts written in the page
+        self.assertEqual(json.loads(self.request("GET", "/state.json")[1])["vpn"], "not chosen yet")
+        for path in ("/../lastcopy.db", "/web.py", "/page.html", "/lastcopy.conf", "/%2e%2e/secrets.conf"):
+            self.assertEqual(self.request("GET", path)[0], 404, path)
         c = http.client.HTTPConnection("127.0.0.1", self.s.server_port, timeout=5)
-        c.request("GET", "/carattere.woff2")
-        risposta = c.getresponse()
-        self.assertEqual((risposta.status, risposta.read(4)), (200, b"wOF2"))
+        c.request("GET", "/font.woff2")
+        response = c.getresponse()
+        self.assertEqual((response.status, response.read(4)), (200, b"wOF2"))
         c.close()
 
-    def test_piu_scelte_insieme(self):
-        self.letture(*[[up("a", 1), up("b", 1), up("c", 1)]] * 5, da=T0 + 2 * GIORNO)
-        self.assertTrue(json.loads(self.comando(azione="approva", id="a b")[1])["ok"])
-        self.assertEqual((sorted(self.scelti("approvato")), self.scelti()), (["a", "b"], ["c"]))
-        self.comando(azione="annulla", id="a b")
-        self.assertEqual((self.scelti("approvato"), sorted(self.scelti())), ([], ["a", "b", "c"]))
-        self.assertFalse(json.loads(self.comando(azione="approva", id="mai-visto")[1])["ok"])
+    def test_several_choices_together(self):
+        self.readings(*[[up("a", 1), up("b", 1), up("c", 1)]] * 5, start=T0 + 2 * DAY)
+        self.assertTrue(json.loads(self.command(action="approve", id="a b")[1])["ok"])
+        self.assertEqual((sorted(self.chosen("approved")), self.chosen()), (["a", "b"], ["c"]))
+        self.command(action="undo", id="a b")
+        self.assertEqual((self.chosen("approved"), sorted(self.chosen())), ([], ["a", "b", "c"]))
+        self.assertFalse(json.loads(self.command(action="approve", id="mai-visto")[1])["ok"])
 
-    def test_comandi_protetti(self):
-        self.assertEqual(self.comando("sbagliata", azione="approva", id="a")[0], 401)
-        self.assertEqual(self.comando(origine="http://cattivo", azione="approva", id="a")[0], 403)
-        self.assertEqual(self.chiedi("GET", "/", Host="cattivo")[0], 403)
-        self.assertEqual(self.scelti(), ["a"])
+    def test_protected_commands(self):
+        self.assertEqual(self.command("wrong", action="approve", id="a")[0], 401)
+        self.assertEqual(self.command(origin="http://bad", action="approve", id="a")[0], 403)
+        self.assertEqual(self.request("GET", "/", Host="bad")[0], 403)
+        self.assertEqual(self.chosen(), ["a"])
 
-    def test_approva_mostra_in_attesa(self):
-        codice, testo = self.comando(azione="approva", id="a")
-        self.assertEqual(codice, 200)
-        r = json.loads(testo)
-        self.assertEqual((r["ok"], r["messaggio"]), (True, "Approvato: parte quando il download è acceso"))
-        self.assertEqual(r["stato"]["in_attesa"][0]["stato"], "parte quando il download è acceso")
-        self.assertEqual(self.scelti("approvato"), ["a"])
+    def test_approve_shows_it_queued(self):
+        code, text = self.command(action="approve", id="a")
+        self.assertEqual(code, 200)
+        r = json.loads(text)
+        self.assertEqual((r["ok"], r["message"]), (True, "Approved: it starts when downloads are on"))
+        self.assertEqual(r["state"]["waiting"][0]["state"], "starts when downloading is on")
+        self.assertEqual(self.chosen("approved"), ["a"])
 
-    def test_salva_dalla_pagina(self):
-        v = {**valori(150, 60, 70), "azione": "salva"}
-        self.assertEqual(self.comando("sbagliata", **v)[0], 401)
-        self.assertEqual(self.comando(origine="http://cattivo", **v)[0], 403)
-        self.assertEqual(self.cv.conf, CONF)
-        codice, testo = self.comando(**v)
-        self.assertEqual((codice, self.cv.conf.massimo_totale), (200, 150 * GB))
-        self.assertTrue(json.loads(testo)["stato"]["impostazioni"]["cambiate"])
-        codice, testo = self.comando(azione="salva", **valori(99999))
-        self.assertEqual((codice, self.cv.conf.massimo_totale), (400, 150 * GB))
-        self.assertIn("Non salvato", testo)
-        self.assertEqual((self.comando(azione="ripristina")[0], self.cv.conf), (200, CONF))
+    def test_save_from_the_page(self):
+        v = {**values(150, 60, 70), "action": "save"}
+        self.assertEqual(self.command("wrong", **v)[0], 401)
+        self.assertEqual(self.command(origin="http://bad", **v)[0], 403)
+        self.assertEqual(self.brain.conf, CONF)
+        code, text = self.command(**v)
+        self.assertEqual((code, self.brain.conf.max_total), (200, 150 * GB))
+        self.assertTrue(json.loads(text)["state"]["settings"]["changed"])
+        code, text = self.command(action="save", **values(99999))
+        self.assertEqual((code, self.brain.conf.max_total), (400, 150 * GB))
+        self.assertIn("Not saved", text)
+        self.assertEqual((self.command(action="reset")[0], self.brain.conf), (200, CONF))
 
-    def test_da_qui_la_vpn_non_si_tocca(self):
-        self.comando(azione="salva", vpn="attiva", configurato="1", automatico="1", modalita="automatico", **valori())
-        s = json.loads(self.chiedi("GET", "/stato.json")[1])
-        self.assertEqual((s["vpn"], s["modalita"], type(self.cv.motore)), ("non ancora scelta", "proponi", SenzaVPN))
-        self.comando(azione="approva", id="a")
-        self.assertEqual((self.scelti("approvato"), self.scelti("custodito")), (["a"], []))
+    def test_the_vpn_cannot_be_changed_from_here(self):
+        self.command(action="save", vpn="active", configured="1", automatic="1", mode="automatic", **values())
+        s = json.loads(self.request("GET", "/state.json")[1])
+        self.assertEqual((s["vpn"], s["mode"], type(self.brain.engine)), ("not chosen yet", "propose", NoVPN))
+        self.command(action="approve", id="a")
+        self.assertEqual((self.chosen("approved"), self.chosen("kept")), (["a"], []))
 
-    def test_fuori_casa(self):
-        s = crea_server(("127.0.0.1", 0), self.cv, "x", ["192.168.1.0/24"])
+    def test_outside_home(self):
+        s = create_server(("127.0.0.1", 0), self.brain, "x", ["192.168.1.0/24"])
         threading.Thread(target=s.serve_forever, daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
@@ -1748,94 +1749,94 @@ class Pagina(Base):
 
 
 
-class Installazione(unittest.TestCase):
-    """Cosa installa.sh ricava da [casa]."""
-    QUI_VICINO = {"indirizzo": "10.0.0.7", "rete": "10.0.0.0/24"}
+class Installation(unittest.TestCase):
+    """What install.sh derives from [home]."""
+    NEARBY = {"address": "10.0.0.7", "network": "10.0.0.0/24"}
 
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.d = d.name
-        self.conf = self.d + "/custode.conf"
-        shutil.copy(f"{QUI}/custode.conf", self.conf)
+        self.conf = self.d + "/lastcopy.conf"
+        shutil.copy(f"{HERE}/lastcopy.conf", self.conf)
 
-    def scrivi(self, testo):
+    def write(self, text):
         with open(self.conf, "w", encoding="utf-8") as f:
-            f.write(testo)
+            f.write(text)
 
-    def leggi(self, nome):
-        with open(f"{self.d}/{nome}", encoding="utf-8") as f:
+    def read(self, name):
+        with open(f"{self.d}/{name}", encoding="utf-8") as f:
             return f.read()
 
-    def casa(self, **cambi):
-        v = {"porta": 8100, "disco": "/srv/storage", "porta_torrent": 51414, **self.QUI_VICINO, **cambi}
-        self.scrivi("[casa]\n" + "".join(f"{k} = {x}\n" for k, x in v.items()))
-        return leggi_casa(self.conf)
+    def home(self, **changes):
+        v = {"port": 8100, "disk": "/srv/storage", "torrent_port": 51414, **self.NEARBY, **changes}
+        self.write("[home]\n" + "".join(f"{k} = {x}\n" for k, x in v.items()))
+        return read_home(self.conf)
 
-    def test_riempie_solo_i_vuoti(self):
-        self.assertRaises(ConfigErrata, leggi_casa, self.conf)  # appena scaricato: niente indirizzi di nessuno
-        prepara.completa(self.conf, lambda: self.QUI_VICINO)
-        c = leggi_casa(self.conf)
-        self.assertEqual((c.indirizzo, c.rete, c.porta, c.cartella), ("10.0.0.7", "10.0.0.0/24", 8100, "/srv/storage/custode"))
-        prima = self.leggi("custode.conf")
-        prepara.completa(self.conf, lambda: self.fail("è già completo"))
-        self.assertEqual(self.leggi("custode.conf"), prima)
-        self.assertEqual(leggi_conf(self.conf), CONF)
+    def test_fills_only_the_empty_ones(self):
+        self.assertRaises(ConfigError, read_home, self.conf)  # just downloaded: nobody's addresses
+        prepare.complete(self.conf, lambda: self.NEARBY)
+        c = read_home(self.conf)
+        self.assertEqual((c.address, c.network, c.port, c.folder), ("10.0.0.7", "10.0.0.0/24", 8100, "/srv/storage/lastcopy"))
+        before = self.read("lastcopy.conf")
+        prepare.complete(self.conf, lambda: self.fail("it is already complete"))
+        self.assertEqual(self.read("lastcopy.conf"), before)
+        self.assertEqual(read_conf(self.conf), CONF)
 
-    def test_una_configurazione_vecchia_riceve_casa_e_tiene_il_resto(self):
-        vecchia = "# mia\n[raccolte]\napprovate =\n    una\n    # nota\n[spazio]\nmassimo_totale = 7\n"
-        self.scrivi(vecchia)
+    def test_an_old_config_receives_home_and_keeps_the_rest(self):
+        oldest = "# mine\n[collections]\napprovate =\n    one\n    # note\n[space]\nmax_total = 7\n"
+        self.write(oldest)
         os.chmod(self.conf, 0o640)
-        prepara.completa(self.conf, lambda: self.QUI_VICINO)
-        self.assertEqual(leggi_casa(self.conf).indirizzo, "10.0.0.7")
-        self.assertTrue(self.leggi("custode.conf").endswith(vecchia))
+        prepare.complete(self.conf, lambda: self.NEARBY)
+        self.assertEqual(read_home(self.conf).address, "10.0.0.7")
+        self.assertTrue(self.read("lastcopy.conf").endswith(oldest))
         self.assertEqual(os.stat(self.conf).st_mode & 0o777, 0o640)
 
-    def test_valori_impossibili(self):
-        for storto in ({"indirizzo": "192.168.1.5"}, {"indirizzo": "casa"}, {"rete": "10.0.0.7/24"}, {"porta": 80}, {"porta": "8100;reboot"},
-                       {"disco": "/"}, {"disco": "srv"}, {"disco": "/srv/$(reboot)"}, {"disco": "/srv/../etc"}, {"disco": "/srv/mio disco"},
-                       {"disco": "/home/pi/disco"}, {"porta_torrent": 70000}, {"vpn": "wg-vpn"}, {"vpn": "lo", "vpn_dns": "10.1.1.1"},
-                       {"vpn": "wg vpn", "vpn_dns": "10.1.1.1"}, {"vpn": "wg-vpn", "vpn_dns": "casa"},
-                       {"letture_solo_vpn": "si"}, {"vpn": "wg-vpn", "vpn_dns": "10.1.1.1", "letture_solo_vpn": "forse"}):
-            with self.subTest(storto):
-                self.assertRaises(ConfigErrata, self.casa, **storto)
+    def test_impossible_values(self):
+        for wrong in ({"address": "192.168.1.5"}, {"address": "home"}, {"network": "10.0.0.7/24"}, {"port": 80}, {"port": "8100;reboot"},
+                      {"disk": "/"}, {"disk": "srv"}, {"disk": "/srv/$(reboot)"}, {"disk": "/srv/../etc"}, {"disk": "/srv/mio disk"},
+                      {"disk": "/home/pi/disk"}, {"torrent_port": 70000}, {"vpn": "wg-vpn"}, {"vpn": "lo", "vpn_dns": "10.1.1.1"},
+                      {"vpn": "wg vpn", "vpn_dns": "10.1.1.1"}, {"vpn": "wg-vpn", "vpn_dns": "home"},
+                      {"readings_vpn_only": "yes"}, {"vpn": "wg-vpn", "vpn_dns": "10.1.1.1", "readings_vpn_only": "maybe"}):
+            with self.subTest(wrong):
+                self.assertRaises(ConfigError, self.home, **wrong)
 
-    def test_genera_i_servizi(self):
-        casa = self.casa(disco="/mnt/usb-1", porta_torrent=50000)
-        prepara.genera(casa, self.d)
-        tutto = {n: self.leggi(n) for n in prepara.MODELLI}
-        for nome, testo in tutto.items():
-            self.assertNotIn("@", testo, nome)
-            self.assertNotIn("/srv/storage", testo, nome)
-        self.assertIn("ReadWritePaths=/mnt/usb-1/custode\n", tutto["custode-scarica.service"])
-        self.assertIn("mnt-usb\\x2d1.mount", tutto["custode.service"])
-        s = json.loads(tutto["scarica.json"])
-        self.assertEqual((s["peer-port"], s["download-dir"]), (50000, "/mnt/usb-1/custode"))
+    def test_generates_the_services(self):
+        home = self.home(disk="/mnt/usb-1", torrent_port=50000)
+        prepare.generate(home, self.d)
+        everything = {n: self.read(n) for n in prepare.TEMPLATES}
+        for name, text in everything.items():
+            self.assertNotIn("@", text, name)
+            self.assertNotIn("/srv/storage", text, name)
+        self.assertIn("ReadWritePaths=/mnt/usb-1/lastcopy\n", everything["lastcopy-download.service"])
+        self.assertIn("mnt-usb\\x2d1.mount", everything["lastcopy.service"])
+        s = json.loads(everything["transmission.json"])
+        self.assertEqual((s["peer-port"], s["download-dir"]), (50000, "/mnt/usb-1/lastcopy"))
 
     def test_vpn(self):
-        self.assertEqual(self.casa().vpn, "")  # facoltativa, anche in un file che non ne parla
-        prepara.genera_vpn(self.casa(vpn="wg-vpn", vpn_dns="10.1.1.1"), self.d, 997)
-        self.assertEqual(self.leggi("resolv.conf"), "nameserver 10.1.1.1\n")
-        testo = self.leggi("vpn.conf")
-        self.assertIn("RestrictNetworkInterfaces=wg-vpn\n", testo)
-        self.assertIn("After=wg-quick@wg-vpn.service\n", testo)
-        self.assertEqual(testo.count("uidrange 997-997 "), 4)
-        self.assertNotIn("letture.conf", os.listdir(self.d))
-        prepara.genera_vpn(self.casa(vpn="wg-vpn", vpn_dns="10.1.1.1", letture_solo_vpn="si"), self.d, 997)
-        self.assertEqual(self.leggi("letture.conf").count("uidrange 997-997 unreachable"), 2)
+        self.assertEqual(self.home().vpn, "")  # optional, even in a file that does not mention it
+        prepare.generate_vpn(self.home(vpn="wg-vpn", vpn_dns="10.1.1.1"), self.d, 997)
+        self.assertEqual(self.read("resolv.conf"), "nameserver 10.1.1.1\n")
+        text = self.read("vpn.conf")
+        self.assertIn("RestrictNetworkInterfaces=wg-vpn\n", text)
+        self.assertIn("After=wg-quick@wg-vpn.service\n", text)
+        self.assertEqual(text.count("uidrange 997-997 "), 4)
+        self.assertNotIn("readings.conf", os.listdir(self.d))
+        prepare.generate_vpn(self.home(vpn="wg-vpn", vpn_dns="10.1.1.1", readings_vpn_only="yes"), self.d, 997)
+        self.assertEqual(self.read("readings.conf").count("uidrange 997-997 unreachable"), 2)
 
-    def test_transmission_gia_installato_cambia_solo_se_serve(self):
-        casa = self.casa()
-        for porta, cartella in (("peer-port", "download-dir"), ("peer_port", "download_dir")):  # il 4.1 cambia i nomi
-            s = {porta: 51414, cartella: "/srv/storage/custode", "mia": 1}
-            self.assertIsNone(prepara.aggiorna_transmission(s, casa))
-            self.assertEqual(prepara.aggiorna_transmission({**s, porta: 1}, casa), s)
+    def test_transmission_already_installed_changes_only_if_needed(self):
+        home = self.home()
+        for port, folder in (("peer-port", "download-dir"), ("peer_port", "download_dir")):  # 4.1 changes the names
+            s = {port: 51414, folder: "/srv/storage/lastcopy", "mine": 1}
+            self.assertIsNone(prepare.update_transmission(s, home))
+            self.assertEqual(prepare.update_transmission({**s, port: 1}, home), s)
 
-    def test_nessun_indirizzo_di_casa_nel_codice(self):
-        for nome in os.listdir(QUI):
-            if nome.endswith((".py", ".sh", ".service", ".json", ".conf")) and nome != "test_custode.py":
-                with open(f"{QUI}/{nome}", encoding="utf-8") as f:
-                    self.assertNotIn("192.168.", f.read(), nome)
+    def test_no_home_address_in_the_code(self):
+        for name in os.listdir(HERE):
+            if name.endswith((".py", ".sh", ".service", ".json", ".conf")) and name != "test_lastcopy.py":
+                with open(f"{HERE}/{name}", encoding="utf-8") as f:
+                    self.assertNotIn("192.168.", f.read(), name)
 
 
 if __name__ == "__main__":

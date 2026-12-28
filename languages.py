@@ -1,32 +1,32 @@
-"""Le traduzioni di avvisi, pagina e terminale, dallo stesso file. La frase italiana fa da chiave."""
+"""The translations of alerts, page and terminal, from the same file. The English sentence is the key."""
 import json
 import os
 import re
 
-QUI = os.path.dirname(os.path.abspath(__file__))
-LINGUE = ("it", "en", "zh", "ru")  # dalla seconda in poi, nell'ordine delle colonne di lingue.json
-with open(os.path.join(QUI, "lingue.json"), encoding="utf-8") as _f:
-    PAROLE = json.load(_f)
+HERE = os.path.dirname(os.path.abspath(__file__))
+LANGUAGES = ("en", "it", "zh", "ru")  # from the second on, in the order of the columns of languages.json
+with open(os.path.join(HERE, "languages.json"), encoding="utf-8") as _f:
+    PHRASES = json.load(_f)
 
 
-def traduci(frase, lingua):
-    return PAROLE[frase][LINGUE.index(lingua) - 1] if lingua != "it" and frase in PAROLE else frase
+def translate(phrase, language):
+    return PHRASES[phrase][LANGUAGES.index(language) - 1] if language != "en" and phrase in PHRASES else phrase
 
 
-def dico(frase, *valori):
-    """Una frase per il terminale: in italiano se il terminale è in italiano, altrimenti in inglese."""
-    lingua = "it" if (os.environ.get("LC_ALL") or os.environ.get("LANG", "")).startswith("it") else "en"
-    frase = traduci(frase, lingua)
-    return re.sub(r"\{(\d)\}", lambda m: str(valori[int(m[1])]), frase)
+def say(phrase, *values):
+    """A sentence for the terminal: in Italian if the terminal is in Italian, otherwise in English."""
+    language = "it" if (os.environ.get("LC_ALL") or os.environ.get("LANG", "")).startswith("it") else "en"
+    phrase = translate(phrase, language)
+    return re.sub(r"\{(\d)\}", lambda m: str(values[int(m[1])]), phrase)
 
 
-def errore(testo):
-    """Un errore già scritto in italiano, con dentro altri errori: lo ritrovo dalla forma della frase."""
-    if testo in PAROLE:
-        return dico(testo)
-    for frase in PAROLE:
-        if frase.startswith(("custode.conf", "{0} manca")) and "{0}" in frase:
-            m = re.fullmatch(re.escape(frase).replace(r"\{0\}", "(.+)"), testo)
+def error(text):
+    """An error already written in English, with other errors inside: it is found by the shape of the sentence."""
+    if text in PHRASES:
+        return say(text)
+    for phrase in PHRASES:
+        if phrase.startswith(("lastcopy.conf", "{0} is missing")) and "{0}" in phrase:
+            m = re.fullmatch(re.escape(phrase).replace(r"\{0\}", "(.+)"), text)
             if m:
-                return dico(frase, errore(m[1]))
-    return testo
+                return say(phrase, error(m[1]))
+    return text

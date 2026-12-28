@@ -1,44 +1,44 @@
-"""Se il disco sta bene. Un disco USB può sparire e restare "montato": lo spazio libero sembra normale, i file no."""
+"""Whether the disk is healthy. A USB disk can vanish and stay "mounted": free space looks normal, the files do not."""
 import os
 import re
 
 
-# Dal 6.x, dopo un errore ext4 lascia scritto "rw" e aggiunge emergency_ro.
-BLOCCATO = {"ro", "emergency_ro", "shutdown"}
+# Since 6.x, after an error ext4 keeps "rw" and adds emergency_ro.
+READ_ONLY = {"ro", "emergency_ro", "shutdown"}
 
 
-def _montato(disco, radice):
-    """(numero del dispositivo, nome, opzioni del filesystem) dell'ultimo montaggio lì, None se non c'è."""
-    trovato = None
-    with open(f"{radice}/proc/self/mountinfo", encoding="utf-8") as f:
-        for riga in f:
-            prima, _, dopo = riga.partition(" - ")
-            campi, fs = prima.split(), dopo.split()
-            if re.sub(r"\\(\d{3})", lambda m: chr(int(m[1], 8)), campi[4]) == disco:
-                trovato = campi[2], os.path.basename(fs[1]), fs[2].split(",")
-    return trovato
+def _mounted(disk, root):
+    """(device number, name, filesystem options) of the last mount there, None if there is none."""
+    found = None
+    with open(f"{root}/proc/self/mountinfo", encoding="utf-8") as f:
+        for row in f:
+            before, _, after = row.partition(" - ")
+            fields, fs = before.split(), after.split()
+            if re.sub(r"\\(\d{3})", lambda m: chr(int(m[1], 8)), fields[4]) == disk:
+                found = fields[2], os.path.basename(fs[1]), fs[2].split(",")
+    return found
 
 
-def guasto(disco, radice=""):
-    """Perché il disco non si può usare, oppure None."""
-    m = _montato(disco, radice)
+def fault(disk, root=""):
+    """Why the disk cannot be used, or None."""
+    m = _mounted(disk, root)
     if not m:
-        return "non è montato"
-    numero, _, opzioni = m
-    # I dispositivi con 0 davanti non sono dischi veri (tmpfs, btrfs): lì non c'è niente da cercare.
-    if not numero.startswith("0:") and not os.path.exists(f"{radice}/sys/dev/block/{numero}"):
-        return "è stato staccato"
-    # Le opzioni del filesystem, non quelle del servizio, che vede sempre il disco in sola lettura.
-    if BLOCCATO.intersection(opzioni):
-        return "è passato in sola lettura, di solito per un errore"
+        return "is not mounted"
+    number, _, options = m
+    # Devices starting with 0 are not real disks (tmpfs, btrfs): there is nothing to look for there.
+    if not number.startswith("0:") and not os.path.exists(f"{root}/sys/dev/block/{number}"):
+        return "was unplugged"
+    # The options of the filesystem, not of the service, which always sees the disk as read-only.
+    if READ_ONLY.intersection(options):
+        return "became read-only, usually because of an error"
     return None
 
 
-def errori(disco, radice=""):
-    """Quanti errori ha segnato ext4 dall'ultimo controllo del disco. 0 se non si sa."""
-    m = _montato(disco, radice)
+def errors(disk, root=""):
+    """How many errors ext4 has recorded since the last disk check. 0 if unknown."""
+    m = _mounted(disk, root)
     try:
-        with open(f"{radice}/sys/fs/ext4/{m[1]}/errors_count", encoding="ascii") as f:
+        with open(f"{root}/sys/fs/ext4/{m[1]}/errors_count", encoding="ascii") as f:
             return int(f.read())
     except (OSError, ValueError, TypeError):
         return 0

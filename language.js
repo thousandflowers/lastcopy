@@ -1,46 +1,46 @@
-/* La lingua della pagina. La frase italiana fa da chiave: web.py mette PAROLE, da lingue.json, prima di questo file. */
-const LINGUE = { it: ['Italiano', 'it-IT'], en: ['English', 'en-GB'], zh: ['中文', 'zh-CN'], ru: ['Русский', 'ru-RU'] };
-const lingua = (() => {
-  let scelta = null;
-  try { scelta = localStorage.getItem('lingua'); } catch { /* memoria spenta: vale quella del browser */ }
-  return [scelta, ...navigator.languages.map(l => l.slice(0, 2).toLowerCase())].find(l => Object.hasOwn(LINGUE, l)) ?? 'en';
+/* The language of the page. The English sentence is the key: web.py puts PHRASES, from languages.json, before this file. */
+const LANGUAGES = { en: ['English', 'en-GB'], it: ['Italiano', 'it-IT'], zh: ['中文', 'zh-CN'], ru: ['Русский', 'ru-RU'] };
+const language = (() => {
+  let choice = null;
+  try { choice = localStorage.getItem('language'); } catch { /* storage is off: the browser's language counts */ }
+  return [choice, ...navigator.languages.map(l => l.slice(0, 2).toLowerCase())].find(l => Object.hasOwn(LANGUAGES, l)) ?? 'en';
 })();
-const LOCALE = LINGUE[lingua][1], COLONNA = ['en', 'zh', 'ru'].indexOf(lingua), FORME = new Intl.PluralRules(LOCALE);
-const parola = k => (COLONNA < 0 ? k : PAROLE[k]?.[COLONNA]) ?? k;
-const metti = (frase, valori) => frase.replace(/\{(\d)\}/g, (_, i) => valori[i]);
-/* T`Scaricati ${a} su ${b}` cerca "Scaricati {0} su {1}". */
-const T = (pezzi, ...valori) => metti(parola(pezzi.reduce((a, p, i) => `${a}{${i - 1}}${p}`)), valori);
-/* Il numero con la parola giusta. L'inglese ha due forme, il russo tre, il cinese una. */
-function pl(n, uno, molti) {
-  const forme = parola(`${uno}|${molti}`).split('|'), quale = { one: 0, few: 1, many: 2, other: 1 }[FORME.select(n)];
-  return `${n} ${forme[Math.min(quale, forme.length - 1)]}`;
+const LOCALE = LANGUAGES[language][1], COLUMN = ['it', 'zh', 'ru'].indexOf(language), FORMS = new Intl.PluralRules(LOCALE);
+const tr = k => (COLUMN < 0 ? k : PHRASES[k]?.[COLUMN]) ?? k;
+const insert = (phrase, values) => phrase.replace(/\{(\d)\}/g, (_, i) => values[i]);
+/* T`Downloaded ${a} of ${b}` looks up "Downloaded {0} of {1}". */
+const T = (pieces, ...values) => insert(tr(pieces.reduce((a, p, i) => `${a}{${i - 1}}${p}`)), values);
+/* The number with the right word. English and Italian have two forms, Russian three, Chinese one. */
+function pl(n, one, many) {
+  const forms = tr(`${one}|${many}`).split('|'), which = { one: 0, few: 1, many: 2, other: 1 }[FORMS.select(n)];
+  return `${n} ${forms[Math.min(which, forms.length - 1)]}`;
 }
-/* Le frasi del server arrivano già scritte in italiano, con dentro i numeri. */
-const FRASI = COLONNA < 0 ? [] : Object.keys(PAROLE).filter(k => /\{0\}.*[a-z]{5}|[a-z]{5}.*\{0\}/.test(k))
+/* The server's sentences arrive already written in English, with the numbers inside. */
+const PATTERNS = COLUMN < 0 ? [] : Object.keys(PHRASES).filter(k => /\{0\}.*[a-z]{5}|[a-z]{5}.*\{0\}/.test(k))
   .map(k => [k, new RegExp(`^${k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\d\}/g, '(.+)')}$`)]);
-function dalServer(x) {
-  if (COLONNA < 0 || Object.hasOwn(PAROLE, x)) return parola(x);
-  for (const [k, forma] of FRASI) {
-    const m = forma.exec(x);
-    if (m) return metti(parola(k), m.slice(1).map(dalServer));
+function translateServer(x) {
+  if (COLUMN < 0 || Object.hasOwn(PHRASES, x)) return tr(x);
+  for (const [k, pattern] of PATTERNS) {
+    const m = pattern.exec(x);
+    if (m) return insert(tr(k), m.slice(1).map(translateServer));
   }
   return x;
 }
-/* I nomi e le descrizioni scritti da Custode sono in italiano. Quelli dei siti e quelli dati da te restano come sono. */
-const nomeTradotto = f => ({ ...f, nome: dalServer(f.nome), titolo: dalServer(f.titolo ?? ''), descrizione: parola(f.descrizione) });
-/* I testi già scritti nell'HTML. */
-function traduciPagina() {
+/* Names and descriptions written by Lastcopy are in English. Those of the sites and of the user stay as they are. */
+const translated = f => ({ ...f, name: translateServer(f.name), title: translateServer(f.title ?? ''), description: tr(f.description) });
+/* The texts already written in the HTML. */
+function translatePage() {
   document.documentElement.lang = LOCALE;
-  document.title = parola(document.title);
-  const giro = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (giro.nextNode()) {
-    const x = giro.currentNode.data, t = x.trim();
-    if (t) giro.currentNode.data = x.replace(t, () => parola(t));
+  document.title = tr(document.title);
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const x = walker.currentNode.data, t = x.trim();
+    if (t) walker.currentNode.data = x.replace(t, () => tr(t));
   }
-  for (const a of ['aria-label', 'placeholder']) for (const e of document.querySelectorAll(`[${a}]`)) e.setAttribute(a, parola(e.getAttribute(a)));
-  const s = document.querySelector('#lingua');
-  s.innerHTML = Object.entries(LINGUE).map(([k, [nome]]) => `<option value="${k}" lang="${k}">${nome}</option>`).join('');
-  s.value = lingua;
-  s.addEventListener('change', e => { e.stopPropagation(); try { localStorage.setItem('lingua', s.value); } catch { /* resta quella del browser */ } location.reload(); });
+  for (const a of ['aria-label', 'placeholder']) for (const e of document.querySelectorAll(`[${a}]`)) e.setAttribute(a, tr(e.getAttribute(a)));
+  const s = document.querySelector('#language');
+  s.innerHTML = Object.entries(LANGUAGES).map(([k, [name]]) => `<option value="${k}" lang="${k}">${name}</option>`).join('');
+  s.value = language;
+  s.addEventListener('change', e => { e.stopPropagation(); try { localStorage.setItem('language', s.value); } catch { /* the browser's one stays */ } location.reload(); });
 }
-traduciPagina();
+translatePage();

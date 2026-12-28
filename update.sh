@@ -1,85 +1,85 @@
 #!/bin/sh
-# Porta Custode all'ultima versione: sudo custode-aggiorna
-# Se la versione nuova non parte, rimette da solo quella di prima.
-# Con "-" legge la versione da un archivio tar in ingresso, invece che da GitHub.
+# Brings Lastcopy to the latest version: sudo lastcopy-update
+# If the new version does not start, it puts the previous one back by itself.
+# With "-" it reads the version from a tar archive on standard input, instead of GitHub.
 set -eu
-REPO=thousandflowers/custode
-ADESSO=/opt/custode/sorgente  # il codice intero installato adesso, lo lascia installa.sh
+REPO=thousandflowers/lastcopy
+CURRENT=/opt/lastcopy/source  # the whole code installed now, left here by install.sh
 
-# I messaggi: in italiano se il terminale è in italiano, altrimenti in inglese.
-dico() { case "${LC_ALL:-${LANG:-}}" in it*) echo "$1" ;; *) echo "$2" ;; esac; }
-versione() { sed -n 's/^VERSIONE = "\([^"]*\)".*/\1/p' "$1/config.py"; }
+# Messages: in Italian if the terminal is in Italian, otherwise in English.
+say() { case "${LC_ALL:-${LANG:-}}" in it*) echo "$2" ;; *) echo "$1" ;; esac; }
+version() { sed -n 's/^VERSION = "\([^"]*\)".*/\1/p' "$1/config.py"; }
 
-# La pagina deve rispondere 3 volte di fila: un servizio che cade e riparte non conta come acceso.
-funziona() {
-  bene=0
+# The page must answer 3 times in a row: a service that crashes and restarts does not count as running.
+works() {
+  good=0
   for _ in $(seq 30); do
     sleep 2
-    if systemctl is-active -q custode && { [ "$SCARICAVA" = no ] || systemctl is-active -q custode-scarica; } &&
-      python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)' "$PAGINA/stato.json" 2>/dev/null; then
-      bene=$((bene + 1))
-      [ "$bene" -lt 3 ] || return 0
+    if systemctl is-active -q lastcopy && { [ "$WAS_DOWNLOADING" = no ] || systemctl is-active -q lastcopy-download; } &&
+      python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)' "$PAGE/state.json" 2>/dev/null; then
+      good=$((good + 1))
+      [ "$good" -lt 3 ] || return 0
     else
-      bene=0
+      good=0
     fi
   done
   return 1
 }
 
-# Tutto in una funzione: installa.sh sostituisce questo file mentre gira.
-principale() {
-  [ "$(id -u)" = 0 ] || { dico "Serve sudo: sudo custode-aggiorna" "This needs sudo: sudo custode-aggiorna"; exit 1; }
-  [ -e "$ADESSO/installa.sh" ] || { dico "Custode non è installato, o è più vecchio della 0.2.0: usa installa.sh." "Custode is not installed, or is older than 0.2.0: use installa.sh."; exit 1; }
-  LAVORO=$(mktemp -d)
-  trap 'rm -rf "$LAVORO"' EXIT
-  mkdir "$LAVORO/nuova"
+# All in one function: install.sh replaces this file while it runs.
+main() {
+  [ "$(id -u)" = 0 ] || { say "This needs sudo: sudo lastcopy-update" "Serve sudo: sudo lastcopy-update"; exit 1; }
+  [ -e "$CURRENT/install.sh" ] || { say "Lastcopy is not installed: use install.sh." "Lastcopy non è installato: usa install.sh."; exit 1; }
+  WORK=$(mktemp -d)
+  trap 'rm -rf "$WORK"' EXIT
+  mkdir "$WORK/new"
   if [ "${1:-}" = - ]; then
-    cat > "$LAVORO/nuova.tar"
+    cat > "$WORK/new.tar"
   else
-    python3 - "$REPO" "$LAVORO/nuova.tar" <<'PY' || { dico "Non riesco a scaricare l'ultima versione da GitHub. Non ho cambiato niente." "Cannot download the latest version from GitHub. Nothing was changed."; exit 1; }
+    python3 - "$REPO" "$WORK/new.tar" <<'PY' || { say "Cannot download the latest version from GitHub. Nothing was changed." "Non riesco a scaricare l'ultima versione da GitHub. Non ho cambiato niente."; exit 1; }
 import json, sys, urllib.request
-repo, dove = sys.argv[1:]
-def apri(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "custode"}), timeout=60)
+repo, target = sys.argv[1:]
+def fetch(url):
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "lastcopy"}), timeout=60)
 try:
-    with apri(f"https://api.github.com/repos/{repo}/releases/latest") as r:
+    with fetch(f"https://api.github.com/repos/{repo}/releases/latest") as r:
         url = json.load(r)["tarball_url"]
-    with apri(url) as r, open(dove, "wb") as f:
+    with fetch(url) as r, open(target, "wb") as f:
         f.write(r.read())
 except (OSError, ValueError, KeyError) as e:
     sys.exit(f"GitHub: {e}")
 PY
   fi
-  # Anche un archivio troncato si ferma qui.
-  tar -xf "$LAVORO/nuova.tar" -C "$LAVORO/nuova" --strip-components=1 --no-same-owner 2>/dev/null && [ -e "$LAVORO/nuova/installa.sh" ] && [ -n "$(versione "$LAVORO/nuova")" ] || { dico "Questo non è Custode. Non ho cambiato niente." "This is not Custode. Nothing was changed."; exit 1; }
-  prima=$(versione "$ADESSO") nuova=$(versione "$LAVORO/nuova")
-  if [ "$prima" = "$nuova" ]; then
-    dico "Hai già l'ultima versione, la $prima." "You already have the latest version, $prima."
+  # A truncated archive stops here too.
+  tar -xf "$WORK/new.tar" -C "$WORK/new" --strip-components=1 --no-same-owner 2>/dev/null && [ -e "$WORK/new/install.sh" ] && [ -n "$(version "$WORK/new")" ] || { say "This is not Lastcopy. Nothing was changed." "Questo non è Lastcopy. Non ho cambiato niente."; exit 1; }
+  before=$(version "$CURRENT") new=$(version "$WORK/new")
+  if [ "$before" = "$new" ]; then
+    say "You already have the latest version, $before." "Hai già l'ultima versione, la $before."
     exit 0
   fi
 
-  cp -a "$ADESSO" "$LAVORO/prima"
-  VALORI=$(cd "$ADESSO" && python3 -B prepara.py valori /etc/custode/custode.conf)
-  eval "$VALORI"
-  PAGINA="http://$INDIRIZZO:$PORTA"
-  SCARICAVA=no
-  ! systemctl is-active -q custode-scarica || SCARICAVA=si
+  cp -a "$CURRENT" "$WORK/before"
+  VALUES=$(cd "$CURRENT" && python3 -B prepare.py values /etc/lastcopy/lastcopy.conf)
+  eval "$VALUES"
+  PAGE="http://$ADDRESS:$PORT"
+  WAS_DOWNLOADING=no
+  ! systemctl is-active -q lastcopy-download || WAS_DOWNLOADING=yes
 
-  dico "Passo dalla $prima alla $nuova..." "Going from $prima to $nuova..."
-  if sh "$LAVORO/nuova/installa.sh" > "$LAVORO/registro" 2>&1 && funziona; then
-    dico "Fatto: Custode $nuova funziona. $PAGINA" "Done: Custode $nuova works. $PAGINA"
-    dico "Cosa cambia: https://github.com/$REPO/blob/main/CHANGELOG.md" "What changed: https://github.com/$REPO/blob/main/CHANGELOG.md"
+  say "Going from $before to $new..." "Passo dalla $before alla $new..."
+  if sh "$WORK/new/install.sh" > "$WORK/log" 2>&1 && works; then
+    say "Done: Lastcopy $new works. $PAGE" "Fatto: Lastcopy $new funziona. $PAGE"
+    say "What changed: https://github.com/$REPO/blob/main/CHANGELOG.md" "Cosa cambia: https://github.com/$REPO/blob/main/CHANGELOG.md"
     exit 0
   fi
-  tail -5 "$LAVORO/registro"
-  journalctl -u custode -n 5 -o cat --no-pager
-  dico "La $nuova non funziona, rimetto la $prima..." "$nuova does not work, putting $prima back..."
-  if sh "$LAVORO/prima/installa.sh" > "$LAVORO/registro" 2>&1 && funziona; then
-    dico "Sei di nuovo alla $prima, tutto acceso. Non hai perso niente." "You are back on $prima, everything is running. Nothing was lost."
+  tail -5 "$WORK/log"
+  journalctl -u lastcopy -n 5 -o cat --no-pager
+  say "$new does not work, putting $before back..." "La $new non funziona, rimetto la $before..."
+  if sh "$WORK/before/install.sh" > "$WORK/log" 2>&1 && works; then
+    say "You are back on $before, everything is running. Nothing was lost." "Sei di nuovo alla $before, tutto acceso. Non hai perso niente."
   else
-    tail -5 "$LAVORO/registro"
-    dico "Non riparte nemmeno la $prima. Guarda: journalctl -u custode -n 30" "$prima does not start either. See: journalctl -u custode -n 30"
+    tail -5 "$WORK/log"
+    say "$before does not start either. See: journalctl -u lastcopy -n 30" "Non riparte nemmeno la $before. Guarda: journalctl -u lastcopy -n 30"
   fi
   exit 1
 }
-principale "$@"
+main "$@"

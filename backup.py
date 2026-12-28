@@ -1,7 +1,6 @@
-"""Copia lo storico (custode.db) sul disco: la scheda SD è il pezzo che si rompe prima.
+"""Backs up the history (lastcopy.db) to the disk: the SD card is the part that fails first.
 
-copia.py ARCHIVIO CARTELLA
-"""
+backup.py STORE FOLDER"""
 import os
 import re
 import sqlite3
@@ -9,45 +8,45 @@ import sys
 import time
 from contextlib import closing
 
-TIENI = 7
-NOME = re.compile(r"custode-\d{4}-\d\d-\d\d\.db")
+KEEP = 7
+NAME = re.compile(r"lastcopy-\d{4}-\d\d-\d\d\.db")
 
 
-def copie(cartella):
-    """Le copie, dalla più vecchia."""
+def backups(folder):
+    """The backups, oldest first."""
     try:
-        return sorted(n for n in os.listdir(cartella) if NOME.fullmatch(n))
+        return sorted(n for n in os.listdir(folder) if NAME.fullmatch(n))
     except OSError:
         return []
 
 
-def ultima(cartella):
-    """Quando è stata fatta l'ultima copia, None se non ce n'è."""
+def latest(folder):
+    """When the last backup was made, None if there is none."""
     try:
-        return max((os.stat(f"{cartella}/{n}").st_mtime for n in copie(cartella)), default=None)
+        return max((os.stat(f"{folder}/{n}").st_mtime for n in backups(folder)), default=None)
     except OSError:
         return None
 
 
-def copia(archivio, cartella, giorno):
-    """Copia anche mentre Custode scrive. Le vecchie si tolgono solo dopo che la nuova è stata riletta."""
-    fatta, provvisoria = f"{cartella}/custode-{giorno}.db", f"{cartella}/in-corso.db"
-    if os.path.exists(provvisoria):  # rimasta da una copia interrotta
-        os.unlink(provvisoria)
-    with closing(sqlite3.connect(f"file:{archivio}?mode=ro", uri=True, timeout=60)) as da, \
-            closing(sqlite3.connect(provvisoria)) as a:
-        da.backup(a)
-        esito = a.execute("PRAGMA integrity_check").fetchone()[0]
-    if esito != "ok":
-        os.unlink(provvisoria)
-        raise sqlite3.DatabaseError(f"copia non buona: {esito}")
-    os.replace(provvisoria, fatta)
-    for n in copie(cartella)[:-TIENI]:
-        os.unlink(f"{cartella}/{n}")
-    return fatta
+def make_backup(store, folder, day):
+    """Works even while Lastcopy is writing. Old ones are removed only after the new one has been read back."""
+    target, temporary = f"{folder}/lastcopy-{day}.db", f"{folder}/in-progress.db"
+    if os.path.exists(temporary):  # left by an interrupted backup
+        os.unlink(temporary)
+    with closing(sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=60)) as source, \
+            closing(sqlite3.connect(temporary)) as copy:
+        source.backup(copy)
+        outcome = copy.execute("PRAGMA integrity_check").fetchone()[0]
+    if outcome != "ok":
+        os.unlink(temporary)
+        raise sqlite3.DatabaseError(f"bad backup: {outcome}")
+    os.replace(temporary, target)
+    for n in backups(folder)[:-KEEP]:
+        os.unlink(f"{folder}/{n}")
+    return target
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if os.path.exists(sys.argv[1]):  # appena installato non c'è ancora
-        print("copiato in", copia(sys.argv[1], sys.argv[2], time.strftime("%Y-%m-%d")))
+    if os.path.exists(sys.argv[1]):  # just after installing it does not exist yet
+        print("backed up to", make_backup(sys.argv[1], sys.argv[2], time.strftime("%Y-%m-%d")))

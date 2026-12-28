@@ -1,4 +1,4 @@
-"""Le fonti accese dalla pagina, il catalogo in cui cercarle e le modalità di scelta e condivisione."""
+"""The sources turned on from the page, the catalog to search them in, and the choice and sharing modes."""
 import json
 import logging
 import math
@@ -6,233 +6,233 @@ import re
 import urllib.parse
 
 import academic
-import argomenti
-import siti
-from academic import PREFISSO
-from config import GB, ConfigErrata
-from lingue import LINGUE
+import topics
+import sites
+from academic import PREFIX
+from config import GB, ConfigError
+from languages import LANGUAGES
 
-SCELTE = ("rari", "richiesti", "numerosi", "convenienti")
-SEED = ("servono", "sempre", "obiettivo")
-# Numeri interi: valore di partenza (None = quello di custode.conf), minimo, massimo.
-NUMERI = {"upload_giorno": (None, 10, 100_000), "upload_notte": (None, 10, 100_000), "notte_da": (None, 0, 23),
-          "notte_a": (None, 0, 24), "download": (0, 0, 100_000), "peer_massimi": (None, 5, 500),
-          "raro_fino_a": (3, 1, 10), "altre_copie": (5, 3, 50), "giorni_sicuro": (7, 1, 30),
-          "custodia_minima": (14, 0, 365), "fermo_massimo": (7, 1, 90), "ore_lettura": (6, 3, 12),
-          "ricontrollo": (30, 0, 365)}
-DI_CONF = ("upload_giorno", "upload_notte", "notte_da", "notte_a", "peer_massimi")
-PARTENZA = {"scelta": "rari", "seed": "servono", "obiettivo": 2.0, "tieni_rari": True, "automatico": None, "controlla_porta": None,
-            "avvisi": True, "lingua": "it", **{k: v[0] for k, v in NUMERI.items()}}
-OBIETTIVO_MASSIMO = 100
-CATALOGO_OGNI = 7 * 86400
+PRIORITIES = ("rare", "wanted", "many", "efficient")
+SEED = ("needed", "always", "goal")
+# Whole numbers: starting value (None = the one in lastcopy.conf), minimum, maximum.
+NUMBERS = {"upload_day": (None, 10, 100_000), "upload_night": (None, 10, 100_000), "night_from": (None, 0, 23),
+           "night_to": (None, 0, 24), "download": (0, 0, 100_000), "max_peers": (None, 5, 500),
+           "rare_up_to": (3, 1, 10), "safe_copies": (5, 3, 50), "safe_days": (7, 1, 30),
+           "min_keep_days": (14, 0, 365), "max_stall_days": (7, 1, 90), "reading_hours": (6, 3, 12),
+           "verify_days": (30, 0, 365)}
+FROM_CONF = ("upload_day", "upload_night", "night_from", "night_to", "max_peers")
+DEFAULTS = {"priority": "rare", "seed": "needed", "goal": 2.0, "keep_rare": True, "automatic": None, "check_port": None,
+            "alerts": True, "language": "en", **{k: v[0] for k, v in NUMBERS.items()}}
+MAX_GOAL = 100
+CATALOG_EVERY = 7 * 86400
 LINK = re.compile(r"(?:https?://)?(?:www\.)?(academictorrents\.com/collection|sciop\.net/datasets)/([\w.&-]{1,150}?)"
                   r"(?:\.(?:csv|xml))?/?(?:[?#].*)?", re.ASCII)
-log = logging.getLogger("custode")
+log = logging.getLogger("lastcopy")
 
 
-def _costo(t):
-    """Quanto spazio costa salvarlo, rispetto a quanto serve: meno copie e più persone in attesa lo fanno scendere.
-    Sotto 1 GB il peso non conta: altrimenti file minuscoli passerebbero sempre davanti."""
-    return max(t["byte"], GB) * t["seeder"] / (1 + t["attesa"])
+def _cost(t):
+    """How much space it costs to save it compared with how much it is needed: fewer copies and more people waiting lower it.
+    Below 1 GB the size does not count: otherwise tiny files would always come first."""
+    return max(t["size"], GB) * t["seeders"] / (1 + t["waiting"])
 
 
-def ordina(torrent, scelta, sorte=lambda hash_: 0):
-    """Ordina i candidati di una modalità. Sono già solo quelli rari.
-    È un sorteggio pesato: chi conviene di più esce prima più spesso, ma ogni Custode ha la sua sorte (da 0 a 1),
-    così tanti Custode non prendono tutti lo stesso archivio. A sorte 0 resta l'ordine esatto."""
-    def caso(t, costo):
-        return -math.log(1 - sorte(t["hash"])) * costo
-    chiavi = {"rari": lambda t: (t["seeder"] != 1, caso(t, 1 / (1 + t["attesa"])), -t["attesa"], t["seeder"], t["byte"], t["hash"]),
-              "richiesti": lambda t: (caso(t, 1 / (1 + t["attesa"])), -t["attesa"], t["seeder"], t["byte"], t["hash"]),
-              "numerosi": lambda t: (caso(t, t["byte"]), t["byte"], t["seeder"], t["hash"]),
-              "convenienti": lambda t: (caso(t, _costo(t)), _costo(t), t["seeder"], t["hash"])}
-    return sorted(torrent, key=chiavi[scelta])
+def rank(torrent, priority, chance=lambda hash_: 0):
+    """Ranks the candidates of one mode. They are already only the rare ones.
+    It is a weighted draw: the most useful come first more often, but each Lastcopy has its own chance (from 0 to 1),
+    so that many of them do not all take the same archive. With chance 0 the exact order remains."""
+    def weighted(t, cost):
+        return -math.log(1 - chance(t["hash"])) * cost
+    keys = {"rare": lambda t: (t["seeders"] != 1, weighted(t, 1 / (1 + t["waiting"])), -t["waiting"], t["seeders"], t["size"], t["hash"]),
+            "wanted": lambda t: (weighted(t, 1 / (1 + t["waiting"])), -t["waiting"], t["seeders"], t["size"], t["hash"]),
+            "many": lambda t: (weighted(t, t["size"]), t["size"], t["seeders"], t["hash"]),
+            "efficient": lambda t: (weighted(t, _cost(t)), _cost(t), t["seeders"], t["hash"])}
+    return sorted(torrent, key=keys[priority])
 
 
-class Fonti:
-    def __init__(self, archivio):
-        self.a = archivio
+class Sources:
+    def __init__(self, store):
+        self.store = store
 
-    # ---------- modalità ----------
-    def preferenze(self):
-        return {**PARTENZA, **json.loads(self.a.nota("preferenze") or "{}")}
+    # ---------- modes ----------
+    def preferences(self):
+        return {**DEFAULTS, **json.loads(self.store.note("preferences") or "{}")}
 
-    def salva_preferenze(self, d):
-        """d arriva dalla pagina, tutto testo. Cambia solo le voci presenti."""
-        nuove = {}
-        for k, ammesse in (("scelta", SCELTE), ("seed", SEED), ("lingua", LINGUE)):
+    def save_preferences(self, d):
+        """d comes from the page, all text. Only the entries present are changed."""
+        new_entries = {}
+        for k, allowed_values in (("priority", PRIORITIES), ("seed", SEED), ("language", LANGUAGES)):
             if k in d:
-                if d[k] not in ammesse:
-                    raise ConfigErrata("modalità sconosciuta")
-                nuove[k] = d[k]
-        for k in ("tieni_rari", "automatico", "avvisi", "controlla_porta"):
+                if d[k] not in allowed_values:
+                    raise ConfigError("unknown mode")
+                new_entries[k] = d[k]
+        for k in ("keep_rare", "automatic", "alerts", "check_port"):
             if k in d:
-                if d[k] not in ("si", "no"):
-                    raise ConfigErrata("valore sconosciuto")
-                nuove[k] = d[k] == "si"
-        if "obiettivo" in d:
-            testo = d["obiettivo"].strip().replace(",", ".")
-            if not re.fullmatch(r"\d{1,3}(\.\d{1,2})?", testo) or not 0 < float(testo) <= OBIETTIVO_MASSIMO:
-                raise ConfigErrata(f"l'obiettivo deve essere un numero tra 0,1 e {OBIETTIVO_MASSIMO}")
-            nuove["obiettivo"] = float(testo)
-        for k, (_, minimo, massimo) in NUMERI.items():
+                if d[k] not in ("yes", "no"):
+                    raise ConfigError("unknown value")
+                new_entries[k] = d[k] == "yes"
+        if "goal" in d:
+            text = d["goal"].strip().replace(",", ".")
+            if not re.fullmatch(r"\d{1,3}(\.\d{1,2})?", text) or not 0 < float(text) <= MAX_GOAL:
+                raise ConfigError(f"the target must be a number between 0.1 and {MAX_GOAL}")
+            new_entries["goal"] = float(text)
+        for k, (_, minimum, maximum) in NUMBERS.items():
             if k in d:
-                testo = d[k].strip()
-                if not (testo.isascii() and testo.isdigit() and len(testo) <= 6 and minimo <= int(testo) <= massimo):
-                    raise ConfigErrata(f"scrivi un numero intero tra {minimo} e {massimo}")
-                nuove[k] = int(testo)
-        if nuove.get("ore_lettura", 6) not in (3, 6, 12):
-            raise ConfigErrata("si può leggere ogni 3, 6 o 12 ore")
-        prima = self.preferenze()
-        self.a.annota("preferenze", json.dumps({**prima, **nuove}))
-        self._riconta_se_serve(prima)
+                text = d[k].strip()
+                if not (text.isascii() and text.isdigit() and len(text) <= 6 and minimum <= int(text) <= maximum):
+                    raise ConfigError(f"enter a whole number between {minimum} and {maximum}")
+                new_entries[k] = int(text)
+        if new_entries.get("reading_hours", 6) not in (3, 6, 12):
+            raise ConfigError("checks can run every 3, 6 or 12 hours")
+        before = self.preferences()
+        self.store.set_note("preferences", json.dumps({**before, **new_entries}))
+        self._recount_if_needed(before)
 
-    def _riconta_se_serve(self, prima):
-        """Se cambia cosa vuol dire raro, il catalogo si riconta un po' alla volta."""
-        if prima["raro_fino_a"] != self.preferenze()["raro_fino_a"]:
-            self.a.scrivi("UPDATE catalogo SET letto=0")
+    def _recount_if_needed(self, before):
+        """If the meaning of rare changes, the catalog is counted again a little at a time."""
+        if before["rare_up_to"] != self.preferences()["rare_up_to"]:
+            self.store.write("UPDATE catalog SET read_at=0")
 
-    def torna_alla_partenza(self):
-        prima = self.preferenze()
-        self.a.annota("preferenze", json.dumps({"lingua": prima["lingua"]}))
-        self._riconta_se_serve(prima)
+    def reset_preferences(self):
+        before = self.preferences()
+        self.store.set_note("preferences", json.dumps({"language": before["language"]}))
+        self._recount_if_needed(before)
 
-    # ---------- fonti accese ----------
-    def _tue(self):
-        return {f["slug"]: f for f in self.a.righe("SELECT * FROM fonti")}
+    # ---------- sources turned on ----------
+    def _yours(self):
+        return {f["slug"]: f for f in self.store.rows("SELECT * FROM sources")}
 
-    def approvate(self, partenza, vietate):
-        tue = self._tue()
-        accese = {s for s, f in tue.items() if f["accesa"]}
-        spente = {s for s, f in tue.items() if f["accesa"] == 0}
-        return frozenset((partenza | accese) - spente - vietate)
+    def approved(self, defaults, blocked):
+        yours = self._yours()
+        turned_on = {s for s, f in yours.items() if f["enabled"]}
+        turned_off = {s for s, f in yours.items() if f["enabled"] == 0}
+        return frozenset((defaults | turned_on) - turned_off - blocked)
 
-    def scelte_per_fonte(self):
-        return {s: f["scelta"] for s, f in self._tue().items() if f["scelta"]}
+    def priority_by_source(self):
+        return {s: f["priority"] for s, f in self._yours().items() if f["priority"]}
 
-    def nomi(self):
-        return {s: f["nome"] for s, f in self._tue().items() if f["nome"]}
+    def names(self):
+        return {s: f["name"] for s, f in self._yours().items() if f["name"]}
 
-    def rinomina(self, slug, nome):
-        nome = re.sub(r"\s+", " ", nome).strip()
-        if not self.esiste(slug) or len(nome) > 80:
-            raise ConfigErrata("il nome può avere al massimo 80 lettere")
-        self._cambia(slug, "nome", nome or None)  # vuoto: torna quello di prima
+    def rename(self, slug, name):
+        name = re.sub(r"\s+", " ", name).strip()
+        if not self.exists(slug) or len(name) > 80:
+            raise ConfigError("the name can have at most 80 characters")
+        self._change(slug, "name", name or None)  # empty: the previous one comes back
 
-    def _cambia(self, slug, campo, valore):
-        self.a.scrivi("INSERT OR IGNORE INTO fonti(slug) VALUES(?)", slug)
-        self.a.scrivi(f"UPDATE fonti SET {campo}=? WHERE slug=?", valore, slug)
+    def _change(self, slug, field, value):
+        self.store.write("INSERT OR IGNORE INTO sources(slug) VALUES(?)", slug)
+        self.store.write(f"UPDATE sources SET {field}=? WHERE slug=?", value, slug)
 
-    def esiste(self, slug):
-        tabella = "catalogo" if slug.startswith(PREFISSO) or siti.di(slug) else "raccolte"
-        return bool(self.a.una(f"SELECT slug FROM {tabella} WHERE slug=?", slug))
+    def exists(self, slug):
+        table = "catalog" if slug.startswith(PREFIX) or sites.of(slug) else "collections"
+        return bool(self.store.one(f"SELECT slug FROM {table} WHERE slug=?", slug))
 
-    def accendi(self, slug, accesa, vietate):
-        if not self.esiste(slug):
-            raise ConfigErrata("fonte sconosciuta")
-        if accesa and slug in vietate:
-            raise ConfigErrata("questa fonte è vietata in custode.conf")
-        self._cambia(slug, "accesa", int(accesa))
+    def enable(self, slug, enabled, blocked):
+        if not self.exists(slug):
+            raise ConfigError("unknown source")
+        if enabled and slug in blocked:
+            raise ConfigError("this source is forbidden in lastcopy.conf")
+        self._change(slug, "enabled", int(enabled))
 
-    def scegli(self, slug, scelta):
-        if not self.esiste(slug) or scelta not in ("", *SCELTE):
-            raise ConfigErrata("fonte o modalità sconosciuta")
-        self._cambia(slug, "scelta", scelta or None)
+    def set_priority(self, slug, priority):
+        if not self.exists(slug) or priority not in ("", *PRIORITIES):
+            raise ConfigError("unknown source or mode")
+        self._change(slug, "priority", priority or None)
 
     @staticmethod
-    def _sito(slug):
-        sito = siti.di(slug)
-        return sito.nome if sito else "Academic Torrents" if slug.startswith(PREFISSO) else "SciOp"
+    def _site(slug):
+        site = sites.of(slug)
+        return site.name if site else "Academic Torrents" if slug.startswith(PREFIX) else "SciOp"
 
     @staticmethod
-    def _indirizzo(slug):
-        sito = siti.di(slug)
-        if sito:
-            return sito.indirizzo(slug.removeprefix(sito.prefisso))
-        nome = urllib.parse.quote(slug.removeprefix(PREFISSO), safe="")
-        return f"https://academictorrents.com/collection/{nome}" if slug.startswith(PREFISSO) else f"https://sciop.net/datasets/{nome}"
+    def _address(slug):
+        site = sites.of(slug)
+        if site:
+            return site.address(slug.removeprefix(site.prefix))
+        name = urllib.parse.quote(slug.removeprefix(PREFIX), safe="")
+        return f"https://academictorrents.com/collection/{name}" if slug.startswith(PREFIX) else f"https://sciop.net/datasets/{name}"
 
-    def riconosci(self, link):
-        """Un link incollato -> slug. Accetta solo i due siti che custode sa leggere."""
+    def recognize(self, link):
+        """A pasted link -> slug. Accepts only the two sites that can be read this way."""
         m = LINK.fullmatch(link.strip())
         if not m:
-            raise ConfigErrata("incolla il link di una collezione di Academic Torrents o di un dataset di SciOp")
-        return (PREFISSO if m[1].startswith("academic") else "") + m[2]
+            raise ConfigError("paste the link of an Academic Torrents collection or a SciOp dataset")
+        return (PREFIX if m[1].startswith("academic") else "") + m[2]
 
-    def scopri(self, slug, ora):
-        """Legge dal sito una collezione che non è ancora nel catalogo. Va chiamata senza tenere il blocco."""
-        if self.esiste(slug):
+    def discover(self, slug, now):
+        """Reads from the site a collection that is not in the catalog yet. Call it without holding the lock."""
+        if self.exists(slug):
             return
-        if not slug.startswith(PREFISSO):
-            raise ConfigErrata("SciOp non ha questo dataset, oppure è nuovo: riprova dopo la prossima lettura")
+        if not slug.startswith(PREFIX):
+            raise ConfigError("SciOp does not have this dataset, or it is new: try again after the next check")
         try:
-            voci = academic.collezione(slug)
-        except academic.AcademicErrore as e:
-            raise ConfigErrata("Academic Torrents non ha questa collezione o non risponde") from e
-        self._segna(slug, academic.titolo(slug), "", voci, ora)
+            entries = academic.fetch_collection(slug)
+        except academic.AcademicError as e:
+            raise ConfigError("Academic Torrents does not have this collection or is not responding") from e
+        self._record(slug, academic.title(slug), "", entries, now)
 
-    # ---------- catalogo ----------
-    def _segna(self, slug, titolo, descrizione, voci, ora):
-        fino_a = self.preferenze()["raro_fino_a"]
-        rari = [v["byte"] for v in voci if v["seeder"] and v["seeder"] <= fino_a]
-        self.a.scrivi("INSERT INTO catalogo VALUES(?,?,?,?,?,?,?) ON CONFLICT(slug) DO UPDATE SET "
-                      "torrent=excluded.torrent, rari=excluded.rari, rari_byte=excluded.rari_byte, letto=excluded.letto",
-                      slug, titolo, descrizione, len(voci), len(rari), sum(rari), ora)
+    # ---------- catalog ----------
+    def _record(self, slug, title, description, entries, now):
+        up_to = self.preferences()["rare_up_to"]
+        rare = [v["size"] for v in entries if v["seeders"] and v["seeders"] <= up_to]
+        self.store.write("INSERT INTO catalog VALUES(?,?,?,?,?,?,?) ON CONFLICT(slug) DO UPDATE SET "
+                         "torrent=excluded.torrent, rare=excluded.rare, rare_size=excluded.rare_size, read_at=excluded.read_at",
+                         slug, title, description, len(entries), len(rare), sum(rare), now)
 
-    def aggiorna_catalogo(self, ora):
-        """Una richiesta per giro: l'elenco ogni settimana, poi i numeri di una collezione alla volta."""
+    def update_catalog(self, now):
+        """One request per tick: the list every week, then the numbers of one collection at a time."""
         try:
-            if ora - float(self.a.nota("catalogo_letto", 0)) > CATALOGO_OGNI:
-                for c in academic.catalogo():
-                    self.a.scrivi("INSERT INTO catalogo(slug,titolo,descrizione,torrent,letto) VALUES(?,?,?,?,0) "
-                                  "ON CONFLICT(slug) DO UPDATE SET titolo=excluded.titolo, descrizione=excluded.descrizione",
-                                  c["slug"], c["titolo"], c["descrizione"], c["torrent"])
-                self.a.annota("catalogo_letto", ora)
+            if now - float(self.store.note("catalog_read_at", 0)) > CATALOG_EVERY:
+                for c in academic.catalog():
+                    self.store.write("INSERT INTO catalog(slug,title,description,torrent,read_at) VALUES(?,?,?,?,0) "
+                                     "ON CONFLICT(slug) DO UPDATE SET title=excluded.title, description=excluded.description",
+                                     c["slug"], c["title"], c["description"], c["torrent"])
+                self.store.set_note("catalog_read_at", now)
                 return
-            for sito in siti.SITI:
-                chiave = "catalogo_letto:" + sito.prefisso
-                if ora - float(self.a.nota(chiave, 0)) > CATALOGO_OGNI:
-                    self.a.annota(chiave, ora - CATALOGO_OGNI + 3600)  # se non risponde, riprovo tra un'ora
-                    for gruppo, titolo, descrizione in sito.gruppi():
-                        self.a.scrivi("INSERT INTO catalogo(slug,titolo,descrizione,letto) VALUES(?,?,?,0) "
-                                      "ON CONFLICT(slug) DO UPDATE SET titolo=excluded.titolo, descrizione=excluded.descrizione",
-                                      sito.prefisso + gruppo, titolo, descrizione)
-                    self.a.annota(chiave, ora)
+            for site in sites.SITES:
+                key = "catalog_read_at:" + site.prefix
+                if now - float(self.store.note(key, 0)) > CATALOG_EVERY:
+                    self.store.set_note(key, now - CATALOG_EVERY + 3600)  # if it does not answer, try again in an hour
+                    for group, title, description in site.groups():
+                        self.store.write("INSERT INTO catalog(slug,title,description,read_at) VALUES(?,?,?,0) "
+                                         "ON CONFLICT(slug) DO UPDATE SET title=excluded.title, description=excluded.description",
+                                         site.prefix + group, title, description)
+                    self.store.set_note(key, now)
                     return
-            vecchia = self.a.una("SELECT * FROM catalogo WHERE letto<? ORDER BY letto LIMIT 1", ora - CATALOGO_OGNI)
-            if vecchia:
-                # Segnata prima di provare: se una non si legge, non blocca le altre fino alla settimana dopo.
-                self.a.scrivi("UPDATE catalogo SET letto=? WHERE slug=?", ora, vecchia["slug"])
-                self._segna(vecchia["slug"], vecchia["titolo"], vecchia["descrizione"],
-                            self._collezione(vecchia["slug"], ora), ora)
-        except academic.AcademicErrore as e:
-            log.warning("catalogo: %s", e)
-            if str(e).startswith("catalogo"):
-                self.a.annota("catalogo_letto", max(float(self.a.nota("catalogo_letto", 0)), ora - CATALOGO_OGNI + 3600))
+            oldest = self.store.one("SELECT * FROM catalog WHERE read_at<? ORDER BY read_at LIMIT 1", now - CATALOG_EVERY)
+            if oldest:
+                # Marked before trying: if one cannot be read, it does not block the others until the following week.
+                self.store.write("UPDATE catalog SET read_at=? WHERE slug=?", now, oldest["slug"])
+                self._record(oldest["slug"], oldest["title"], oldest["description"],
+                             self._fetch_collection(oldest["slug"], now), now)
+        except academic.AcademicError as e:
+            log.warning("catalog: %s", e)
+            if str(e).startswith("catalog"):
+                self.store.set_note("catalog_read_at", max(float(self.store.note("catalog_read_at", 0)), now - CATALOG_EVERY + 3600))
 
-    def _collezione(self, slug, ora):
-        sito = siti.di(slug)
-        return sito.collezione(self.a, slug, ora) if sito else academic.collezione(slug)
+    def _fetch_collection(self, slug, now):
+        site = sites.of(slug)
+        return site.fetch_collection(self.store, slug, now) if site else academic.fetch_collection(slug)
 
-    def elenco(self, conf):
-        """Tutto ciò che si può accendere, SciOp e Academic Torrents insieme."""
-        per_fonte, sciop, fino_a = self.scelte_per_fonte(), {}, self.preferenze()["raro_fino_a"]
-        for t in self.a.presenti():
-            if not t["raccolta"].startswith(PREFISSO) and not siti.di(t["raccolta"]):
-                f = sciop.setdefault(t["raccolta"], {"torrent": 0, "rari": 0, "rari_byte": 0, "titolo": t["titolo"]})
-                raro = bool(t["seeder"]) and t["seeder"] <= fino_a
+    def listing(self, conf):
+        """Everything that can be turned on, all sites together."""
+        by_source, sciop, up_to = self.priority_by_source(), {}, self.preferences()["rare_up_to"]
+        for t in self.store.current():
+            if not t["collection"].startswith(PREFIX) and not sites.of(t["collection"]):
+                f = sciop.setdefault(t["collection"], {"torrent": 0, "rare": 0, "rare_size": 0, "title": t["title"]})
+                is_rare = bool(t["seeders"]) and t["seeders"] <= up_to
                 f["torrent"] += 1
-                f["rari"] += raro
-                f["rari_byte"] += t["byte"] if raro else 0
-        note = {r["slug"]: r for r in self.a.righe("SELECT slug, descrizione, etichette FROM raccolte")}
-        righe = [{"slug": s, **note.get(s, {"descrizione": "", "etichette": ""}), **f} for s, f in sciop.items()] + self.a.righe("SELECT * FROM catalogo")
-        def parla(f):
-            titolo = f["titolo"] or f["slug"]
-            return argomenti.di(f"{titolo} {self._sito(f['slug'])} {f.get('etichette') or ''}", f["descrizione"] or "")
-        return [{"id": f["slug"], "argomenti": parla(f), "link": self._indirizzo(f["slug"]),
-                 "sensibile": "sensitive-material" in (f.get("etichette") or "").split(), "nome": conf.nomi.get(f["slug"]) or f["titolo"] or f["slug"],
-                 "titolo": f["titolo"] or f["slug"], "descrizione": f["descrizione"] or "",
-                 "da": self._sito(f["slug"]), "torrent": f["torrent"],
-                 "rari": f["rari"], "rari_gb": None if f["rari_byte"] is None else round(f["rari_byte"] / GB, 1),
-                 "accesa": f["slug"] in conf.approvate, "vietata": f["slug"] in conf.vietate,
-                 "scelta": per_fonte.get(f["slug"], "")} for f in righe]
+                f["rare"] += is_rare
+                f["rare_size"] += t["size"] if is_rare else 0
+        notes = {r["slug"]: r for r in self.store.rows("SELECT slug, description, tags FROM collections")}
+        rows = [{"slug": s, **notes.get(s, {"description": "", "tags": ""}), **f} for s, f in sciop.items()] + self.store.rows("SELECT * FROM catalog")
+        def topics_of(f):
+            title = f["title"] or f["slug"]
+            return topics.of(f"{title} {self._site(f['slug'])} {f.get('tags') or ''}", f["description"] or "")
+        return [{"id": f["slug"], "topics": topics_of(f), "link": self._address(f["slug"]),
+                 "sensitive": "sensitive-material" in (f.get("tags") or "").split(), "name": conf.names.get(f["slug"]) or f["title"] or f["slug"],
+                 "title": f["title"] or f["slug"], "description": f["description"] or "",
+                 "site": self._site(f["slug"]), "torrent": f["torrent"],
+                 "rare": f["rare"], "rare_gb": None if f["rare_size"] is None else round(f["rare_size"] / GB, 1),
+                 "enabled": f["slug"] in conf.approved, "blocked": f["slug"] in conf.blocked,
+                 "priority": by_source.get(f["slug"], "")} for f in rows]

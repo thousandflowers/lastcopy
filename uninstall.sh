@@ -1,27 +1,27 @@
 #!/bin/sh
-# Spegne e toglie Custode, solo le sue cose: sudo sh /opt/custode/disinstalla.sh
-# I messaggi: in italiano se il terminale è in italiano, altrimenti in inglese.
-dico() { case "${LC_ALL:-${LANG:-}}" in it*) echo "$1" ;; *) echo "$2" ;; esac; }
-systemctl disable --now custode custode-scarica custode-riempitivi.timer custode-copia.timer
-if command -v ufw >/dev/null && [ -e /etc/custode/firewall ]; then
-  read -r rete indirizzo porta < /etc/custode/firewall
-  ufw delete allow proto tcp from "$rete" to "$indirizzo" port "$porta"
+# Stops and removes Lastcopy, only its own things: sudo sh /opt/lastcopy/uninstall.sh
+# Messages: in Italian if the terminal is in Italian, otherwise in English.
+say() { case "${LC_ALL:-${LANG:-}}" in it*) echo "$2" ;; *) echo "$1" ;; esac; }
+systemctl disable --now lastcopy lastcopy-download lastcopy-padding.timer lastcopy-backup.timer
+if command -v ufw >/dev/null && [ -e /etc/lastcopy/firewall ]; then
+  read -r network address port < /etc/lastcopy/firewall
+  ufw delete allow proto tcp from "$network" to "$address" port "$port"
 fi
-disco=$(sed -n 's/^disco *= *//p' /etc/custode/custode.conf)
-rm -f /etc/systemd/system/custode.service /etc/systemd/system/custode-scarica.service /etc/systemd/system/custode-riempitivi.* /etc/systemd/system/custode-copia.*
-if [ -e /etc/systemd/system/custode-scarica.service.d/vpn.conf ]; then
-  rm -f /etc/systemd/system/custode-scarica.service.d/vpn.conf
-  rmdir /etc/systemd/system/custode-scarica.service.d
-  if [ -e /etc/systemd/system/custode.service.d/letture.conf ]; then
-    rm -f /etc/systemd/system/custode.service.d/letture.conf
-    rmdir /etc/systemd/system/custode.service.d
+disk=$(sed -n 's/^disk *= *//p' /etc/lastcopy/lastcopy.conf)
+rm -f /etc/systemd/system/lastcopy.service /etc/systemd/system/lastcopy-download.service /etc/systemd/system/lastcopy-padding.* /etc/systemd/system/lastcopy-backup.*
+if [ -e /etc/systemd/system/lastcopy-download.service.d/vpn.conf ]; then
+  rm -f /etc/systemd/system/lastcopy-download.service.d/vpn.conf
+  rmdir /etc/systemd/system/lastcopy-download.service.d
+  if [ -e /etc/systemd/system/lastcopy.service.d/readings.conf ]; then
+    rm -f /etc/systemd/system/lastcopy.service.d/readings.conf
+    rmdir /etc/systemd/system/lastcopy.service.d
   fi
   for v in 4 6; do for p in 5100 5101 5102; do ip "-$v" rule del pref "$p" 2>/dev/null; done; done
 fi
 systemctl daemon-reload
-rm -f /usr/local/sbin/custode-chiave /usr/local/sbin/custode-aggiorna
-rm -rf /opt/custode /etc/custode /var/lib/custode /var/lib/custode-scarica
-userdel custode
-dico "Custode tolto. I file scaricati restano in ${disco:-/srv/storage}/custode, le copie dello storico in ${disco:-/srv/storage}/custode-copie.
-Il pacchetto transmission-daemon resta installato e bloccato. Se lo usi tu: sudo systemctl unmask transmission-daemon" "Custode removed. Downloaded files stay in ${disco:-/srv/storage}/custode, history backups in ${disco:-/srv/storage}/custode-copie.
-The transmission-daemon package stays installed and blocked. If you use it yourself: sudo systemctl unmask transmission-daemon"
+rm -f /usr/local/sbin/lastcopy-key /usr/local/sbin/lastcopy-update
+rm -rf /opt/lastcopy /etc/lastcopy /var/lib/lastcopy /var/lib/lastcopy-download
+userdel lastcopy
+say "Lastcopy removed. Downloaded files stay in ${disk:-/srv/storage}/lastcopy, history backups in ${disk:-/srv/storage}/lastcopy-backups.
+The transmission-daemon package stays installed and blocked. If you use it yourself: sudo systemctl unmask transmission-daemon" "Lastcopy tolto. I file scaricati restano in ${disk:-/srv/storage}/lastcopy, le copie dello storico in ${disk:-/srv/storage}/lastcopy-backups.
+Il pacchetto transmission-daemon resta installato e bloccato. Se lo usi tu: sudo systemctl unmask transmission-daemon"

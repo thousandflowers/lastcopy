@@ -1,5 +1,5 @@
 [Unit]
-Description=Custode: riempitivi, ogni 30 minuti
+Description=Lastcopy: padding, every 30 minutes
 
 [Timer]
 OnBootSec=10min

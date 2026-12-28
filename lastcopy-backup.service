@@ -1,13 +1,13 @@
 [Unit]
-Description=Custode: copia dello storico sul disco
-ConditionPathIsMountPoint=@DISCO@
+Description=Lastcopy: history backup to the disk
+ConditionPathIsMountPoint=@DISK@
 
 [Service]
 Type=oneshot
-User=custode
-ExecStart=/usr/bin/python3 -B /opt/custode/copia.py /var/lib/custode/custode.db @DISCO@/custode-copie
+User=lastcopy
+ExecStart=/usr/bin/python3 -B /opt/lastcopy/backup.py /var/lib/lastcopy/lastcopy.db @DISK@/lastcopy-backups
 ProtectSystem=strict
-ReadWritePaths=@DISCO@/custode-copie
+ReadWritePaths=@DISK@/lastcopy-backups
 ProtectHome=yes
 PrivateTmp=yes
 PrivateNetwork=yes

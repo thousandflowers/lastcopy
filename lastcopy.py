@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Custode: tiene al sicuro i torrent di SciOp con pochi seeder.
+"""Lastcopy: keeps public torrents with few complete copies safe.
 
-custode.py            avvia il servizio
-custode.py rapporto   stampa cosa sceglierebbe adesso e perché
-"""
+lastcopy.py          starts the service
+lastcopy.py report   prints what it would choose now and why"""
 import logging
 import os
 import sys
@@ -13,122 +12,122 @@ import urllib.request
 from functools import partial
 
 import academic
-import copia
-import disco as salute
+import backup
+import disk as health
 import sciop
-import siti
-import stato
-from archivio import Archivio
-from cervello import Cervello, gb
-from config import VERSIONE, ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
-from lingue import dico
-from motore import SOCKET, SenzaVPN, Transmission, annuncio_personale, scarica_torrent
-from web import crea_server
+import sites
+import state
+from store import Store
+from brain import Brain, gb
+from config import VERSION, ConfigError, read_home, read_conf, read_secrets
+from languages import say
+from engine import SOCKET, NoVPN, Transmission, personal_announce, fetch_torrent
+from web import create_server
 
-CONF = os.environ.get("CUSTODE_CONF", "/etc/custode")
-DATI = os.environ.get("STATE_DIRECTORY", "/var/lib/custode")
-OGNI = 300
-log = logging.getLogger("custode")
+CONF = os.environ.get("LASTCOPY_CONF", "/etc/lastcopy")
+DATA = os.environ.get("STATE_DIRECTORY", "/var/lib/lastcopy")
+EVERY = 300
+log = logging.getLogger("lastcopy")
 
 
-def spazio(disco):
-    guasto = salute.guasto(disco)
-    if guasto:
-        raise OSError(f"il disco {guasto}")
-    s = os.statvfs(disco)
+def space(disk):
+    fault = health.fault(disk)
+    if fault:
+        raise OSError(f"the disk {fault}")
+    s = os.statvfs(disk)
     return s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize
 
 
-def ntfy(canale):
-    def avvisa(testo):
+def ntfy(channel):
+    def alert(text):
         try:
-            r = urllib.request.Request("https://ntfy.sh/" + canale, data=testo.encode(), method="POST")
+            r = urllib.request.Request("https://ntfy.sh/" + channel, data=text.encode(), method="POST")
             with urllib.request.urlopen(r, timeout=20):
                 return True
-        except OSError as e:  # senza canale nel registro
-            log.warning("avviso non partito: %s", type(e).__name__)
+        except OSError as e:  # without the channel in the log
+            log.warning("alert not sent: %s", type(e).__name__)
             return False
-    return avvisa
+    return alert
 
 
-def con_academic(cv, uploads, raccolte):
-    """Aggiunge Academic Torrents. Se non risponde si va avanti con SciOp: le sue proposte tornano alla lettura dopo."""
+def with_academic(brain, uploads, collections):
+    """Adds Academic Torrents. If it does not answer, SciOp goes on alone: its proposals come back at the next reading."""
     try:
-        altri, collezioni = academic.leggi(cv.conf.approvate)
-        cv.a.annota("errore_academic", "")
-    except academic.AcademicErrore as e:
-        log.warning("Academic Torrents non letto: %s", e)
-        cv.a.annota("errore_academic", f"Academic Torrents non letto, {e}")
-        return uploads, raccolte
-    # Lo stesso torrent può stare in tutti e due: vale SciOp, che controlla più tracker.
-    gia = {u["hash"] for u in uploads}
-    return uploads + [u for u in altri if u["hash"] not in gia], raccolte + collezioni
+        others, their_collections = academic.read(brain.conf.approved)
+        brain.store.set_note("academic_error", "")
+    except academic.AcademicError as e:
+        log.warning("Academic Torrents not read: %s", e)
+        brain.store.set_note("academic_error", f"Academic Torrents not read, {e}")
+        return uploads, collections
+    # The same torrent can be in both: SciOp wins, because it checks more trackers.
+    already = {u["hash"] for u in uploads}
+    return uploads + [u for u in others if u["hash"] not in already], collections + their_collections
 
 
-def con_siti(cv, uploads, raccolte, ora):
-    """Aggiunge LinuxTracker, Lichess, OpenFace, Arch Linux e Wikimedia, solo per i gruppi accesi."""
-    altri, gruppi, errori = siti.leggi(cv.a, cv.conf.approvate, ora)
-    cv.a.annota("errore_siti", "; ".join(sorted(set(errori))))
-    gia = {u["hash"] for u in uploads}
-    return uploads + [u for u in altri if u["hash"] not in gia], raccolte + gruppi
+def with_sites(brain, uploads, collections, now):
+    """Adds LinuxTracker, Lichess, OpenFace, Arch Linux and Wikimedia, only for the groups turned on."""
+    others, groups, errors = sites.read(brain.store, brain.conf.approved, now)
+    brain.store.set_note("sites_error", "; ".join(sorted(set(errors))))
+    already = {u["hash"] for u in uploads}
+    return uploads + [u for u in others if u["hash"] not in already], collections + groups
 
 
-def un_giro(cv):
-    ora = time.time()
+def run_once(brain):
+    now = time.time()
     try:
-        cv.partenza = leggi_conf(f"{CONF}/custode.conf")
-        cv.a.annota("errore_config", "")
-    except ConfigErrata as e:  # resto con l'ultima configurazione buona
+        brain.defaults = read_conf(f"{CONF}/lastcopy.conf")
+        brain.store.set_note("config_error", "")
+    except ConfigError as e:  # keep the last good configuration
         log.error("%s", e)
-        cv.a.annota("errore_config", e)
-    if cv.lettura_dovuta(ora):
+        brain.store.set_note("config_error", e)
+    if brain.reading_due(now):
         try:
-            uploads, raccolte = con_siti(cv, *con_academic(cv, *sciop.leggi()), ora)
-            cv.lettura_riuscita(ora, uploads, raccolte)
-            log.info("lettura salvata: %d torrent", len(uploads))
-        except sciop.SciopErrore as e:
-            cv.lettura_fallita(ora, str(e))
-    cv.giro(time.time())
-    cv.controlla_porta(time.time())
-    cv.fonti.aggiorna_catalogo(time.time())
+            uploads, collections = with_sites(brain, *with_academic(brain, *sciop.read()), now)
+            brain.reading_done(now, uploads, collections)
+            log.info("reading saved: %d torrents", len(uploads))
+        except sciop.SciopError as e:
+            brain.reading_failed(now, str(e))
+    brain.tick(time.time())
+    brain.check_port(time.time())
+    brain.sources.update_catalog(time.time())
 
 
-def servizio():
-    casa = leggi_casa(f"{CONF}/custode.conf")
-    segreti = leggi_segreti(f"{CONF}/segreti.conf")
-    chiave = segreti["academic"]
-    motore = Transmission(SOCKET, casa.cartella, scarica=partial(scarica_torrent, cookie=chiave),
-                          annuncio=partial(annuncio_personale, cookie=chiave) if chiave else None,
-                          vpn=casa.vpn)
-    cv = Cervello(Archivio(f"{DATI}/custode.db"), motore, ntfy(segreti["canale_ntfy"]), partial(spazio, casa.disco),
-                  leggi_conf(f"{CONF}/custode.conf"), errori_disco=partial(salute.errori, casa.disco),
-                  ultima_copia=partial(copia.ultima, casa.copie))
-    server = crea_server((casa.indirizzo, casa.porta), cv, segreti["password"], [casa.rete])
+def serve():
+    home = read_home(f"{CONF}/lastcopy.conf")
+    secrets = read_secrets(f"{CONF}/secrets.conf")
+    key = secrets["academic"]
+    engine = Transmission(SOCKET, home.folder, fetch=partial(fetch_torrent, cookie=key),
+                          announce=partial(personal_announce, cookie=key) if key else None,
+                          vpn=home.vpn)
+    brain = Brain(Store(f"{DATA}/lastcopy.db"), engine, ntfy(secrets["ntfy_channel"]), partial(space, home.disk),
+                  read_conf(f"{CONF}/lastcopy.conf"), disk_errors=partial(health.errors, home.disk),
+                  last_backup=partial(backup.latest, home.copies))
+    server = create_server((home.address, home.port), brain, secrets["password"], [home.network])
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    log.info("Custode %s, pagina su http://%s:%d", VERSIONE, casa.indirizzo, casa.porta)
+    log.info("Lastcopy %s, page at http://%s:%d", VERSION, home.address, home.port)
     while True:
         try:
-            un_giro(cv)
-        except Exception:  # un giro storto non deve spegnere il servizio
-            log.exception("giro fallito")
-        time.sleep(OGNI)
+            run_once(brain)
+        except Exception:  # one bad run must not stop the service
+            log.exception("run failed")
+        time.sleep(EVERY)
 
 
-def rapporto():
-    cv = Cervello(Archivio(f"{DATI}/custode.db"), SenzaVPN(), lambda _: False,
-                 partial(spazio, leggi_casa(f"{CONF}/custode.conf").disco),
-                  leggi_conf(f"{CONF}/custode.conf"))
-    s = stato.costruisci(cv, time.time())
-    if not s["letture"]:
-        return print(dico("Nessuna lettura, per ora: la prima arriva pochi minuti dopo l'avvio, le prime scelte dopo circa un giorno."))
-    print(dico("Letture: {0}, l'ultima {1}", s["letture"], s["ultima_lettura"]))
-    for titolo, chiave in ((dico("Scelti"), "prossimi"), (dico("Una sola copia, ma troppo grandi"), "troppo_grandi"),
-                           (dico("Senza copie complete"), "senza_seeder")):
-        print(f"\n{titolo}: {len(s[chiave])}, {gb(sum(v['byte'] for v in s[chiave]))}")
-        for v in s[chiave]:
-            print(f"- {v['nome']} [{v['raccolta']}] {v.get('perche') or gb(v['byte'])}")
+def report():
+    brain = Brain(Store(f"{DATA}/lastcopy.db"), NoVPN(), lambda _: False,
+                  partial(space, read_home(f"{CONF}/lastcopy.conf").disk),
+                  read_conf(f"{CONF}/lastcopy.conf"))
+    s = state.build(brain, time.time())
+    if not s["readings"]:
+        return print(say("No checks yet: the first one runs a few minutes after startup, the first choices come after about a day."))
+    print(say("Checks: {0}, the last one {1}", s["readings"], s["last_reading"]))
+    for title, key in ((say("Chosen"), "suggested"), (say("A single copy, but too big"), "too_large"),
+                       (say("No complete copies"), "without_seeders")):
+        print(f"\n{title}: {len(s[key])}, {gb(sum(v['size'] for v in s[key]))}")
+        for v in s[key]:
+            print(f"- {v['name']} [{v['collection']}] {v.get('why') or gb(v['size'])}")
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    rapporto() if sys.argv[1:] == ["rapporto"] else servizio()
+    report() if sys.argv[1:] == ["report"] else serve()

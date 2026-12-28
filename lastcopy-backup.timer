@@ -1,5 +1,5 @@
 [Unit]
-Description=Custode: copia dello storico, ogni notte
+Description=Lastcopy: history backup, every night
 
 [Timer]
 OnCalendar=*-*-* 04:30

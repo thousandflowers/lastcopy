@@ -1,164 +1,164 @@
-"""Legge custode.conf e segreti.conf. Se qualcosa non torna, errore chiaro."""
+"""Reads lastcopy.conf and secrets.conf. If something is wrong, a clear error."""
 import configparser
 import ipaddress
 import re
 from dataclasses import dataclass
 
-VERSIONE = "0.3.1"  # la stessa del tag e di CHANGELOG.md
+VERSION = "0.3.1"  # the same as the tag and CHANGELOG.md
 GB = 10**9
-LIBERI_ALMENO = 10  # GB: sotto, il disco dei film rischia di riempirsi
+MIN_FREE_GB = 10  # GB: below this, the disk risks filling up
 
 
-class ConfigErrata(ValueError):
+class ConfigError(ValueError):
     pass
 
 
 @dataclass(frozen=True)
-class Casa:
-    """Dove gira Custode: vale dall'avvio, e installa.sh ne ricava firewall e servizi."""
-    indirizzo: str
-    porta: int
-    rete: str
-    disco: str
-    porta_torrent: int
+class Home:
+    """Where Lastcopy runs: read at start, and install.sh derives firewall and services from it."""
+    address: str
+    port: int
+    network: str
+    disk: str
+    torrent_port: int
     vpn: str = ""
     vpn_dns: str = ""
-    letture_solo_vpn: bool = False
+    readings_vpn_only: bool = False
 
     @property
-    def cartella(self):
-        return self.disco + "/custode"
+    def folder(self):
+        return self.disk + "/lastcopy"
 
     @property
-    def copie(self):
-        return self.disco + "/custode-copie"
+    def copies(self):
+        return self.disk + "/lastcopy-backups"
 
 
 @dataclass(frozen=True)
 class Conf:
-    approvate: frozenset
-    vietate: frozenset
-    massimo_totale: int
-    massimo_per_torrent: int
-    liberi_minimi: int
-    upload_giorno: int
-    upload_notte: int
-    notte_da: int
-    notte_a: int
-    peer_massimi: int
-    automatico: bool
-    pausa: bool
-    nomi: dict
+    approved: frozenset
+    blocked: frozenset
+    max_total: int
+    max_per_torrent: int
+    min_free: int
+    upload_day: int
+    upload_night: int
+    night_from: int
+    night_to: int
+    max_peers: int
+    automatic: bool
+    paused: bool
+    names: dict
 
-    def notte(self, ora_del_giorno):
-        da, a = self.notte_da, self.notte_a  # la notte può passare la mezzanotte, per esempio dalle 23 alle 6
-        return da <= ora_del_giorno < a if da <= a else ora_del_giorno >= da or ora_del_giorno < a
+    def night(self, hour):
+        start, end = self.night_from, self.night_to  # the night can cross midnight, for example from 23 to 6
+        return start <= hour < end if start <= end else hour >= start or hour < end
 
-    def upload_kbs(self, ora_del_giorno):
-        return self.upload_notte if self.notte(ora_del_giorno) else self.upload_giorno
+    def upload_kbs(self, hour):
+        return self.upload_night if self.night(hour) else self.upload_day
 
 
-def controlla_spazio(testi, capienza):
-    """I tre valori scritti nella pagina -> byte. ConfigErrata se sono impossibili."""
-    nomi = {"massimo_totale": "lo spazio di Custode", "liberi_minimi": "lo spazio da lasciare libero",
-            "massimo_per_torrent": "il massimo per torrent"}
+def check_space(texts, capacity):
+    """The three values written on the page -> bytes. ConfigError if they are impossible."""
+    names = {"max_total": "Lastcopy's space", "min_free": "the space to leave free",
+             "max_per_torrent": "the maximum per torrent"}
     v = {}
-    for k, nome in nomi.items():
-        t = str(testi.get(k, "")).strip()
+    for k, name in names.items():
+        t = str(texts.get(k, "")).strip()
         if not (t.isascii() and t.isdigit() and len(t) <= 6 and int(t) > 0):
-            raise ConfigErrata(f"{nome} deve essere un numero intero di GB, maggiore di zero")
+            raise ConfigError(f"{name} must be a whole number of GB, greater than zero")
         v[k] = int(t) * GB
-    if v["liberi_minimi"] < LIBERI_ALMENO * GB:
-        raise ConfigErrata(f"lascia liberi almeno {LIBERI_ALMENO} GB")
-    if v["massimo_per_torrent"] > v["massimo_totale"]:
-        raise ConfigErrata("un torrent non può essere più grande di tutto lo spazio di Custode")
-    if v["massimo_totale"] + v["liberi_minimi"] > capienza:
-        raise ConfigErrata(f"spazio di Custode più spazio libero superano il disco, che è di {capienza // GB} GB")
+    if v["min_free"] < MIN_FREE_GB * GB:
+        raise ConfigError(f"leave at least {MIN_FREE_GB} GB free")
+    if v["max_per_torrent"] > v["max_total"]:
+        raise ConfigError("a torrent cannot be bigger than all of Lastcopy's space")
+    if v["max_total"] + v["min_free"] > capacity:
+        raise ConfigError(f"Lastcopy's space plus the free space exceed the disk, which is {capacity // GB} GB")
     return v
 
 
-def leggi_conf(percorso):
+def read_conf(path):
     c = configparser.ConfigParser(interpolation=None)
     try:
-        with open(percorso, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             c.read_file(f)
-        vietate = set(c["raccolte"].get("vietate", "").split())
-        modalita = c["modo"]["modalita"].strip().lower()
-        if modalita not in ("proponi", "automatico"):
-            raise ValueError("modalita deve essere proponi o automatico")
-        pausa = c["modo"]["pausa"].strip().lower()
-        if pausa not in ("si", "sì", "no"):
-            raise ValueError("pausa deve essere si o no")
-        numeri = {k: c["spazio"].getfloat(k) for k in ("massimo_totale", "massimo_per_torrent", "liberi_minimi")}
-        orari = {k: c["orari"].getint(k) for k in
-                 ("upload_giorno", "upload_notte", "notte_da", "notte_a", "peer_massimi")}
-        for k, v in {**numeri, **orari}.items():
+        blocked = set(c["collections"].get("blocked", "").split())
+        mode = c["mode"]["mode"].strip().lower()
+        if mode not in ("propose", "automatic"):
+            raise ValueError("mode must be propose or automatic")
+        paused = c["mode"]["paused"].strip().lower()
+        if paused not in ("yes", "no"):
+            raise ValueError("paused must be yes or no")
+        numbers = {k: c["space"].getfloat(k) for k in ("max_total", "max_per_torrent", "min_free")}
+        schedule = {k: c["schedule"].getint(k) for k in
+                    ("upload_day", "upload_night", "night_from", "night_to", "max_peers")}
+        for k, v in {**numbers, **schedule}.items():
             if v is None or not 0 <= v < 1e6:
-                raise ValueError(f"{k} manca o non è valido")
-        return Conf(approvate=frozenset(set(c["raccolte"]["approvate"].split()) - vietate),
-                    vietate=frozenset(vietate),
-                    automatico=modalita == "automatico", pausa=pausa != "no",
-                    nomi=dict(c["nomi"]) if c.has_section("nomi") else {},
-                    **{k: int(v * GB) for k, v in numeri.items()}, **orari)
+                raise ValueError(f"{k} is missing or not valid")
+        return Conf(approved=frozenset(set(c["collections"]["approved"].split()) - blocked),
+                    blocked=frozenset(blocked),
+                    automatic=mode == "automatic", paused=paused != "no",
+                    names=dict(c["names"]) if c.has_section("names") else {},
+                    **{k: int(v * GB) for k, v in numbers.items()}, **schedule)
     except (OSError, KeyError, ValueError, configparser.Error) as e:
-        raise ConfigErrata(f"custode.conf: {e}") from e
+        raise ConfigError(f"lastcopy.conf: {e}") from e
 
 
-def _porta(testo):
-    # Sotto 1024 servirebbe root, e i servizi non lo sono.
-    if not re.fullmatch(r"[0-9]{4,5}", testo) or not 1024 <= int(testo) <= 65535:
-        raise ValueError("le porte vanno da 1024 a 65535")
-    return int(testo)
+def _port(text):
+    # Below 1024 root would be needed, and the services are not root.
+    if not re.fullmatch(r"[0-9]{4,5}", text) or not 1024 <= int(text) <= 65535:
+        raise ValueError("ports go from 1024 to 65535")
+    return int(text)
 
 
-def _disco(testo):
-    # Finisce negli script e nei servizi: solo caratteri che lì non hanno un significato.
-    if not re.fullmatch(r"(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+", testo):
-        raise ValueError("disco deve essere un percorso intero, senza spazi, per esempio /srv/storage")
-    if testo.split("/")[1] in ("home", "root", "tmp", "run", "dev", "proc", "sys"):
-        raise ValueError("i servizi di Custode non vedono quella cartella: monta il disco in /srv, /mnt o /media")
-    return testo
+def _disk(text):
+    # It ends up in scripts and services: only characters with no special meaning there.
+    if not re.fullmatch(r"(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+", text):
+        raise ValueError("disk must be a full path without spaces, for example /srv/storage")
+    if text.split("/")[1] in ("home", "root", "tmp", "run", "dev", "proc", "sys"):
+        raise ValueError("Lastcopy's services cannot see that folder: mount the disk under /srv, /mnt or /media")
+    return text
 
 
-def _vpn(nome, dns, letture):
-    if letture.lower() not in ("", "no", "si", "sì"):
-        raise ValueError("letture_solo_vpn deve essere si o no")
-    solo = letture.lower() in ("si", "sì")
-    if not nome:
-        if solo:
-            raise ValueError("letture_solo_vpn = si ha bisogno di vpn")
+def _vpn(name, dns, readings):
+    if readings.lower() not in ("", "no", "yes"):
+        raise ValueError("readings_vpn_only must be yes or no")
+    only = readings.lower() == "yes"
+    if not name:
+        if only:
+            raise ValueError("readings_vpn_only = yes needs vpn")
         return {}
-    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}", nome) or nome == "lo":
-        raise ValueError("vpn deve essere il nome di un'interfaccia, per esempio wg-vpn")
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}", name) or name == "lo":
+        raise ValueError("vpn must be the name of an interface, for example wg-vpn")
     if not dns:
-        raise ValueError("con vpn serve anche vpn_dns, l'indirizzo del DNS della VPN")
-    return {"vpn": nome, "vpn_dns": str(ipaddress.IPv4Address(dns)), "letture_solo_vpn": solo}
+        raise ValueError("with vpn you also need vpn_dns, the address of the VPN's DNS")
+    return {"vpn": name, "vpn_dns": str(ipaddress.IPv4Address(dns)), "readings_vpn_only": only}
 
 
-def leggi_casa(percorso):
+def read_home(path):
     c = configparser.ConfigParser(interpolation=None)
     try:
-        with open(percorso, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             c.read_file(f)
-        v = {k: c["casa"][k].strip() for k in ("indirizzo", "porta", "rete", "disco", "porta_torrent")}
-        indirizzo, rete = ipaddress.IPv4Address(v["indirizzo"]), ipaddress.IPv4Network(v["rete"])
-        if indirizzo not in rete:
-            raise ValueError("indirizzo non fa parte di rete")
-        return Casa(indirizzo=str(indirizzo), porta=_porta(v["porta"]), rete=str(rete),
-                    disco=_disco(v["disco"]), porta_torrent=_porta(v["porta_torrent"]),
-                    **_vpn(*(c["casa"].get(k, "").strip() for k in ("vpn", "vpn_dns", "letture_solo_vpn"))))
+        v = {k: c["home"][k].strip() for k in ("address", "port", "network", "disk", "torrent_port")}
+        address, network = ipaddress.IPv4Address(v["address"]), ipaddress.IPv4Network(v["network"])
+        if address not in network:
+            raise ValueError("address is not part of network")
+        return Home(address=str(address), port=_port(v["port"]), network=str(network),
+                    disk=_disk(v["disk"]), torrent_port=_port(v["torrent_port"]),
+                    **_vpn(*(c["home"].get(k, "").strip() for k in ("vpn", "vpn_dns", "readings_vpn_only"))))
     except (OSError, KeyError, ValueError, configparser.Error) as e:
-        raise ConfigErrata(f"custode.conf, [casa]: {e}. Correggi e rilancia installa.sh") from e
+        raise ConfigError(f"lastcopy.conf, [home]: {e}. Correct it and run install.sh again") from e
 
 
-def leggi_segreti(percorso):
+def read_secrets(path):
     c = configparser.ConfigParser(interpolation=None)
     try:
-        with open(percorso, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             c.read_file(f)
-        s = {k: c["segreti"][k].strip() for k in ("canale_ntfy", "password")}
+        s = {k: c["secrets"][k].strip() for k in ("ntfy_channel", "password")}
     except (OSError, KeyError, configparser.Error) as e:
-        raise ConfigErrata("segreti.conf manca o è incompleto") from e
+        raise ConfigError("secrets.conf is missing or incomplete") from e
     if not all(s.values()):
-        raise ConfigErrata("segreti.conf ha un valore vuoto")
-    return {**s, "academic": c["segreti"].get("academic", "").strip()}  # facoltativo: lo mette custode-chiave
+        raise ConfigError("secrets.conf has an empty value")
+    return {**s, "academic": c["secrets"].get("academic", "").strip()}  # optional: lastcopy-key writes it

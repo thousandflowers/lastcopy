@@ -1,13 +1,13 @@
 [Unit]
-Description=Custode: libera lo spazio dei riempitivi (file di soli zeri)
-ConditionPathIsMountPoint=@DISCO@
+Description=Lastcopy: frees the space of padding (files of zeros only)
+ConditionPathIsMountPoint=@DISK@
 
 [Service]
 Type=oneshot
-User=custode
-ExecStart=/usr/bin/python3 -B /opt/custode/riempitivi.py @DISCO@/custode
+User=lastcopy
+ExecStart=/usr/bin/python3 -B /opt/lastcopy/padding.py @DISK@/lastcopy
 ProtectSystem=strict
-ReadWritePaths=@DISCO@/custode
+ReadWritePaths=@DISK@/lastcopy
 ProtectHome=yes
 PrivateTmp=yes
 PrivateNetwork=yes

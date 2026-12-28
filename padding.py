@@ -1,25 +1,25 @@
-"""Libera il disco dai riempitivi dei torrent ibridi: file di soli zeri in .pad, che SciOp non conta nella dimensione.
-fallocate -d toglie solo i blocchi già a zero: chi legge il file trova gli stessi byte."""
+"""Frees the disk from the padding of hybrid torrents: files of zeros in .pad, which SciOp does not count in the size.
+fallocate -d removes only blocks that are already zero: whoever reads the file finds the same bytes."""
 import os
 import subprocess
 import sys
 
-BLOCCO = 4096
+BLOCK = 4096
 
 
-def libera(cartella):
-    liberati = 0
-    for dove, _, nomi in os.walk(cartella):
-        if os.path.basename(dove) != ".pad":
+def free_up(folder):
+    freed = 0
+    for where, _, names in os.walk(folder):
+        if os.path.basename(where) != ".pad":
             continue
-        for nome in nomi:
-            f = os.path.join(dove, nome)
-            prima = os.lstat(f).st_blocks * 512
-            if prima > 2 * BLOCCO:  # sotto resta solo la coda, che non si può togliere
+        for name in names:
+            f = os.path.join(where, name)
+            before = os.lstat(f).st_blocks * 512
+            if before > 2 * BLOCK:  # below this only the tail is left, which cannot be removed
                 subprocess.run(["fallocate", "-d", f], check=True)
-                liberati += prima - os.lstat(f).st_blocks * 512
-    return liberati
+                freed += before - os.lstat(f).st_blocks * 512
+    return freed
 
 
 if __name__ == "__main__":
-    print(f"liberati {libera(sys.argv[1]) / 1e6:.1f} MB")
+    print(f"freed {free_up(sys.argv[1]) / 1e6:.1f} MB")

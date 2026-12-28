@@ -1,4 +1,4 @@
-"""File della pagina e JSON per la rete di casa. Guardare è libero, i comandi chiedono la password."""
+"""Page files and JSON for the home network. Looking is free, commands need the password."""
 import base64
 import binascii
 import hmac
@@ -10,56 +10,56 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import stato
-from argomenti import ARGOMENTI
-from cervello import MOTIVI_NO
-from config import ConfigErrata
-from lingue import PAROLE
+import state
+from topics import TOPICS
+from brain import NOT_FOUND
+from config import ConfigError
+from languages import PHRASES
 
-log = logging.getLogger("custode")
-CORPO_MASSIMO = 16384  # "Approva tutte" manda tutti gli id insieme
-QUI = os.path.dirname(os.path.abspath(__file__))
-PAGINA = ("pagina.html", "text/html; charset=utf-8")
-FILE = {"/": PAGINA, "/comando": PAGINA, "/pagina.js": ("pagina.js", "text/javascript; charset=utf-8"),
-        "/adotta": ("adotta.html", "text/html; charset=utf-8"), "/adotta.js": ("adotta.js", "text/javascript; charset=utf-8"),
-        "/lingua.js": ("lingua.js", "text/javascript; charset=utf-8"),
-        "/carattere.woff2": ("carattere.woff2", "font/woff2")}
+log = logging.getLogger("lastcopy")
+MAX_BODY = 16384  # "Approve all" sends all the ids together
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = ("page.html", "text/html; charset=utf-8")
+FILES = {"/": PAGE, "/command": PAGE, "/page.js": ("page.js", "text/javascript; charset=utf-8"),
+         "/adopt": ("adopt.html", "text/html; charset=utf-8"), "/adopt.js": ("adopt.js", "text/javascript; charset=utf-8"),
+         "/language.js": ("language.js", "text/javascript; charset=utf-8"),
+         "/font.woff2": ("font.woff2", "font/woff2")}
 JSON = "application/json; charset=utf-8"
 
 
-def crea_server(indirizzo, cervello, password, reti):
-    reti = [ipaddress.ip_network(r) for r in reti]
+def create_server(address, brain, password, networks):
+    networks = [ipaddress.ip_network(r) for r in networks]
 
-    class Gestore(BaseHTTPRequestHandler):
+    class Handler(BaseHTTPRequestHandler):
         timeout = 20
 
-        def _rispondi(self, codice, corpo, tipo="text/plain; charset=utf-8", **testate):
-            dati = corpo if isinstance(corpo, bytes) else corpo.encode()
-            self.send_response(codice)
-            for k, v in {"Content-Type": tipo, "Content-Length": len(dati), "Cache-Control": "no-store",
+        def _reply(self, code, body, kind="text/plain; charset=utf-8", **headers):
+            data = body if isinstance(body, bytes) else body.encode()
+            self.send_response(code)
+            for k, v in {"Content-Type": kind, "Content-Length": len(data), "Cache-Control": "no-store",
                          "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
                          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
                          "script-src 'self'; connect-src 'self'; font-src 'self'; "
                          "form-action 'self'; frame-ancestors 'none'",
-                         **{k.replace("_", "-"): v for k, v in testate.items()}}.items():
+                         **{k.replace("_", "-"): v for k, v in headers.items()}}.items():
                 self.send_header(k, str(v))
             self.end_headers()
             if self.command != "HEAD":
-                self.wfile.write(dati)
+                self.wfile.write(data)
 
-        def _di_casa(self):
+        def _from_home(self):
             ip = ipaddress.ip_address(self.client_address[0])
-            nome = "{}:{}".format(*self.server.server_address)
-            # Il controllo su Host ferma i siti che fingono di essere questo indirizzo.
-            if any(ip in r for r in reti) and self.headers.get("Host") == nome:
+            name = "{}:{}".format(*self.server.server_address)
+            # Checking Host stops sites that pretend to be this address.
+            if any(ip in r for r in networks) and self.headers.get("Host") == name:
                 return True
-            self._rispondi(403, "Solo dalla rete di casa")
+            self._reply(403, "Only from the home network")
             return False
 
-        def _password_giusta(self):
+        def _password_ok(self):
             try:
-                tipo, dato = self.headers.get("Authorization", "").split(" ", 1)
-                data = base64.b64decode(dato, validate=True).split(b":", 1)[1] if tipo == "Basic" else b""
+                kind, encoded = self.headers.get("Authorization", "").split(" ", 1)
+                data = base64.b64decode(encoded, validate=True).split(b":", 1)[1] if kind == "Basic" else b""
             except (ValueError, IndexError, binascii.Error):
                 return False
             if hmac.compare_digest(data, password.encode()):
@@ -68,64 +68,64 @@ def crea_server(indirizzo, cervello, password, reti):
             return False
 
         def do_GET(self):
-            if not self._di_casa():
+            if not self._from_home():
                 return
-            percorso = self.path.partition("?")[0]
-            if percorso == "/stato.json":
-                s = stato.costruisci(cervello, time.time())
-                return self._rispondi(200, json.dumps(s, ensure_ascii=False, indent=1), JSON)
-            if percorso == "/avanzamento.json":
-                return self._rispondi(200, json.dumps(stato.avanzamento(cervello)), JSON)
-            if percorso == "/fonti.json":
-                with cervello.blocco:
-                    elenco = cervello.fonti.elenco(cervello.conf)
-                return self._rispondi(200, json.dumps(elenco, ensure_ascii=False), JSON)
-            if percorso == "/argomenti.json":
-                voci = [{"id": a["id"], "nome": a["nome"]} for a in ARGOMENTI]
-                return self._rispondi(200, json.dumps(voci, ensure_ascii=False), JSON)
-            if percorso not in FILE:
-                return self._rispondi(404, "Non c'è")
-            nome, tipo = FILE[percorso]
-            with open(os.path.join(QUI, nome), "rb") as f:
-                dati = f.read()
-            if nome == "lingua.js":
-                dati = f"const PAROLE = {json.dumps(PAROLE, ensure_ascii=False)};\n".encode() + dati
-            # Il carattere non cambia mai: il browser se lo tiene.
-            tieni = {"Cache_Control": "max-age=31536000"} if tipo == "font/woff2" else {}
-            self._rispondi(200, dati, tipo, **tieni)
+            path = self.path.partition("?")[0]
+            if path == "/state.json":
+                s = state.build(brain, time.time())
+                return self._reply(200, json.dumps(s, ensure_ascii=False, indent=1), JSON)
+            if path == "/progress.json":
+                return self._reply(200, json.dumps(state.progress(brain)), JSON)
+            if path == "/sources.json":
+                with brain.lock:
+                    listing = brain.sources.listing(brain.conf)
+                return self._reply(200, json.dumps(listing, ensure_ascii=False), JSON)
+            if path == "/topics.json":
+                entries = [{"id": a["id"], "name": a["name"]} for a in TOPICS]
+                return self._reply(200, json.dumps(entries, ensure_ascii=False), JSON)
+            if path not in FILES:
+                return self._reply(404, "Not found")
+            name, kind = FILES[path]
+            with open(os.path.join(HERE, name), "rb") as f:
+                data = f.read()
+            if name == "language.js":
+                data = f"const PHRASES = {json.dumps(PHRASES, ensure_ascii=False)};\n".encode() + data
+            # The font never changes: the browser keeps it.
+            keep = {"Cache_Control": "max-age=31536000"} if kind == "font/woff2" else {}
+            self._reply(200, data, kind, **keep)
 
         do_HEAD = do_GET
 
         def do_POST(self):
-            if not self._di_casa():
+            if not self._from_home():
                 return
-            if self.headers.get("Origin") != "http://" + self.headers["Host"] or self.path != "/comando":
-                return self._rispondi(403, "Comando rifiutato")
-            if not self._password_giusta():
-                return self._rispondi(401, "Serve la password", WWW_Authenticate='Basic realm="Custode"')
+            if self.headers.get("Origin") != "http://" + self.headers["Host"] or self.path != "/command":
+                return self._reply(403, "Command refused")
+            if not self._password_ok():
+                return self._reply(401, "Password needed", WWW_Authenticate='Basic realm="Lastcopy"')
             try:
-                lunghezza = int(self.headers.get("Content-Length", ""))
+                length = int(self.headers.get("Content-Length", ""))
             except ValueError:
-                lunghezza = -1
-            if not 0 <= lunghezza <= CORPO_MASSIMO:
-                return self._rispondi(400, "Richiesta non valida")
-            d = dict(urllib.parse.parse_qsl(self.rfile.read(lunghezza).decode("utf-8", "replace")))
-            ora = time.time()
-            codice, azione = 200, d.get("azione", "")
+                length = -1
+            if not 0 <= length <= MAX_BODY:
+                return self._reply(400, "Invalid request")
+            d = dict(urllib.parse.parse_qsl(self.rfile.read(length).decode("utf-8", "replace")))
+            now = time.time()
+            code, action = 200, d.get("action", "")
             try:
-                if azione in ("salva", "ripristina"):
-                    messaggio = cervello.salva_impostazioni(d if azione == "salva" else None, ora)
-                elif azione in ("preferenze", "preferenze_partenza", "fonte", "scelta_fonte", "nome_fonte", "aggiungi_fonte"):
-                    messaggio = cervello.cambia_fonti(azione, d, ora)
+                if action in ("save", "reset"):
+                    message = brain.save_settings(d if action == "save" else None, now)
+                elif action in ("preferences", "reset_preferences", "source", "source_priority", "source_name", "add_source"):
+                    message = brain.change_sources(action, d, now)
                 else:
-                    messaggio = cervello.comando(azione, d.get("id", ""), ora)
-            except ConfigErrata as e:
-                codice, messaggio = 400, f"Non salvato: {e}"
-            ok = codice == 200 and messaggio not in (MOTIVI_NO, "Comando sconosciuto")
-            self._rispondi(codice, json.dumps({"ok": ok, "messaggio": messaggio,
-                                               "stato": stato.costruisci(cervello, ora)}, ensure_ascii=False), JSON)
+                    message = brain.command(action, d.get("id", ""), now)
+            except ConfigError as e:
+                code, message = 400, f"Not saved: {e}"
+            ok = code == 200 and message not in (NOT_FOUND, "Unknown command")
+            self._reply(code, json.dumps({"ok": ok, "message": message,
+                                          "state": state.build(brain, now)}, ensure_ascii=False), JSON)
 
-        def log_message(self, formato, *argomenti):
-            log.debug(formato, *argomenti)
+        def log_message(self, template, *args):
+            log.debug(template, *args)
 
-    return ThreadingHTTPServer(indirizzo, Gestore)
+    return ThreadingHTTPServer(address, Handler)
