@@ -1773,6 +1773,21 @@ class Installation(unittest.TestCase):
         self.write("[home]\n" + "".join(f"{k} = {x}\n" for k, x in v.items()))
         return read_home(self.conf)
 
+    def test_new_secrets_are_valid_and_never_the_same(self):
+        found = []
+        for _ in range(2):
+            self.write(prepare.new_secrets())
+            found.append(read_secrets(self.conf))
+        self.assertNotEqual(found[0]["password"], found[1]["password"])
+        self.assertNotEqual(found[0]["ntfy_channel"], found[1]["ntfy_channel"])
+        self.assertGreaterEqual(len(found[0]["password"]), 16)
+
+    def test_compose_mounts_the_disk_where_the_settings_look_for_it(self):
+        with open(f"{HERE}/compose.yaml", encoding="utf-8") as f:
+            target = re.search(r"target: (\S+)", f.read())[1]
+        prepare.complete(self.conf, lambda: self.NEARBY)
+        self.assertEqual(target, read_home(self.conf).disk)
+
     def test_fills_only_the_empty_ones(self):
         self.assertRaises(ConfigError, read_home, self.conf)  # just downloaded: nobody's addresses
         prepare.complete(self.conf, lambda: self.NEARBY)
