@@ -1,0 +1,2 @@
+# A USB disk with files on it: plug.sh decides, and leaves alone those that already have an owner.
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="lastcopy-disk@%k.service"

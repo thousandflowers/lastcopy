@@ -16,6 +16,8 @@ services:
         target: /srv/storage
         bind:
           create_host_path: false
+      # Other disks where you may already have rare archives, only to read. One line for each, always with :ro
+      # - /path/to/another/disk:/disks/another:ro
     restart: unless-stopped
     stop_grace_period: 1m
     mem_limit: 400m

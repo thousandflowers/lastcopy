@@ -8,7 +8,7 @@ if command -v ufw >/dev/null && [ -e /etc/lastcopy/firewall ]; then
   ufw delete allow proto tcp from "$network" to "$address" port "$port"
 fi
 disk=$(sed -n 's/^disk *= *//p' /etc/lastcopy/lastcopy.conf)
-rm -f /etc/systemd/system/lastcopy.service /etc/systemd/system/lastcopy-download.service /etc/systemd/system/lastcopy-padding.* /etc/systemd/system/lastcopy-backup.*
+rm -f /etc/systemd/system/lastcopy.service /etc/systemd/system/lastcopy-download.service /etc/systemd/system/lastcopy-padding.* /etc/systemd/system/lastcopy-backup.* /etc/systemd/system/lastcopy-disk@.service /etc/udev/rules.d/99-lastcopy.rules
 if [ -e /etc/systemd/system/lastcopy-download.service.d/vpn.conf ]; then
   rm -f /etc/systemd/system/lastcopy-download.service.d/vpn.conf
   rmdir /etc/systemd/system/lastcopy-download.service.d

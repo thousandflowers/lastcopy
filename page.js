@@ -17,9 +17,10 @@ const values = () => [st.tot, st.free, maximum()];
 const isChanged = () => values().some((x, i) => x !== st.saved[i]);
 const isOn = () => S.is_on, halted = () => S.paused || !isOn();
 const freeSpace = () => S.space.free_on_disk;
-const toDownload = () => sum(S.waiting) + sum(S.kept, t => t.missing);
+const stored = () => S.kept.filter(t => !t.link);  // those shared from your own files take no space
+const toDownload = () => sum(S.waiting) + sum(stored(), t => t.missing);
 /* the disk as drawn: what is free now plus what Lastcopy has already filled */
-const diskSize = () => (freeSpace() === null ? (st.tot + st.free) * GB : freeSpace() + sum(S.kept, t => t.size - t.missing)) || GB;
+const diskSize = () => (freeSpace() === null ? (st.tot + st.free) * GB : freeSpace() + sum(stored(), t => t.size - t.missing)) || GB;
 const percent = t => t.completed ? 100 : Math.min(99, Math.floor(100 * (1 - t.missing / t.size)));
 const share = t => t.completed ? 1 : 1 - t.missing / t.size;
 const speedText = v => v < 1e6 ? `${Math.round(v / 1e3)} KB/s` : `${(v / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB/s`;
@@ -27,7 +28,7 @@ const speedText = v => v < 1e6 ? `${Math.round(v / 1e3)} KB/s` : `${(v / 1e6).to
 /* Preview: the same sums as _fill in brain.py. After Save the server's answer counts. */
 function fill() {
   if (freeSpace() === null) return [];
-  let used = sum(S.waiting) + sum(S.kept), missing = toDownload();
+  let used = sum(S.waiting) + sum(stored()), missing = toDownload();
   return S.candidates.filter(t => {
     const fits = t.size <= maximum() * GB && used + t.size <= st.tot * GB && freeSpace() - missing - t.size >= st.free * GB;
     if (fits) { used += t.size; missing += t.size; }
@@ -36,9 +37,9 @@ function fill() {
 }
 /* Preview: the same sums as to_release in brain.py. */
 function toRelease() {
-  let excess = sum(S.kept) - st.tot * GB;
+  let excess = sum(stored()) - st.tot * GB;
   const others = t => t.seeders - (t.completed ? 1 : 0), list = [];
-  for (const t of [...S.kept].sort((a, b) => b.said_yes - a.said_yes || others(b) - others(a))) {
+  for (const t of stored().sort((a, b) => b.said_yes - a.said_yes || others(b) - others(a))) {
     if (excess <= 0) break;
     list.push(t); excess -= t.size;
   }
@@ -122,7 +123,9 @@ function title(v) {
   return [T`No archives to approve`, move?.why ?? T`With this space and the current numbers, none is suitable.`, move];
 }
 const sinceDays = t => t.days ? T`On the disk for ${pl(t.days, 'day', 'days')}.` : T`On the disk since today.`;
-const reasonText = t => st.conf === t.id
+const linkText = t => t.lost ? T`Its disk is not connected. Sharing goes on when you connect it again.` : t.missing ? T`The files on your disk have changed, so it is no longer shared. They are untouched.`
+  : T`Shared from your own files, which stay where they are: ${esc(t.link)}`;
+const reasonText = t => st.conf === t.id && t.link ? T`Lastcopy stops sharing it. Your files stay where they are.` : st.conf === t.id
   ? [T`The files of ${esc(t.name)} are deleted from the disk right away.`, t.copies === 1 ? T`1 complete copy remains online.` : T`${t.copies} complete copies remain online.`, t.copies < 3 ? T`It is among the last copies left.` : ''].join(' ')
   : ({
     fresh: () => t.copies > 1 ? T`It has only ${t.copies} complete copies and fits in the space left after the rarest ones.`
@@ -130,7 +133,7 @@ const reasonText = t => st.conf === t.id
     later: () => T`It joins the choices if you save these values.`,
     maybe: () => T`Provisional choice, based on current numbers. Checks done: ${S.readings} of 5.`,
     approved: () => isOn() ? T`Approved. The download starts within 5 minutes, if there is room.` : T`Approved. The download starts as soon as the service is on.`,
-    mine: () => `${sinceDays(t)} ${until(t)}`,
+    mine: () => t.link ? linkText(t) : `${sinceDays(t)} ${until(t)}`,
     arriving: () => `${T`Downloaded ${G(t.size - t.missing)} of ${G(t.size)}.`}${stop(t) ? ' ' + T`It resumes from here.` : ''}`,
     safe: () => S.preferences.seed === 'goal' ? `${sinceDays(t)} ${T`You have given back ${G(t.uploaded)}: target reached. If you do nothing, it stays.`}` : `${sinceDays(t)} ${T`It has ${t.copies} other complete copies, so you can make room for a rarer one. If you do nothing, it stays.`}`,
     over: () => [T`They do not all fit in the chosen space, and this is among the safest.`, t.copies < 3 ? T`Careful: it is still among the last copies left.` : '', T`Nothing is deleted without your OK.`].filter(Boolean).join(' '),
@@ -248,12 +251,12 @@ const ARROW = '<svg class="fr" viewBox="0 0 16 16" aria-hidden="true"><path d="M
 const makeButton = (what, t, setText, cls = 'b') => `<button class="${cls}" data-${what}="${esc(t.id)}" aria-label="${setText}, ${esc(t.name)}">${setText}</button>`;
 const stop = t => halted() || t.stopped;
 const release = (t, why) => `<span style="margin-right:12px">${why}</span>` + makeButton('conf', t, T`Let go`);
-const actions = t => t.mine && st.conf === t.id ? makeButton('noconf', t, T`Cancel`, 'bq') + makeButton('gone', t, T`Delete ${G(t.size - t.missing)}`, 'b d') : ({
+const actions = t => t.mine && st.conf === t.id ? makeButton('noconf', t, T`Cancel`, 'bq') + makeButton('gone', t, t.link ? T`Stop sharing` : T`Delete ${G(t.size - t.missing)}`, 'b d') : ({
   fresh: () => makeButton('no', t, T`Reject`, 'bq') + makeButton('yes', t, T`Approve`),
   later: () => `<span>${T`After saving`}</span>`,
   maybe: () => `<span>${T`Provisional`}</span>`,
   approved: () => `<span class="done">${CHECK}${isOn() ? T`Queued` : T`Waiting`}</span>` + makeButton('restore', t, T`Cancel`, 'bq'),
-  mine: () => `<span>${stop(t) ? T`Stopped` : T`Shared, ${peersText(t.peer)}`}</span>`,
+  mine: () => `<span>${t.link && t.lost ? T`Disk not connected` : t.link && t.missing ? T`Files changed` : stop(t) ? T`Stopped` : T`Shared, ${peersText(t.peer)}`}</span>`,
   arriving: () => '<span class="downloading"><span></span><i><i></i></i></span>',  // updateRow() fills in numbers and bar
   safe: () => release(t, T`Safe`),
   over: () => isChanged() ? `<span>${T`Does not fit`}</span>` : release(t, T`Does not fit`),
@@ -332,7 +335,7 @@ function updateRow(e, t, i) {
   d.hidden = !isOpen;
   if (isOpen && t.mine) {
     setText(d.querySelector('.history'), historyCharts(t));
-    setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, T`Remove from disk`, 'bq'));
+    setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, t.link ? T`Stop sharing` : T`Remove from disk`, 'bq'));
   }
   if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t)); }
   if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.link)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
@@ -613,7 +616,7 @@ function draw() {
     : S.disk_errors ? T`The disk has recorded errors: it may be failing. Check it and keep a copy of what you need` : S.error ? T`Problem: ${S.error}` : '';
   $('#trouble').textContent = trouble; $('#trouble').hidden = !trouble;
   $('#disk').hidden = dead;
-  if (!dead) { legend(v); drawDisk(v, alive); }
+  if (!dead) { const w = v.filter(t => !t.link); legend(w); drawDisk(w, new Set(w.map(t => t.id))); }
   drawFirst(v); drawPicks(); drawImpact();
   const shown = isFirst() ? v.slice(0, PEEK) : v;
   drawList(shown, new Set(shown.map(t => t.id)));
@@ -622,7 +625,7 @@ function draw() {
   drawSaveBar(v);
   st.wave = false;
 }
-function legend(v = entries()) {
+function legend(v = entries().filter(t => !t.link)) {
   if (freeSpace() === null) return;
   const t = st.fromBar && v.find(x => x.id === st.hov), a = $('#l1'), o = sum(v), downloads = v.some(x => !x.mine || x.missing);
   const label = v.some(x => x.mine) ? T`used by Lastcopy` : S.provisional ? T`provisional` : T`chosen`;

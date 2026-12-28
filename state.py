@@ -35,7 +35,7 @@ def _space(c):
 def progress(brain):
     """Only the numbers that keep changing: the page asks for them every few seconds."""
     try:
-        return {"free": brain.free(), "torrent": {h: {"missing": t["missing"], "speed": t.get("speed", 0),
+        return {"free": brain.free(), "torrent": {h: {"missing": t["missing"], "speed": t.get("speed", 0), "lost": t.get("lost", False),
                                                       "peer": t.get("peer", 0)}
                                                   for h, t in brain.live().items()}}
     except (EngineError, OSError):
@@ -56,8 +56,10 @@ def build(brain, now):
         vpn = ("active" if brain.engine.vpn else "no VPN") if ready else ("inactive" if brain.engine.configured else "not chosen yet")
         before = a.one("SELECT MIN(ts) ts, COUNT(*) n FROM readings")
         last = a.last_reading()
-        committed = a.choices("approved", "kept")
+        links = brain.links()
+        committed = [s for s in a.choices("approved", "kept") if s["hash"] not in links]
         kept = [_entry(s, since=_iso(s["since"]), days=int((now - s["since"]) / 86400),
+                       link=links.get(s["hash"]), lost=live.get(s["hash"], {}).get("lost", False),
                        completed=bool(s["completed"]), other_keepers=brain.other_keepers(s, now),
                        missing=live.get(s["hash"], {}).get(
                                "missing", s["size"] if s["missing"] is None else s["missing"]),

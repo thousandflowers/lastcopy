@@ -10,8 +10,9 @@ Restart=always
 RestartSec=30
 StateDirectory=lastcopy
 StateDirectoryMode=0700
-# The USB disk is read-only here: only lastcopy-download writes.
+# It writes only in the folder of Lastcopy, for copies of files you already have. The minus: it also starts without the disk.
 ProtectSystem=strict
+ReadWritePaths=-@DISK@/lastcopy
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
