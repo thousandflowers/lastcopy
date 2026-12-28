@@ -7,7 +7,7 @@ Versions are the tags of this repository. This file mostly lists what changes in
 - **Docker.** An image for NAS and other Linux systems, with a `compose.yaml` ready to edit. The VPN is not supported there.
 - **Your own Transmission is no longer blocked.** If `transmission-daemon` was already installed, the script does not touch it. If an earlier version blocked yours: `sudo systemctl unmask transmission-daemon`.
 - The choice "Most archives" is now called **Smallest first**. It works as before.
-- README: what makes it different from just seeding, what a source is, and warnings at the top. The uninstall command was wrong: it is `uninstall.sh`.
+- README: how AI was used, what makes it different from just seeding, what a source is, and warnings at the top. The uninstall command was wrong: it is `uninstall.sh`.
 
 ## 0.4.0
 

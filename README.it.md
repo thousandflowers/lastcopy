@@ -8,7 +8,7 @@ Gira su un Raspberry Pi 3B o [in Docker](#con-docker), in Python, senza librerie
 
 Non scarica niente senza il tuo sì.
 
-> **Progetto giovane.** Gira su un solo Raspberry Pi 3B dal 26 dicembre 2026, più le prove in macchine virtuali e in Docker. Non farne l'unico posto dove tieni qualcosa.
+> **Progetto giovane.** Gira su un solo Raspberry Pi 3B dal 26 dicembre 2026, più le prove in macchine virtuali e in Docker. È [scritto con l'AI](#fatto-con-lai). Non farne l'unico posto dove tieni qualcosa.
 
 > **Prima di iniziare.** Chi condivide un torrent ne risponde. Lastcopy non può controllare le licenze: accendi solo fonti con contenuti che hai il diritto di condividere. Chi partecipa vede il tuo indirizzo IP, come con ogni torrent, a meno di [usare una VPN](#usare-una-vpn).
 
@@ -316,6 +316,12 @@ sudo sh /opt/lastcopy/uninstall.sh
 ```
 
 Toglie programma, configurazione e storico. I file scaricati restano nella cartella `lastcopy` del disco, le copie dello storico in `lastcopy-backups`. Se il pacchetto `transmission-daemon` l'ha installato lo script, resta, bloccato: per usarlo tu, `sudo systemctl unmask transmission-daemon`.
+
+## Fatto con l'AI
+
+Il codice, le prove, le traduzioni e questo file sono scritti con Claude, un'AI di Anthropic. Io decido cosa fa e come, e lo tengo acceso in casa sul mio Raspberry Pi. Cosa è stato controllato è scritto qui: le [prove](#prove), i tentativi in macchine virtuali e in Docker, e un Raspberry Pi. Nessun altro programmatore ha ancora riletto il codice: se lo fai, [dimmi cosa trovi](https://github.com/thousandflowers/lastcopy/issues).
+
+Lastcopy in sé non usa AI: sceglie con regole fisse e un sorteggio, e non manda niente a nessun servizio di AI.
 
 ## Licenza
 
