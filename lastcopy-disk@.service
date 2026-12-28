@@ -1,0 +1,7 @@
+[Unit]
+Description=Lastcopy: makes a USB disk readable, never writable (%I)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+ExecStart=/opt/lastcopy/plug.sh %I

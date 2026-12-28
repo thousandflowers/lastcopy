@@ -29,7 +29,7 @@ class NoVPN:
     def ready(self):
         return False
 
-    def add(self, choice):
+    def add(self, choice, paused=False, data=None):
         raise EngineError("waiting for the VPN")
 
     def remove(self, hash_):
@@ -38,7 +38,7 @@ class NoVPN:
     def state(self):
         return {}
 
-    def stop(self, download, everything, stopped=()):
+    def stop(self, download, everything, stopped=(), leave=()):
         pass
 
     def limits(self, upload_kbs, peer, download_kbs=0):
@@ -159,10 +159,10 @@ class Transmission:
         self._ask("session-get", fields=["version"])
         return True
 
-    def add(self, choice):
-        data = self.fetch(choice)
+    def add(self, choice, paused=False, data=None):
+        data = data or self.fetch(choice)
         what = {"filename": data} if isinstance(data, str) else {"metainfo": base64.b64encode(data).decode()}
-        d = self._ask("torrent-add", **what, **{"download-dir": f"{self.folder}/{choice['hash']}"})
+        d = self._ask("torrent-add", **what, paused=paused, **{"download-dir": f"{self.folder}/{choice['hash']}"})
         new = d.get("torrent-added")
         t = new or d.get("torrent-duplicate") or {}
         if t.get("hashString") != choice["hash"]:
@@ -216,10 +216,16 @@ class Transmission:
                     seen[name] = max(seen.get(name, 0), r["seederCount"])
         return sorted(seen.values())
 
-    def stop(self, download, everything, stopped=()):
-        """download=True stops only downloads, everything=True sharing too, stopped = those stopped by hand."""
+    def hold(self, hash_):
+        self._ask("torrent-stop", ids=[hash_])
+
+    def stop(self, download, everything, stopped=(), leave=()):
+        """download=True stops only downloads, everything=True sharing too, stopped = those stopped by hand,
+        leave = those being checked: stopping them would interrupt the check."""
         by_hand, stopped, to_start = set(stopped), [], []
         for t in self._torrents():
+            if t["hashString"] in leave:
+                continue
             should_stop = everything or t["hashString"] in by_hand or (download and (t["leftUntilDone"] > 0 or self._no_listing(t)))
             if should_stop != (t["status"] == 0):
                 (stopped if should_stop else to_start).append(t["hashString"])

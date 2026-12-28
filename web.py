@@ -15,6 +15,7 @@ from topics import TOPICS
 from brain import NOT_FOUND
 from config import ConfigError
 from languages import PHRASES
+from mine import MineError
 
 log = logging.getLogger("lastcopy")
 MAX_BODY = 16384  # "Approve all" sends all the ids together
@@ -22,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = ("page.html", "text/html; charset=utf-8")
 FILES = {"/": PAGE, "/command": PAGE, "/page.js": ("page.js", "text/javascript; charset=utf-8"),
          "/adopt": ("adopt.html", "text/html; charset=utf-8"), "/adopt.js": ("adopt.js", "text/javascript; charset=utf-8"),
-         "/language.js": ("language.js", "text/javascript; charset=utf-8"),
+         "/mine.js": ("mine.js", "text/javascript; charset=utf-8"), "/language.js": ("language.js", "text/javascript; charset=utf-8"),
          "/font.woff2": ("font.woff2", "font/woff2")}
 JSON = "application/json; charset=utf-8"
 
@@ -79,6 +80,14 @@ def create_server(address, brain, password, networks):
             if path == "/contents.json":
                 asked = urllib.parse.parse_qs(self.path.partition("?")[2]).get("id", [""])[0]
                 return self._reply(200, json.dumps(brain.contents(asked) or {}, ensure_ascii=False), JSON)
+            if path in ("/mine.json", "/rare.json", "/expect.json"):
+                asked = urllib.parse.parse_qs(self.path.partition("?")[2]).get("id", [""])[0]
+                try:
+                    answer = {"/mine.json": brain.mine.state, "/rare.json": brain.mine.rare,
+                              "/expect.json": lambda: brain.mine.expect(asked)}[path]()
+                except MineError as e:
+                    return self._reply(404, str(e))
+                return self._reply(200, json.dumps(answer, ensure_ascii=False), JSON)
             if path == "/sources.json":
                 with brain.lock:
                     listing = brain.sources.listing(brain.conf)
@@ -99,6 +108,25 @@ def create_server(address, brain, password, networks):
 
         do_HEAD = do_GET
 
+        def do_PUT(self):
+            """One file of an archive the user already has. Which one is a number: the path is decided here."""
+            if not self._from_home():
+                return
+            path, _, query = self.path.partition("?")
+            if self.headers.get("Origin") != "http://" + self.headers["Host"] or path != "/upload":
+                return self._reply(403, "Command refused")
+            if not self._password_ok():
+                return self._reply(401, "Password needed", WWW_Authenticate='Basic realm="Lastcopy"')
+            q = dict(urllib.parse.parse_qsl(query))
+            try:
+                brain.mine.receive(q.get("id", ""), int(q.get("n", "")), int(self.headers.get("Content-Length", "")), self.rfile.read)
+            except (MineError, ValueError) as e:
+                return self._reply(400, str(e))
+            except OSError as e:
+                log.warning("file not received: %s", e)
+                return self._reply(500, "Not received")
+            self._reply(200, "ok")
+
         def do_POST(self):
             if not self._from_home():
                 return
@@ -114,14 +142,21 @@ def create_server(address, brain, password, networks):
                 return self._reply(400, "Invalid request")
             d = dict(urllib.parse.parse_qsl(self.rfile.read(length).decode("utf-8", "replace")))
             now = time.time()
-            code, action = 200, d.get("action", "")
+            code, action, hash_ = 200, d.get("action", ""), d.get("id", "")
             try:
                 if action in ("save", "reset"):
                     message = brain.save_settings(d if action == "save" else None, now)
                 elif action in ("preferences", "reset_preferences", "source", "source_priority", "source_name", "add_source", "topics"):
                     message = brain.change_sources(action, d, now)
+                elif action in ("mine_look", "mine_stop", "mine_use", "mine_start", "mine_sent", "mine_dismiss"):
+                    {"mine_look": lambda: brain.mine.look(d.get("path", "")), "mine_stop": brain.mine.stop,
+                     "mine_use": lambda: brain.mine.use(hash_, d.get("way", "")), "mine_start": lambda: brain.mine.start_upload(hash_),
+                     "mine_sent": lambda: brain.mine.sent(hash_), "mine_dismiss": lambda: brain.mine.dismiss(hash_)}[action]()
+                    message = ""
                 else:
-                    message = brain.command(action, d.get("id", ""), now)
+                    message = brain.command(action, hash_, now)
+            except MineError as e:
+                code, message = 400, str(e)
             except ConfigError as e:
                 code, message = 400, f"Not saved: {e}"
             ok = code == 200 and message not in (NOT_FOUND, "Unknown command")

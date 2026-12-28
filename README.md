@@ -100,6 +100,19 @@ The page is available in English, Italian, Chinese and Russian. You choose the l
 
 The translations were made with the help of AI: if a sentence sounds wrong, correct it in `languages.json`. To add a language you need one more column in that file, and an entry in `language.js`, in `languages.py` and in the alert setting in `page.html`.
 
+### Files you already have
+
+Maybe the rare archive is already on one of your disks. In **Files you already have**, at the bottom of the page, press Search next to a disk. Lastcopy looks for files and folders that weigh exactly as much as a rare torrent, compares their content, and shows the matches. For each one you choose:
+
+- **Use from here:** nothing is moved and it takes no space, but the disk must stay connected.
+- **Copy to Lastcopy:** it copies the archive to its own disk and checks every file. After that you can unplug the disk, or delete the original.
+
+If the disk is connected to your computer, use **Choose a folder**: the browser compares the files there, and sends only the archives you pick. The names of your files never leave the computer.
+
+Your files are only read. Before sharing, everything is compared with the torrent, and whatever is not identical is discarded. Only the sources you turned on are searched.
+
+A USB disk plugged into the Raspberry is mounted by itself, read-only, unless something else already uses it. It works with ext4, exFAT, FAT, NTFS, XFS, Btrfs and HFS+. For a Mac disk in APFS, connect it to the Mac and use Choose a folder.
+
 ### Adopt an archive
 
 The `/adopt` page asks three questions (what interests you, how much space you have, how you want to help) and suggests up to three archives. People without Lastcopy can open the original site and share the torrent with any program.
@@ -185,6 +198,7 @@ The settings are in `config/lastcopy.conf`, next to `compose.yaml`. What changes
 
 - **Update:** `docker compose pull && docker compose up -d`. It does not go back by itself if something goes wrong: for that, write the previous version instead of `latest`.
 - **Restart:** where this file says `systemctl restart lastcopy`, use `docker restart lastcopy`. Do it also after unplugging and plugging the disk back in.
+- **Files you already have:** add a line for each disk to `compose.yaml`, such as `- /path/to/disk:/disks/photos:ro`. `ro` means that it can only be read.
 - **Academic Torrents account:** `docker exec -it lastcopy lastcopy-key`
 - **VPN:** not supported. If you set one, Lastcopy does not start, rather than share without protection.
 - **Firewall:** it is not touched. If you have one, open port 8100 for your home network only.
@@ -286,7 +300,7 @@ If you report a problem, include the version: `journalctl -u lastcopy | grep "La
 - **No VPN by default.** As with any torrent, the people taking part see your IP address. You can [use a VPN](#using-a-vpn).
 - The page only answers your home network. Anyone there can look, but every change asks for the password.
 - The page uses HTTP, not HTTPS: do not expose it to the internet.
-- The service that decides can only read the disk. The one that downloads only writes to the `lastcopy` folder on the disk.
+- Both services can write only in the `lastcopy` folder on the disk. USB disks that Lastcopy mounts by itself are read-only for everybody.
 - Passwords and keys are only in `/etc/lastcopy/secrets.conf`, outside the repository.
 
 ## How it is built
@@ -305,6 +319,8 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 | `web.py`, `state.py` | The page's server and the data it shows |
 | `page.*`, `adopt.*` | The two pages |
 | `languages.json`, `language.js`, `languages.py` | The translations of the page and the alerts |
+| `mine.py`, `mine.js` | Finds rare archives among the files you already have |
+| `plug.sh`, `lastcopy-disk@.service`, `99-lastcopy.rules` | Mount a USB disk read-only when you plug it in |
 | `disk.py` | Checks that the disk is healthy |
 | `backup.py` | The nightly copy of the history |
 | `config.py` | Reads and checks `lastcopy.conf` and `secrets.conf` |

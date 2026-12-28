@@ -1,6 +1,8 @@
 """python3 -m unittest -v   (fake data, no outside network)"""
 import ast
+import hashlib
 import html.parser
+import io
 import base64
 import http.client
 import json
@@ -27,6 +29,7 @@ import account
 import backup
 import contents
 import lastcopy
+import mine
 import disk
 import prepare
 import sciop
@@ -69,10 +72,10 @@ class FakeEngine:
     def ready(self):
         return self.up
 
-    def add(self, s):
+    def add(self, s, paused=False, data=None):
         if not self.up:
             raise EngineError("down")
-        self.inside[s["hash"]] = {"missing": s["size"], "uploaded": 0}
+        self.inside[s["hash"]] = {"missing": s["size"], "uploaded": 0, "paused": paused}
 
     def remove(self, h):
         if not self.up:
@@ -83,8 +86,11 @@ class FakeEngine:
     def state(self):
         return self.inside
 
-    def stop(self, download, everything, stopped=()):
-        self.stopped, self.by_hand = (download, everything), list(stopped)
+    def stop(self, download, everything, stopped=(), leave=()):
+        self.stopped, self.by_hand, self.left = (download, everything), list(stopped), list(leave)
+
+    def hold(self, h):
+        self.held = h
 
     def limits(self, kbs, peer, download=0):
         self.limits_set, self.down = (kbs, peer), download
@@ -532,6 +538,390 @@ class TorrentFile(unittest.TestCase):
             self.assertEqual(asked[-1], f"/torrents/{code}/x%20y.torrent")
 
 
+def bencode(x):
+    if isinstance(x, int):
+        return b"i%de" % x
+    if isinstance(x, (str, bytes)):
+        x = x.encode() if isinstance(x, str) else x
+        return b"%d:%s" % (len(x), x)
+    if isinstance(x, list):
+        return b"l" + b"".join(map(bencode, x)) + b"e"
+    return b"d" + b"".join(bencode(k) + bencode(v) for k, v in sorted(x.items())) + b"e"
+
+
+class FilesYouHave(Base):
+    """The user's files: found, shared from where they are or copied, and never touched."""
+    PIECE = 16
+
+    def setUp(self):
+        super().setUp()
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.disk, self.folder = d.name + "/usb", d.name + "/own/lastcopy"
+        os.makedirs(self.folder)
+        self.files = {"a.txt": b"first file, forty bytes long, more or less", "sub/b.txt": b"second file"}
+        self.write(self.disk + "/old/archive", self.files)
+        self.data = self.torrent(self.files)
+        self.h = "a" * 40
+        size = sum(map(len, self.files.values()))
+        self.readings([{**up(self.h, 1), "size": size}, up("b" * 40, 1)])
+        self.brain.fetch = lambda t: self.data
+        self.mine = self.brain.mine = mine.Mine(self.brain, self.folder, lambda: [(self.disk, 10 * GB)])
+        unittest.mock.patch.object(mine, "DELAY", 0).start()
+        self.addCleanup(unittest.mock.patch.stopall)
+        self.before = self.snapshot()
+        self.addCleanup(lambda: self.assertEqual(self.snapshot(), self.before, "the user's files have changed"))
+
+    def write(self, where, files):
+        for name, content in files.items():
+            os.makedirs(os.path.dirname(f"{where}/{name}"), exist_ok=True)
+            with open(f"{where}/{name}", "wb") as f:
+                f.write(content)
+
+    def snapshot(self):
+        r = {}
+        for where, _, names in os.walk(self.disk):
+            for n in names:
+                with open(os.path.join(where, n), "rb") as f:
+                    r[os.path.join(where, n)] = f.read(), os.stat(f.name).st_mtime_ns
+        return r
+
+    def torrent(self, files, single=False):
+        whole = b"".join(files.values())
+        pieces = b"".join(hashlib.sha1(whole[i:i + self.PIECE]).digest() for i in range(0, len(whole), self.PIECE))
+        info = {"name": "T", "piece length": self.PIECE, "pieces": pieces}
+        info |= {"length": len(whole)} if single else {"files": [{"path": n.split("/"), "length": len(c)} for n, c in files.items()]}
+        return bencode({"info": info})
+
+    def look(self):
+        self.mine.look(self.disk)
+        for _ in range(200):
+            if self.mine.search["done"]:
+                return self.mine.search["found"]
+            time.sleep(0.01)
+        self.fail("the search does not end")
+
+    def work(self, missing=0):
+        verify = self.m.verify
+        self.m.verify = lambda h: (verify(h), self.m.inside[h].update(verifying=False, missing=missing))
+        (h, job), = self.brain.jobs().items()
+        done = self.mine.work(h, job, pause=0)
+        self.m.verify = verify
+        return done
+
+    def kept(self):
+        return self.brain.store.choices("kept")
+
+    def test_finds_by_weight_and_compares_the_content(self):
+        self.write(self.disk + "/other", {"same weight": b"x" * sum(map(len, self.files.values()))})
+        self.write(self.disk + "/old/archive", {".DS_Store": b"added by the system"})
+        self.before = self.snapshot()
+        found = self.look()
+        self.assertEqual([(f["id"], f["path"]) for f in found], [(self.h, self.disk + "/old/archive")])
+        self.assertEqual(self.mine.search["files"], 3)
+
+    def test_same_names_and_weight_but_other_content(self):
+        self.write(self.disk + "/old/archive", {"sub/b.txt": b"SECOND FILE"})
+        self.before = self.snapshot()
+        self.assertEqual(self.look(), [])
+
+    def test_finds_renamed_files_and_the_last_copy_of_all(self):
+        os.rename(self.disk + "/old/archive/a.txt", self.disk + "/old/archive/renamed")
+        self.before = self.snapshot()
+        self.readings([{**up(self.h, 0), "size": sum(map(len, self.files.values()))}], start=T0 + DAY)
+        self.assertEqual(self.look()[0]["seeders"], 0)
+
+    def test_single_file(self):
+        self.data = self.torrent({"x": b"".join(self.files.values())}, single=True)
+        self.write(self.disk, {"other name.bin": b"".join(self.files.values())})
+        self.before = self.snapshot()
+        self.assertEqual(self.look()[0]["path"], self.disk + "/other name.bin")
+
+    def test_shared_from_where_they_are(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.assertTrue(self.work())
+        self.assertEqual(os.readlink(f"{self.folder}/{self.h}/T/sub/b.txt"), self.disk + "/old/archive/sub/b.txt")
+        self.assertEqual(self.kept()[0]["missing"], 0)
+        self.assertTrue(self.m.inside[self.h]["paused"])
+        self.assertEqual(self.brain._commitments("kept"), (0, 0))  # they take no space
+        s = state.build(self.brain, T0 + DAY)
+        self.assertEqual((s["kept"][0]["link"], s["space"]["used_or_promised"]), (self.disk + "/old/archive", 0))
+        self.assertEqual(self.mine.state()["jobs"][0]["step"], "ok")
+        self.assertEqual(self.mine.state()["search"]["found"], [])
+
+    def test_changed_files_are_stopped_not_downloaded_again(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.work()
+        self.brain.tick(T0 + DAY)
+        self.assertEqual((self.m.by_hand, self.m.left), ([], []))
+        self.m.inside[self.h]["missing"] = 5
+        self.brain.tick(T0 + DAY + 300)
+        self.brain.tick(T0 + DAY + 600)
+        self.assertEqual(self.m.by_hand, [self.h])
+        self.assertFalse([a for a in self.alerts if "damaged" in a])
+
+    def test_unplugged_disk(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.work()
+        self.brain.store.write("UPDATE choices SET completed=?, verified_at=?", T0, T0)
+        night = next(t for t in range(T0 + 40 * DAY, T0 + 42 * DAY, HOUR) if CONF.night(time.localtime(t).tm_hour))
+        os.rename(self.disk, self.disk + "-away")
+        checks = len(self.m.verified)
+        self.brain.tick(night)
+        self.assertEqual((self.m.by_hand, len(self.m.verified)), ([self.h], checks))  # a check now would call it changed
+        self.assertTrue(state.build(self.brain, night)["kept"][0]["lost"])
+        self.m.inside.clear()
+        self.brain.tick(night + 300)
+        self.assertEqual(self.m.inside, {})  # not added again without its files
+        os.rename(self.disk + "-away", self.disk)
+        self.brain._restore_after = 0
+        self.brain.tick(night + 600)
+        self.assertIn(self.h, self.m.inside)
+        self.assertFalse(state.build(self.brain, night)["kept"][0]["lost"])
+
+    def test_a_file_put_back_is_noticed_the_next_night(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.work()
+        night = next(t for t in range(T0 + 3 * DAY, T0 + 5 * DAY, HOUR) if CONF.night(time.localtime(t).tm_hour))
+        self.brain.store.write("UPDATE choices SET completed=?, verified_at=?, missing=5", T0, night - DAY)
+        self.m.inside[self.h]["missing"] = 5
+        self.brain.tick(night)
+        self.assertEqual(self.m.verified[-1], self.h)
+        self.assertTrue(self.kept()[0]["verifying"])
+
+    def test_the_night_check_stops_it_first(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.work()
+        night = next(t for t in range(T0 + 40 * DAY, T0 + 42 * DAY, HOUR) if CONF.night(time.localtime(t).tm_hour))
+        self.brain.store.write("UPDATE choices SET completed=?, verified_at=?", T0, T0)
+        self.brain.tick(night)
+        self.assertEqual((self.m.held, self.m.verified[-1]), (self.h, self.h))
+        self.brain.tick(night + 300)
+        self.assertEqual(self.m.left, [self.h])
+
+    def test_lost_by_transmission_is_checked_before_sharing(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.work()
+        self.m.inside.clear()
+        self.brain.tick(T0 + DAY)
+        self.assertTrue(self.m.inside[self.h]["paused"])
+        self.assertTrue(self.kept()[0]["verifying"])
+
+    def test_removing_leaves_the_originals(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.work()
+        self.assertIn("untouched", self.brain.command("remove", self.h, T0 + DAY))
+        self.assertEqual(self.brain.links(), {})
+
+    def test_copy_then_the_original_can_go(self):
+        self.look()
+        self.mine.use(self.h, "copy")
+        self.assertTrue(self.work())
+        with open(f"{self.folder}/{self.h}/T/a.txt", "rb") as f:
+            self.assertEqual(f.read(), self.files["a.txt"])
+        self.assertFalse(os.path.islink(f"{self.folder}/{self.h}/T/a.txt"))
+        self.assertEqual(self.brain._commitments("kept")[0], self.kept()[0]["size"])
+        self.assertEqual(self.brain.links(), {})
+
+    def test_not_identical_is_not_used(self):
+        self.look()
+        for way in ("link", "copy"):
+            self.mine.use(self.h, way)
+            self.assertTrue(self.work(missing=7))
+            self.assertEqual((self.kept(), self.mine.state()["jobs"][0]["step"]), ([], "bad"))
+            self.assertFalse(os.path.exists(f"{self.folder}/{self.h}"))
+            self.mine.dismiss(self.h)
+
+    def test_no_room_for_a_copy_but_room_to_share(self):
+        self.look()
+        self.free = 1
+        self.assertRaises(mine.MineError, self.mine.use, self.h, "copy")
+        self.mine.use(self.h, "link")
+
+    def test_waits_if_transmission_is_off(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.m.up = False
+        self.assertFalse(self.work())
+        self.m.up = True
+        self.assertTrue(self.work())
+        self.assertRaises(mine.MineError, self.mine.use, self.h, "link")
+
+    def test_files_that_go_away_after_the_search(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        os.rename(self.disk + "/old", self.disk + "/moved")
+        self.before = self.snapshot()
+        self.assertTrue(self.work())
+        self.assertEqual(self.mine.state()["jobs"][0]["step"], "bad")
+
+    def test_names_that_try_to_leave_the_folder(self):
+        for bad in ("..", ".", "", "a/b", "a\0b"):
+            info = {"name": "T", "piece length": 16, "pieces": b"x" * 20, "files": [{"path": [bad], "length": 1}]}
+            self.assertRaises(ValueError, mine.Layout, bencode({"info": info}))
+            self.assertRaises(ValueError, mine.Layout, bencode({"info": {"name": bad, "piece length": 16, "pieces": b"x" * 20, "length": 1}}))
+        for broken in (b"", b"d", b"de", bencode({"info": {"name": "T", "piece length": 16, "pieces": b""}}), bencode({"info": {"file tree": {}}}),
+                       bencode({"info": {"name": "T", "piece length": 0, "pieces": b"x" * 20, "length": 1}})):
+            self.assertRaises(ValueError, mine.Layout, broken)
+
+    def test_padding_is_made_again(self):
+        data = {"a.txt": b"0123456789", ".pad/6": bytes(6), "b.txt": b"end"}
+        self.data = self.torrent(data)
+        self.write(self.disk + "/hybrid", {k: v for k, v in data.items() if k != ".pad/6"})
+        self.before = self.snapshot()
+        self.readings([{**up(self.h, 1), "size": 13}], start=T0 + DAY)
+        self.look()
+        self.mine.use(self.h, "link")
+        self.assertTrue(self.work())
+        self.assertEqual(os.path.getsize(f"{self.folder}/{self.h}/T/.pad/6"), 6)
+
+    def test_sent_by_the_browser(self):
+        listing = self.mine.expect(self.h)
+        self.assertEqual([(x["n"], x["path"], x["here"]) for x in listing], [(0, "a.txt", False), (1, "sub/b.txt", False)])
+        give = lambda n, c: self.mine.receive(self.h, n, len(c), io.BytesIO(c).read)
+        self.assertRaises(mine.MineError, give, 0, self.files["a.txt"])  # not started yet
+        self.mine.start_upload(self.h)
+        give(0, self.files["a.txt"])
+        for n, content in ((0, b"short"), (7, b"x"), (-1, self.files["sub/b.txt"])):
+            self.assertRaises(mine.MineError, give, n, content)
+        self.assertRaises(OSError, self.mine.receive, self.h, 1, len(self.files["sub/b.txt"]), io.BytesIO(b"cut").read)
+        self.mine._layouts = {}  # Lastcopy restarted: it goes on from there
+        self.mine.start_upload(self.h)
+        self.assertEqual([x["here"] for x in self.mine.expect(self.h)], [True, False])
+        self.assertIn(self.h, [t["id"] for t in self.mine.rare()])
+        give(1, self.files["sub/b.txt"])
+        self.mine.sent(self.h)
+        self.assertTrue(self.work())
+        self.assertEqual(self.kept()[0]["completed"] and self.brain.links(), {})
+        self.assertRaises(mine.MineError, self.mine.sent, self.h)
+        self.mine.dismiss(self.h)
+        self.assertNotIn(self.h, [t["id"] for t in self.mine.rare()])
+
+    def test_cancelled_upload_leaves_nothing(self):
+        self.mine.start_upload(self.h)
+        self.mine.receive(self.h, 0, len(self.files["a.txt"]), io.BytesIO(self.files["a.txt"]).read)
+        self.mine.dismiss(self.h)
+        self.assertEqual((os.listdir(self.folder), self.brain.jobs()), ([], {}))
+
+    def test_from_the_page(self):
+        server = create_server(("127.0.0.1", 0), self.brain, "pw", ["127.0.0.0/8"])
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        host = "127.0.0.1:%d" % server.server_port
+
+        def ask(method, path, body=None, password="pw", origin="http://" + host):
+            c = http.client.HTTPConnection(host, timeout=5)
+            self.addCleanup(c.close)
+            c.request(method, path, body, {"Origin": origin, "Authorization": "Basic " + base64.b64encode(b"x:" + password.encode()).decode()})
+            r = c.getresponse()
+            return r.status, r.read().decode()
+        self.assertEqual(json.loads(ask("GET", "/mine.json")[1])["disks"], [{"path": self.disk, "size": 10 * GB}])
+        self.assertEqual(ask("GET", "/expect.json?id=gone")[0], 404)
+        self.assertEqual(ask("POST", "/command", "action=mine_look&path=/etc")[0], 400)
+        self.assertEqual(ask("POST", "/command", "action=mine_start&id=" + self.h)[0], 200)
+        there, a = f"/upload?id={self.h}&n=0", self.files["a.txt"]
+        self.assertEqual(ask("PUT", there, a, origin="http://evil")[0], 403)
+        self.assertEqual(ask("PUT", "/other", a)[0], 403)
+        with unittest.mock.patch("web.time.sleep"):
+            self.assertEqual(ask("PUT", there, a, password="no")[0], 401)
+        self.assertEqual(ask("PUT", there + "x", a)[0], 400)
+        self.assertEqual(ask("PUT", there, a), (200, "ok"))
+        with unittest.mock.patch.object(self.mine, "_write", side_effect=OSError):
+            self.assertEqual(ask("PUT", there, a)[0], 500)
+
+    def test_what_cannot_be_read_is_counted(self):
+        with unittest.mock.patch("mine.os.scandir", side_effect=PermissionError):
+            self.assertEqual(self.look(), [])
+        self.assertEqual(self.mine.search["unreadable"], 1)
+        entry = unittest.mock.Mock(path="/x/y", is_symlink=unittest.mock.Mock(side_effect=OSError))
+        entry.name = "y"
+        with unittest.mock.patch("mine.os.scandir", return_value=[entry]):
+            self.look()
+        self.assertEqual(self.mine.search["unreadable"], 1)
+        with unittest.mock.patch.object(mine.Layout, "same_content", side_effect=OSError):
+            self.assertEqual(self.look(), [])
+        self.assertEqual(self.mine.search["unreadable"], 3)  # the folder and the two above it, which weigh the same
+        with unittest.mock.patch("mine.os.lstat", side_effect=OSError):
+            self.assertEqual(mine._size(self.disk + "/old/archive/a.txt"), -1)
+
+    def test_the_search_always_ends(self):
+        with unittest.mock.patch.object(self.mine, "_weigh", side_effect=RuntimeError), self.assertLogs("lastcopy", "ERROR"):
+            self.assertEqual(self.look(), [])
+        self.mine.search["done"] = False
+        self.assertRaises(mine.MineError, self.mine.look, self.disk)
+
+    def test_stopped_search(self):
+        s = {"files": 0, "unreadable": 0, "found": [], "done": False}
+        self.mine.stop()
+        self.mine._look(self.disk, s)
+        self.assertEqual((s["found"], s["files"], s["done"]), ([], 0, True))
+        weigh = self.mine._weigh
+
+        def then_stop(*a):
+            total = weigh(*a)
+            if a[0] == self.disk:
+                self.mine.stop()
+            return total
+        with unittest.mock.patch.object(self.mine, "_weigh", then_stop):
+            self.assertEqual(self.look(), [])
+
+    def test_only_a_magnet_link(self):
+        self.data = "magnet:?xt=urn:btih:" + self.h
+        self.assertEqual(self.look(), [])
+        self.assertRaises(mine.MineError, self.mine.expect, self.h)
+
+    def test_what_is_refused(self):
+        self.assertRaises(mine.MineError, self.mine.use, self.h, "link")  # never found
+        self.look()
+        self.assertRaises(mine.MineError, self.mine.use, self.h, "move")
+        self.mine.use(self.h, "link")
+        self.assertRaises(mine.MineError, self.mine.dismiss, self.h)  # at work
+
+    def test_the_worker_survives_a_bad_archive(self):
+        class End(Exception):
+            pass
+        self.look()
+        self.mine.use(self.h, "link")
+        with unittest.mock.patch.object(self.mine, "work", side_effect=[RuntimeError, True]) as work, \
+                unittest.mock.patch.object(self.mine._wake, "wait", side_effect=[None, End]) as wait, self.assertLogs("lastcopy", "ERROR"):
+            self.assertRaises(End, self.mine.run)
+        self.assertEqual((work.call_count, [c.args[0] for c in wait.call_args_list]), (2, [mine.RETRY, None]))
+
+    def test_transmission_loses_it_during_the_check(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        with unittest.mock.patch.object(self.m, "state", return_value={}):
+            self.assertFalse(self.work())
+
+    def test_transmission_off_while_cleaning(self):
+        self.mine.start_upload(self.h)
+        with unittest.mock.patch.object(self.m, "state", side_effect=EngineError("down")), self.assertLogs("lastcopy", "WARNING"):
+            self.mine.dismiss(self.h)
+        self.assertEqual(self.brain.jobs(), {})
+
+    def test_which_disks(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(d + "/proc/self")
+            with open(d + "/proc/self/mountinfo", "w") as f:
+                f.write("".join(f"1 2 8:1 / {p} rw - ext4 /dev/x rw\n" for p in ("/", "/srv/own", "/srv/own/lastcopy", "/media/my\\040disk", "/home", "/mnt/gone")))
+            sizes = unittest.mock.Mock(f_blocks=10, f_frsize=1)
+
+            def statvfs(p):
+                if p == "/mnt/gone":
+                    raise OSError
+                return sizes
+            with unittest.mock.patch("mine.os.statvfs", statvfs):
+                self.assertEqual(mine.disks("/srv/own", d), [("/media/my disk", 10), ("/srv/own", 10)])
+
+
 class RealTransmission(unittest.TestCase):
     """A fake Transmission behind the socket: it records what it is asked."""
     def setUp(self):
@@ -635,7 +1025,7 @@ class RealTransmission(unittest.TestCase):
     def test_magnet(self):
         self.m.fetch = lambda s: "magnet:?xt=urn:btih:a"
         self.m.add({"hash": "a", "name": "x"})
-        self.assertEqual(self.asked[-1][1], {"filename": "magnet:?xt=urn:btih:a", "download-dir": "/c/a"})
+        self.assertEqual(self.asked[-1][1], {"filename": "magnet:?xt=urn:btih:a", "paused": False, "download-dir": "/c/a"})
         self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 0, "rateDownload": 0, "status": 4,
                          "sizeWhenDone": 0, "peersConnected": 0, "metadataPercentComplete": 0}]
         self.assertIsNone(self.m.state()["a"]["missing"])
@@ -1060,8 +1450,10 @@ class FourSites(Base):
         class R(list):
             __enter__, __exit__ = lambda s: s, lambda s, *a: None
         self.addCleanup(setattr, sites, "_open", sites._open)
-        sites._open = lambda url: R(rows)
+        asked = []
+        sites._open = lambda url: asked.append(url) or R(rows)
         self.assertEqual(sites.OpenFace().listing("models", {}), [(self.H[0], "a" * 64, "x/y", 5)])
+        self.assertTrue(asked[0].endswith("?slim=1"), "the full catalog is 140 MB, the slim one 13")
 
     def test_linuxtracker_pages_and_outside_copies(self):
         def row(h, copies):

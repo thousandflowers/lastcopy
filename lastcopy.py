@@ -22,6 +22,7 @@ from brain import Brain, gb
 from config import VERSION, ConfigError, read_home, read_conf, read_secrets
 from languages import say
 from engine import SOCKET, NoVPN, Transmission, personal_announce, fetch_torrent
+from mine import Mine
 from web import create_server
 
 CONF = os.environ.get("LASTCOPY_CONF", "/etc/lastcopy")
@@ -107,6 +108,8 @@ def serve():
     brain = Brain(Store(f"{DATA}/lastcopy.db"), engine, ntfy(secrets["ntfy_channel"]), partial(space, home.disk),
                   read_conf(f"{CONF}/lastcopy.conf"), disk_errors=partial(health.errors, home.disk),
                   last_backup=partial(backup.latest, home.copies))
+    brain.mine = Mine(brain, home.folder)
+    threading.Thread(target=brain.mine.run, daemon=True).start()
     server = create_server((home.address, home.port), brain, secrets["password"], [home.network])
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log.info("Lastcopy %s, page at http://%s:%d", VERSION, home.address, home.port)

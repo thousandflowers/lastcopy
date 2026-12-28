@@ -3,6 +3,7 @@ import hashlib
 import http.client
 import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -54,6 +55,7 @@ class Brain:
         self.sources = Sources(store)
         self.lock = threading.RLock()
         self.fetch, self._inside, self._looking = fetch_torrent, {}, threading.Lock()
+        self.mine = None  # the files the user already has, see mine.py
         self._chance_seed = store.note("chance_seed") or secrets.token_hex(16)
         store.set_note("chance_seed", self._chance_seed)
         self._last_tick = None
@@ -134,8 +136,21 @@ class Brain:
 
     def _commitments(self, *states):
         """(bytes used once downloads finish, bytes still to download)."""
-        ss = self.store.choices(*states)
+        links = self.links()
+        ss = [s for s in self.store.choices(*states) if s["hash"] not in links]
         return sum(s["size"] for s in ss), sum(s["size"] if s["missing"] is None else s["missing"] for s in ss)
+
+    def links(self):
+        """{hash: place} of the archives shared from the user's own files: they take none of Lastcopy's space."""
+        return {r["key"][5:]: r["value"] for r in self.store.rows("SELECT * FROM notes WHERE key LIKE 'link:%'")}
+
+    def absent(self):
+        """Those whose files are not there now: the disk is unplugged. Transmission notices only when somebody asks for them."""
+        return {h for h, place in self.links().items() if not os.path.exists(place)}
+
+    def jobs(self):
+        """{hash: job} of the user's files being copied or checked, see mine.py."""
+        return {r["key"][4:]: json.loads(r["value"]) for r in self.store.rows("SELECT * FROM notes WHERE key LIKE 'job:%'")}
 
     def to_release(self, now, conf=None):
         """What to release to fit in the space again. First those already agreed, then the safest ones."""
@@ -145,8 +160,8 @@ class Brain:
 
         def key(s):  # with SciOp down, the last known number counts
             return not s["release_ok"], (1 if s["completed"] else 0) - self.store.last_seeders(s["hash"])
-        items = []
-        for s in sorted(self.store.choices("kept"), key=key):
+        items, links = [], self.links()
+        for s in sorted((s for s in self.store.choices("kept") if s["hash"] not in links), key=key):
             if excess > 0:
                 items.append(s)
                 excess -= s["size"]
@@ -347,8 +362,9 @@ class Brain:
                     log.warning("not removed: %s", e)
                     return "The download service is not responding, nothing was deleted"
                 self.store.write("UPDATE choices SET state='released', ended=?, asks_release=0, paused=0 WHERE hash=?", now, hash_)
+                was_link = self.store.write("DELETE FROM notes WHERE key=?", "link:" + hash_)
                 self.propose(now)
-                return "Removed, the files are deleted"
+                return "No longer shared, your files are untouched" if was_link else "Removed, the files are deleted"
             if action == "reconsider":
                 ok = self.store.write("DELETE FROM choices WHERE hash=? AND state IN ('released','given_up')", hash_)
                 self.propose(now)
@@ -398,8 +414,11 @@ class Brain:
             low_space = fault or free < self.conf.min_free + (GB if was_low else 0)
             if ready:
                 try:
+                    links, absent, kept = self.links(), self.absent(), self.store.choices("kept")
                     self.engine.stop(download=low_space, everything=fault or self.is_paused(),
-                                     stopped=[s["hash"] for s in self.store.choices("kept") if s["paused"]])
+                                     stopped=[s["hash"] for s in kept if s["paused"] or s["hash"] in absent or (s["hash"] in links and s["missing"])],
+                                     leave=[h for h, j in self.jobs().items() if j["step"] in ("files", "check")]
+                                     + [s["hash"] for s in kept if s["hash"] in links and s["verifying"]])
                     self.engine.limits(self.conf.upload_kbs(time.localtime(now).tm_hour), self.conf.max_peers,
                                        self.sources.preferences()["download"])
                     self._update_kept(now, 0 if low_space or self.is_paused() else elapsed)
@@ -455,16 +474,21 @@ class Brain:
             if s["verifying"] and s["hash"] in state:
                 damaged = now if state[s["hash"]]["missing"] else None
                 if damaged:
-                    log.error("damaged files, downloading them again: %s", s["hash"])
+                    log.error("damaged files: %s", s["hash"])
                 self.store.write("UPDATE choices SET verifying=NULL, verified_at=?, damaged=? WHERE hash=?", now, damaged, s["hash"])
                 return
         if not self.conf.night(time.localtime(now).tm_hour):  # it can keep the disk busy for hours
             return
         every = self.sources.preferences()["verify_days"] * DAY
-        due = [s for s in kept if every and s["completed"] and not s["paused"] and s["missing"] == 0 and s["hash"] in state
-               and now - max(s["completed"], s["verified_at"] or 0) >= (every if s["verified_at"] else min(every, DAY))]
+        links, absent = self.links(), self.absent()
+        # The user may put a changed file back: those are checked again every night.
+        due = [s for s in kept if every and s["completed"] and not s["paused"] and s["hash"] in state and s["hash"] not in absent
+               and (s["missing"] == 0 or s["hash"] in links)
+               and now - max(s["completed"], s["verified_at"] or 0) >= (every if s["verified_at"] and not s["missing"] else min(every, DAY))]
         if due:
             s = min(due, key=lambda s: max(s["completed"], s["verified_at"] or 0))
+            if s["hash"] in links:  # stopped, or it could start writing over the user's files
+                self.engine.hold(s["hash"])
             self.engine.verify(s["hash"])
             self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
 
@@ -486,12 +510,17 @@ class Brain:
         """If the power goes out, Transmission can forget a torrent. It verifies the files already on the disk by itself."""
         if now < self._restore_after:
             return
-        state = self.engine.state()
+        state, absent = self.engine.state(), self.absent()
         for s in self.store.choices("kept"):
-            if s["hash"] in state or s["paused"]:
+            if s["hash"] in state or s["paused"] or s["hash"] in absent:
                 continue
             try:
-                self.engine.add(s)
+                if s["hash"] in self.links():
+                    self.engine.add(s, paused=True)
+                    self.engine.verify(s["hash"])
+                    self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
+                else:
+                    self.engine.add(s)
                 log.warning("Transmission had lost it, added again: %s", s["hash"])
             except (EngineError, OSError) as e:
                 log.warning("lost and not added again, trying in an hour: %s", e)
@@ -610,6 +639,7 @@ class Brain:
             log.warning("not released: %s", e)
             return False
         self.store.write("UPDATE choices SET state=?, ended=?, asks_release=0 WHERE hash=?", state, now, s["hash"])
+        self.store.write("DELETE FROM notes WHERE key=?", "link:" + s["hash"])
         return True
 
     def lacks_backup(self, now):
@@ -625,7 +655,8 @@ class Brain:
         self._once("disk", fault, "Lastcopy: the disk is not responding, everything is stopped")
         self._once("disk_errors", self.disk_errors() > 0, "Lastcopy: the disk has recorded errors, please check it")
         self._once("backup", not fault and self.lacks_backup(now), "Lastcopy: the history has not been backed up for three days")
-        self._once("damaged", bool(self.store.one("SELECT 1 x FROM choices WHERE state='kept' AND damaged AND missing>0")),
+        self._once("damaged", bool(self.store.one("SELECT 1 x FROM choices WHERE state='kept' AND damaged AND missing>0 "
+                                                       "AND 'link:'||hash NOT IN (SELECT key FROM notes)")),
                    "Lastcopy: I found damaged files, downloading them again")
         self._once("space", low_space and not fault, "Lastcopy: low disk space, downloads stopped")
         self._once("sciop", bool(u) and now - u["ts"] > DAY, "Lastcopy: SciOp has not responded for a day")

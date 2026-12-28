@@ -181,8 +181,8 @@ class OpenFace(Site):
     def listing(self, group, known):
         entries = []
         try:
-            with _open(self.base + "snapshot/catalog.jsonl") as r:
-                for row in r:  # it is 140 MB: one line at a time
+            with _open(self.base + "snapshot/catalog.jsonl?slim=1") as r:
+                for row in r:  # 13 MB, and 140 MB without slim: one line at a time
                     m = json.loads(row)["manifest"]
                     if m["repo_type"] == self.GROUPS.get(group) and self._acceptable(m):
                         entries.append((m["infohash_v1"], m["infohash_v2"], m["repo_id"], int(m["total_size_bytes"])))
