@@ -787,6 +787,55 @@ class SourcesAndModes(Base):
         self.assertRaises(ConfigError, self.change, "source", id="invented", enabled="yes")
         self.assertRaises(ConfigError, self.change, "source_priority", id=COLL, priority="whatever")
 
+    def test_source_listed_without_a_description(self):
+        self.ready_with(up("a", 1), up("c", 1, collection="undescribed"))
+        self.change("source", id="undescribed", enabled="yes")
+        self.assertIn("undescribed", self.brain.conf.approved)
+
+    def catalog(self, slug, title, torrent=5, rare=1):
+        self.brain.store.write("INSERT INTO catalog(slug,title,description,torrent,rare,read_at) VALUES(?,?,'',?,?,?)",
+                               slug, title, torrent, rare, 0 if rare is None else T0)
+
+    def test_chosen_topics_replace_the_starting_sources(self):
+        self.ready_with(up("a", 1))
+        self.catalog("academic/climate-data", "Climate data")
+        self.catalog("academic/chess", "Chess games")
+        self.assertIn(COLL, self.brain.conf.approved)
+        self.change("topics", id="climate")
+        self.assertEqual(self.brain.conf.approved, {"academic/climate-data"})
+        self.change("topics", id="")
+        self.assertIn(COLL, self.brain.conf.approved)
+        self.assertNotIn("academic/climate-data", self.brain.conf.approved)
+        self.assertRaises(ConfigError, self.change, "topics", id="invented")
+
+    def test_topics_chosen_before_the_catalog_and_changes_by_hand(self):
+        self.change("topics", id="climate")
+        self.assertEqual(self.brain.conf.approved, frozenset())
+        self.catalog("academic/climate-data", "Climate data")
+        self.catalog("academic/climate-more", "More climate data")
+        self.brain.sources.follow_topics(self.brain.conf)
+        self.assertEqual(len(self.brain.conf.approved), 2)
+        self.change("source", id="academic/climate-more", enabled="no")
+        self.brain.sources.follow_topics(self.brain.conf)
+        self.assertEqual(self.brain.conf.approved, {"academic/climate-data"})
+
+    def test_a_topic_does_not_flood_a_small_site(self):
+        for n in range(60):
+            self.catalog(f"linuxtracker/{n}", "Linux distribution", rare=n)
+        self.catalog("linuxtracker/900", "Linux distribution", torrent=2000, rare=999)
+        self.catalog("linuxtracker/901", "Linux distribution", torrent=None, rare=None)
+        self.change("topics", id="systems")
+        self.brain.sources.follow_topics(self.brain.conf)
+        self.assertEqual(self.brain.conf.approved, {f"linuxtracker/{n}" for n in range(20, 60)})
+        first = self.brain.store.one("SELECT slug FROM catalog ORDER BY read_at LIMIT 1")["slug"]
+        self.assertEqual(first, "linuxtracker/901")  # not counted yet: it goes to the front of the queue
+
+    def test_sensitive_sources_are_never_turned_on_by_a_topic(self):
+        self.brain.reading_done(T0, [up("a", 1, collection="climate-x")],
+                                [{"slug": "climate-x", "title": "Climate", "threat": "", "source_online": 1, "tags": "sensitive-material"}])
+        self.change("topics", id="climate")
+        self.assertEqual(self.brain.conf.approved, frozenset())
+
     def test_blocked_cannot_be_turned_on(self):
         self.ready_with(up("b", 1, collection=self.OTHER), conf=replace(CONF, blocked=frozenset({self.OTHER})))
         self.assertRaises(ConfigError, self.change, "source", id=self.OTHER, enabled="yes")
@@ -1411,7 +1460,7 @@ class Translations(Base):
             fake = ("Object.defineProperty(globalThis,'navigator',{value:{languages:['%s-XX']},configurable:true});"
                     "globalThis.localStorage={getItem:()=>null};" % language)
             code = fake + "const PHRASES=" + json.dumps(PHRASES) + ";" + self.source_text("language.js").replace("\ntranslatePage();", "") + f";console.log({js})"
-            return subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout.strip()
+            return subprocess.run(["node", "-"], input=code, capture_output=True, text=True, check=True).stdout.strip()
         days = "[1,2,5,21].map(n=>pl(n,'day','days')).join()"
         self.assertEqual(probe("it", days), "1 giorno,2 giorni,5 giorni,21 giorni")
         self.assertEqual(probe("en", days), "1 day,2 days,5 days,21 days")

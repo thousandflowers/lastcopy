@@ -240,6 +240,9 @@ class Brain:
                 self.sources.reset_preferences()
                 self.tick(now)
                 done = "Defaults restored"
+            elif action == "topics":
+                self.sources.choose_topics(slug.split(), self.conf)
+                done = "Saved"
             elif action == "source_name":
                 self.sources.rename(slug, d.get("name", ""))
                 done = "Saved"
@@ -271,6 +274,9 @@ class Brain:
             if action in ("pause", "resume"):
                 self.store.set_note("paused", "yes" if action == "pause" else "no")
                 return "Paused" if action == "pause" else "Resumed"
+            if action == "begin":  # the first screen is done: from now on the page shows the wait
+                self.store.set_note("begun", "yes")
+                return "Started"
             if action == "approve":
                 ok = sum(self.store.write("UPDATE choices SET state='approved', since=? WHERE hash=? AND state='proposed'",
                                           now, h) for h in hash_.split())

@@ -103,9 +103,43 @@ class Sources:
 
     def approved(self, defaults, blocked):
         yours = self._yours()
+        if self.topics():
+            defaults = frozenset()  # whoever chose the topics wants only those
         turned_on = {s for s, f in yours.items() if f["enabled"]}
         turned_off = {s for s, f in yours.items() if f["enabled"] == 0}
         return frozenset((defaults | turned_on) - turned_off - blocked)
+
+    def topics(self):
+        """The topics chosen on the first screen. Empty: Lastcopy starts with the sources in lastcopy.conf."""
+        return (self.store.note("topics") or "").split()
+
+    def choose_topics(self, chosen, conf):
+        if not set(chosen) <= set(topics.RULES):
+            raise ConfigError("unknown topic")
+        self.store.set_note("topics", " ".join(chosen))
+        self.store.write("UPDATE sources SET enabled=NULL")
+        for f in self.listing(conf):  # those never counted go first in the queue of update_catalog
+            if set(chosen) & set(f["topics"]):
+                self.store.write("UPDATE catalog SET read_at=-1 WHERE slug=? AND read_at=0", f["id"])
+        self.follow_topics(conf)
+
+    def follow_topics(self, conf):
+        """Turns on the sources of the chosen topics, also those that arrive later. What you turned on or off by hand stays."""
+        chosen = set(self.topics())
+        if not chosen:
+            return
+        decided = {s: f["enabled"] for s, f in self._yours().items() if f["enabled"] is not None}
+        room = {site.prefix: site.max_by_topic - sum(bool(on) and s.startswith(site.prefix) for s, on in decided.items())
+                for site in sites.SITES if site.max_by_topic}
+        for f in sorted(self.listing(conf), key=lambda f: -(f["rare"] or 0)):
+            if f["id"] in decided or f["blocked"] or f["sensitive"] or not chosen & set(f["topics"]):
+                continue
+            site = sites.of(f["id"])
+            if site and site.max_by_topic:
+                if room[site.prefix] <= 0 or not f["rare"] or f["torrent"] > site.max_torrents_by_topic:
+                    continue
+                room[site.prefix] -= 1
+            self._change(f["id"], "enabled", 1)
 
     def priority_by_source(self):
         return {s: f["priority"] for s, f in self._yours().items() if f["priority"]}
@@ -125,7 +159,9 @@ class Sources:
 
     def exists(self, slug):
         table = "catalog" if slug.startswith(PREFIX) or sites.of(slug) else "collections"
-        return bool(self.store.one(f"SELECT slug FROM {table} WHERE slug=?", slug))
+        # SciOp can list a torrent without describing its dataset: the page shows it, so it counts.
+        return bool(self.store.one(f"SELECT slug FROM {table} WHERE slug=?", slug)
+                    or self.store.one("SELECT hash FROM torrent WHERE collection=? LIMIT 1", slug))
 
     def enable(self, slug, enabled, blocked):
         if not self.exists(slug):

@@ -74,6 +74,7 @@ class Site:
     """A site with a stable list and copies asked from the trackers."""
     prefix = name = ""
     tracker = ()
+    max_by_topic = 0  # how many sources a chosen topic can turn on by itself. 0: all
     approximate_size = False  # True if a person writes the size: the real one is checked when it arrives
 
     def groups(self):
@@ -226,6 +227,8 @@ class LinuxTracker(Site):
     prefix, name = "linuxtracker/", "LinuxTracker"
     base = "https://linuxtracker.org/torrents/"
     MAX_PAGES = 80
+    # Hundreds of distributions, one page at a time at every reading: all of them would be too much for the site.
+    max_by_topic, max_torrents_by_topic = 40, 250
     CELL = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
 
     def groups(self):
@@ -259,9 +262,9 @@ class LinuxTracker(Site):
                 raise SiteError("LinuxTracker: page in an unknown format")
             new_entries = [v for v in self.rows(page) if v[0] not in entries]
             entries.update({v[0]: v for v in new_entries})
+            time.sleep(DELAY)
             if not new_entries or f"page={n + 1}" not in page:
                 break
-            time.sleep(DELAY)
         return [{"hash": h, "short": h, "collection": collection, "name": name, "label": name, "size": size,
                  "seeders": copies, "waiting": waiting, "valid": True} for h, name, size, copies, waiting in entries.values()]
 

@@ -115,7 +115,7 @@ def create_server(address, brain, password, networks):
             try:
                 if action in ("save", "reset"):
                     message = brain.save_settings(d if action == "save" else None, now)
-                elif action in ("preferences", "reset_preferences", "source", "source_priority", "source_name", "add_source"):
+                elif action in ("preferences", "reset_preferences", "source", "source_priority", "source_name", "add_source", "topics"):
                     message = brain.change_sources(action, d, now)
                 else:
                     message = brain.command(action, d.get("id", ""), now)

@@ -156,7 +156,14 @@ To read the page password:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Then open the address the script prints at the end. The first proposals arrive after about a day of checks, and each one waits for your OK.
+Then open the address the script prints at the end. The page asks what you want to save:
+
+- **Whatever is about to disappear:** Lastcopy starts with 22 sources chosen among climate, science, history and public data.
+- **Only certain topics:** it uses only the sources about the topics you pick, and adds new ones as they appear. Sources marked as sensitive are never turned on by themselves, and from LinuxTracker it takes at most 40, so as not to overload the site.
+
+![The first screen: whatever is about to disappear, or only certain topics](images/first.png)
+
+Choose how much space to give and press **Start**. The first proposals arrive after about a day of checks, and each one waits for your OK.
 
 ### With Docker
 
@@ -180,7 +187,7 @@ The settings are in `config/lastcopy.conf`, next to `compose.yaml`. What changes
 ### First things to check
 
 1. **Space**, at the bottom of the page. By default Lastcopy uses up to 200 GB, always leaves 50 GB free, and takes archives of up to 80 GB each. On a 100 GB disk you could set 40, 20 and 20.
-2. **Sources.** 22 are already on, chosen among climate, science, history and public data. Turn off the ones you do not want to share and turn on others: they are all in the same list.
+2. **Sources.** Look at which ones are on, turn off those you do not want to share and turn on others: they are all in the same list.
 
 ### Updating
 
