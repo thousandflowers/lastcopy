@@ -110,7 +110,7 @@ The `/adopt` page asks three questions (what interests you, how much space you h
 
 You need:
 
-- Linux with systemd and `apt`, for example Raspberry Pi OS or Debian, with `git` and Python 3;
+- Linux with systemd and `apt`, with `git`, Python 3 and Transmission 4: Debian 13, or a Raspberry Pi OS based on it. Debian 12 has Transmission 3, which does not work: there, use [Docker](#with-docker);
 - a disk that is always mounted under `/srv`, `/mnt` or `/media`. Lastcopy expects it at `/srv/storage`, but you can change that. `findmnt /srv/storage` tells you if there is one.
 
 `ufw` is not required. If it is installed, the script adds the rule that lets your home network open the page. It does not turn the firewall on.

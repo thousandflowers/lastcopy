@@ -108,7 +108,7 @@ La pagina `/adopt` fa tre domande (cosa ti interessa, quanto spazio hai, come vu
 
 Servono:
 
-- un Linux con systemd e `apt`, per esempio Raspberry Pi OS o Debian, con `git` e Python 3;
+- un Linux con systemd e `apt`, con `git`, Python 3 e Transmission 4: Debian 13, o un Raspberry Pi OS basato su quello. Debian 12 ha Transmission 3, che non va bene: lì usa [Docker](#con-docker);
 - un disco sempre montato sotto `/srv`, `/mnt` o `/media`. Lastcopy lo cerca in `/srv/storage`, ma si può cambiare. `findmnt /srv/storage` dice se c'è.
 
 `ufw` non è necessario. Se c'è, lo script aggiunge la regola che fa aprire la pagina dalla rete di casa. Non accende il firewall.

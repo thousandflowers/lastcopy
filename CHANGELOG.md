@@ -5,6 +5,7 @@ Versions are the tags of this repository. This file mostly lists what changes in
 ## 0.6.1
 
 - Fixed: a SciOp archive made only for BitTorrent v2 could be proposed, but Transmission cannot open it. Now it is left out. Torrents that are both v1 and v2 work as before.
+- Fixed: on Debian 12 the installation seemed fine, but nothing could download, because its Transmission is too old. Now the script says so and stops before changing anything. Debian 13 or Docker is needed.
 
 ## 0.6.0
 

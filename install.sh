@@ -13,6 +13,16 @@ prepare() { python3 -B prepare.py "$@"; }
 for p in systemctl apt-get ip mountpoint; do
   command -v "$p" >/dev/null || { say "$p is missing: Lastcopy needs a Linux with systemd and apt. Nothing was changed." "Manca $p: Lastcopy ha bisogno di un Linux con systemd e apt. Non ho cambiato niente."; exit 1; }
 done
+# Transmission 3 does not know the private socket Lastcopy uses: everything would seem fine, but nothing would download.
+if command -v transmission-daemon >/dev/null; then
+  T=$(transmission-daemon --version 2>&1 | sed -n 's/^transmission-daemon \([0-9]*\).*/\1/p')
+else
+  T=$(LC_ALL=C apt-cache policy transmission-daemon | sed -n 's/^ *Candidate: \([0-9]*\).*/\1/p')
+fi
+case "$T" in 1 | 2 | 3)
+  say "Lastcopy needs Transmission 4, and this system has version $T. Use Debian 13, a Raspberry Pi OS based on it, or Docker. Nothing was changed." "Lastcopy ha bisogno di Transmission 4, e questo sistema ha la $T. Usa Debian 13, un Raspberry Pi OS basato su quello, oppure Docker. Non ho cambiato niente."
+  exit 1 ;;
+esac
 id lastcopy >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin lastcopy
 install -d -m 750 -g lastcopy /etc/lastcopy
 [ -e "$CONF" ] || install -m 640 -g lastcopy lastcopy.conf /etc/lastcopy/
