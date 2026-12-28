@@ -16,7 +16,7 @@ The web page is also in English. The settings file, the terminal messages and th
 2. **Chooses.** A torrent is rare if it has 1 to 3 complete copies. It must stay rare for at least 3 readings over about 24 hours, so a brief dip is not enough.
 3. **Proposes.** It shows the proposals that fit in the space you gave it and waits for your yes. In automatic mode it decides by itself.
 4. **Cares.** It downloads and shares, faster at night and slower during the day. One day after the download, and then every 30 days, it reads each archive again, one at a time and at night: if a file is damaged, it warns you and downloads it again.
-5. **Lets go.** It proposes removing an archive only when it is safe: after at least 14 days in care, and with at least 5 other complete copies for 7 days in a row. The number must be confirmed by at least two trackers, or by the only one that answers, because a single tracker can inflate it. If none answers, the archive stays.
+5. **Lets go.** It proposes removing an archive only when it is safe: after at least 14 days in care, and with at least 5 other complete copies for 7 days in a row. The number must be confirmed by at least two trackers, or by the only one that answers, because a single tracker can inflate it. If none answers, the archive stays. It then draws lots at each reading to see whether it is its turn, so as not to leave together with other Custodes: usually a few days, or a few weeks if there are only just enough copies.
 
 These are the starting values. You can change them from the page.
 
@@ -24,10 +24,12 @@ These are the starting values. You can change them from the page.
 
 You choose this on the page, even source by source:
 
-- **Rarest** (the default): torrents with a single copy first, then those with more people waiting. If tied, the smallest.
-- **Most wanted**: more people waiting first.
+- **Rarest** (the default): torrents with a single copy first. Among these it draws lots, and those with more people waiting come out more often.
+- **Most wanted**: more often those with more people waiting, even if they have two or three copies.
 - **Most archives**: smallest first.
 - **Most useful per GB**: weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
+
+Each Custode has its own draw, so many Custodes save different archives.
 
 ### How long it shares
 

@@ -1,6 +1,8 @@
 """Le decisioni. Non conosce né la rete né la VPN: riceve dati, archivio e motore."""
+import hashlib
 import json
 import logging
+import secrets
 import threading
 import time
 from dataclasses import replace
@@ -17,6 +19,8 @@ ORA, GIORNO = 3600, 86400
 PESO_TOLLERATO = 1.15  # i siti arrotondano, e un GB può valere 1000 o 1024 MB
 TIENI_COLLEGATI = 90 * GIORNO
 RIPROVA = ORA / 2
+SPOSTA = ORA / 2               # ogni lettura ritarda a caso fino a tanto
+USCITA = 3.5 * GIORNO          # in quanto, in media, se ne va chi è di troppo
 PORTA_OGNI = 12 * ORA
 COPIA_VECCHIA = 3 * GIORNO
 FINESTRA = 36 * ORA            # dove cerco le letture basse
@@ -47,6 +51,8 @@ class Cervello:
         self.scelti_da_te = json.loads(archivio.nota("impostazioni") or "{}")
         self.fonti = Fonti(archivio)
         self.blocco = threading.RLock()
+        self._seme = archivio.nota("seme") or secrets.token_hex(16)
+        archivio.annota("seme", self._seme)
         self._ultimo_giro = None
         self._guasto = ""
         self._porta_dopo = 0
@@ -63,6 +69,10 @@ class Cervello:
                        automatico=self.partenza.automatico if da_solo is None else da_solo)
 
     # ---------- letture ----------
+    def sorte(self, cosa):
+        """Un numero da 0 a 1 (escluso), sempre uguale per la stessa cosa ma diverso in ogni Custode."""
+        return int.from_bytes(hashlib.sha256(f"{self._seme}:{cosa}".encode()).digest()[:6], "big") / 2**48
+
     def ogni_lettura(self):
         return self.fonti.preferenze()["ore_lettura"] * ORA
 
@@ -71,20 +81,30 @@ class Cervello:
         return 2 * self.ogni_lettura() + ORA
 
     def lettura_dovuta(self, ora):
+        prossima = self.prossima_lettura()
+        return ora >= float(self.a.nota("riprova_dopo", 0)) and (not prossima or ora >= prossima)
+
+    def prossima_lettura(self):
+        """Non sempre alla stessa distanza: tanti Custode non devono finire per leggere i siti insieme."""
         u = self.a.ultima_lettura()
-        return ora >= float(self.a.nota("riprova_dopo", 0)) and (not u or ora - u["ts"] >= self.ogni_lettura())
+        return u and u["ts"] + self.ogni_lettura() + self.sorte(f"lettura {u['ts']}") * SPOSTA
 
     def lettura_riuscita(self, ora, uploads, raccolte):
         with self.blocco:
             self.a.salva_lettura(ora, uploads, raccolte)
             self.a.annota("errore_sciop", "")
+            self.a.annota("letture_fallite", 0)
             self.proponi(ora)
 
     def lettura_fallita(self, ora, errore):
         with self.blocco:
             log.warning("SciOp non letto: %s", errore)
             self.a.annota("errore_sciop", errore)
-            self.a.annota("riprova_dopo", ora + RIPROVA)
+            # Ogni volta aspetto il doppio, fino a metà del tempo tra due letture, più altrettanto a caso.
+            fallite = int(self.a.nota("letture_fallite", 0))
+            attesa = min(RIPROVA * 2 ** min(fallite, 10), self.ogni_lettura() / 2)
+            self.a.annota("letture_fallite", fallite + 1)
+            self.a.annota("riprova_dopo", ora + attesa * (1 + self.sorte(f"riprova {ora}")))
 
     def dati_freschi(self, ora):
         u = self.a.ultima_lettura()
@@ -159,7 +179,7 @@ class Cervello:
         generale, per_fonte, liste = self.fonti.preferenze()["scelta"], self.fonti.scelte_per_fonte(), {}
         for t in buoni:
             liste.setdefault(per_fonte.get(t["raccolta"], generale), []).append(t)
-        pronte = [ordina(liste[k], k) for k in sorted(liste, key=lambda k: k != generale)]
+        pronte = [ordina(liste[k], k, self.sorte) for k in sorted(liste, key=lambda k: k != generale)]
         return [t for fila in zip_longest(*pronte) for t in fila if t]
 
     def _riempi(self, lista, conf):
@@ -484,8 +504,20 @@ class Cervello:
         p = self.fonti.preferenze()
         if p["seed"] == "obiettivo" and not p["tieni_rari"]:
             return True
+        soglia = p["altre_copie"] if p["seed"] == "servono" else 3
+        if not self._tocca_a_me(s, soglia, ora):
+            return False
         copie = self.copie_confermate(s, ora)
-        return copie is not None and copie >= (p["altre_copie"] if p["seed"] == "servono" else 3)
+        return copie is not None and copie >= soglia
+
+    def _tocca_a_me(self, s, soglia, ora):
+        """Un sorteggio a ogni lettura. Tanti Custode vedono le stesse copie: se uscissero tutti, l'archivio tornerebbe
+        raro. Meno copie ci sono in più, meno è probabile uscire: così escono pochi per volta e poi si fermano."""
+        altri = self.altri_custodi(s, ora)
+        if altri is None:
+            return False
+        di_troppo = (altri + 1 - soglia) / (altri + 1)
+        return self.sorte(f"uscita {s['hash']} {self.a.ultima_lettura()['ts']}") < di_troppo * self.ogni_lettura() / USCITA
 
     def al_sicuro(self, s, ora):
         p = self.fonti.preferenze()

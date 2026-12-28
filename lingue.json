@@ -39,6 +39,8 @@
 "Prima le più piccole, così ce ne stanno di più.": ["First the smallest, so more of them fit.", "先选最小的，这样能放下更多。", "Сначала самые маленькие, чтобы поместилось больше."],
 "Prima quelle che aiutano di più per ogni GB occupato.": ["First the ones that help most for each GB used.", "先选每 GB 帮助最大的。", "Сначала те, что приносят больше пользы на каждый занятый GB."],
 "Resta finché in rete non ci sono {0} altre copie complete per {1} di fila, confermate dai tracker.": ["It stays until there are {0} other complete copies online for {1} in a row, confirmed by the trackers.", "会一直保留，直到网上另有 {0} 份完整副本并连续保持 {1}，且经 tracker 确认。", "Остаётся, пока в сети не наберётся других полных копий: {0}, и так {1} подряд, по данным трекеров."],
+"Poi aspetta ancora un po', per non uscire insieme agli altri Custode.": ["Then it waits a little longer, so as not to leave together with other Custodes.", "之后还会再等一段时间，以免与其他 Custode 同时退出。", "Затем ждёт ещё немного, чтобы не уйти одновременно с другими Custode."],
+"Un po' a sorte, così ogni Custode ne salva di diverse.": ["Partly by chance, so each Custode saves different ones.", "带一点随机，让每个 Custode 保存不同的资料集。", "Отчасти случайно, чтобы каждый Custode сохранял разные архивы."],
 "Resta per sempre.": ["It stays forever.", "永久保留。", "Остаётся навсегда."],
 "Hai ridato {0} su {1}.": ["You have given back {0} of {1}.", "你已回馈 {0}，目标 {1}。", "Вы отдали {0} из {1}."],
 "Se è ancora rara, resta comunque.": ["If it is still rare, it stays anyway.", "如果仍然稀有，还是会保留。", "Если он всё ещё редкий, он останется."],

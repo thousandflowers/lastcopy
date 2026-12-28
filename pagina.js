@@ -78,9 +78,10 @@ function primeScelte() {
   if (quando <= oggi) return T`Prime scelte alla prossima lettura`;
   return T`Prime scelte ${quando.toDateString() === oggi.toDateString() ? T`oggi` : T`domani`} dopo le ${ora(S.prime_scelte_dal)}`;
 }
+const CASO = ' ' + T`Un po' a sorte, così ogni Custode ne salva di diverse.`;
 const PRIMA = { rari: T`Prima quelle con una sola copia, poi le più cercate, finché ci stanno.`, richiesti: T`Prima quelle con più persone in attesa, finché ci stanno.`, numerosi: T`Prima le più piccole, così ce ne stanno di più.`, convenienti: T`Prima quelle che aiutano di più per ogni GB occupato.` };
 const volte = () => S.preferenze.obiettivo.toLocaleString(LOCALE);
-const finoA = t => ({ servono: T`Resta finché in rete non ci sono ${S.preferenze.altre_copie} altre copie complete per ${pl(S.preferenze.giorni_sicuro, 'giorno', 'giorni')} di fila, confermate dai tracker.`, sempre: T`Resta per sempre.`,
+const finoA = t => ({ servono: T`Resta finché in rete non ci sono ${S.preferenze.altre_copie} altre copie complete per ${pl(S.preferenze.giorni_sicuro, 'giorno', 'giorni')} di fila, confermate dai tracker.` + ' ' + T`Poi aspetta ancora un po', per non uscire insieme agli altri Custode.`, sempre: T`Resta per sempre.`,
   obiettivo: `${T`Hai ridato ${G(t.caricati)} su ${G(t.byte * S.preferenze.obiettivo)}.`}${S.preferenze.tieni_rari ? ' ' + T`Se è ancora rara, resta comunque.` : ''}` })[S.preferenze.seed];
 function titolo(v) {
   const di = s => v.filter(t => t.stato === s), nuove = di('nuova').length + di('poi').length, ecc = di('ecc').length;
@@ -88,7 +89,7 @@ function titolo(v) {
   if (S.pausa) return [T`In pausa`, T`Le letture continuano. Download e condivisione sono fermi.`];
   if (S.vpn === 'non attiva') return [T`Download spento`, T`Download e condivisione sono fermi. Ripartono da soli appena il servizio risponde.`];
   if (ecc && !cambiato()) return [pl(ecc, 'raccolta non ci sta', 'raccolte non ci stanno'), T`Scegli se lasciarle o ridare spazio a Custode. Intanto resta tutto sul disco.`];
-  if (nuove) return [pl(nuove, 'raccolta da approvare', 'raccolte da approvare'), PRIMA[S.preferenze.scelta]];
+  if (nuove) return [pl(nuove, 'raccolta da approvare', 'raccolte da approvare'), PRIMA[S.preferenze.scelta] + CASO];
   if (sicura) return [S.preferenze.seed === 'servono' ? T`${sicura.nome} ha abbastanza copie` : T`${sicura.nome} ha raggiunto l'obiettivo`, T`Puoi lasciarla e fare posto a una più rara.`];
   if (S.provvisori && !coda && !S.custoditi.length) return [primeScelte(), T`Queste raccolte sono provvisorie: servono cinque letture in 24 ore.`];
   if (arriva) {
