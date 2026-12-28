@@ -1567,6 +1567,19 @@ class TopicsTest(Base):
         self.assertEqual(probe(themes=["climate"], space=50, mode="whole"), [["little", 1], ["mine", 10]])
         self.assertEqual(probe(themes=["history"], space=1, mode="whole"), [])
 
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_lists_are_short_and_never_hide_what_needs_an_answer(self):
+        with open(os.path.join(HERE, "page.js"), encoding="utf-8") as f:
+            code = f.read()
+        parts = [re.search(p, code, re.S | re.M)[0] for p in (r"^const ROWS = .*?;$", r"^function shorten\(.*?^}$")]
+        rows = [{"id": str(i), "state": s} for i, s in enumerate(["mine"] * 4 + ["arriving", "safe", "mine"])]
+        def probe(n, chosen):
+            js = "".join(parts) + f"console.log(JSON.stringify(shorten({json.dumps(rows)},{n},{json.dumps(chosen)}).map(t=>t.id)))"
+            return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(probe(3, None), ["5", "4", "0"])       # the answer, the download, then the others
+        self.assertEqual(probe(3, "6"), ["5", "4", "0", "6"])   # the open one stays in view
+        self.assertEqual(len(probe(50, None)), 7)
+
 
 class Connections(Base):
     def test_history_keeps_the_hourly_maximum_and_expires(self):

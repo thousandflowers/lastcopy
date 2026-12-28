@@ -4,7 +4,8 @@ const FIELDS = { tot: 'max_total', free: 'min_free', max: 'max_per_torrent' }, M
 const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)');
 // Everything that comes from the sites goes through here before becoming HTML.
 const esc = x => String(x).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const G = b => (b / GB).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + ' GB', wholeGB = b => Math.round(b / GB);
+const inUnits = (x, unit) => `${x.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} ${unit}`;
+const G = b => b && b < GB / 10 ? inUnits(b / 1e6, 'MB') : inUnits(b / GB, 'GB'), wholeGB = b => Math.round(b / GB);
 const sum = (v, f = t => t.size) => v.reduce((s, t) => s + f(t), 0);
 
 let S = null;                                   // the last state sent by the server
@@ -178,7 +179,6 @@ function drawFirst(v) {
   $('#pick').hidden = $('#wait').hidden = $('#more').hidden = !first;
   D.querySelectorAll('[data-first]').forEach(e => { e.hidden = !first; });
   $('.listing').hidden = first && !v.length;
-  $('.heading').hidden = first;
   if (!first) return;
   D.body.classList.toggle('begun', begun());
   const none = way() === 'topics' && !picked.size;
@@ -299,7 +299,7 @@ function countTo(e, x, f) {
     if (p < 1) e._r = requestAnimationFrame(frame);
   })();
 }
-const rowsById = new Map, segments = new Map, list = $('#list'), segs = $('.segs'), bar = $('.bar');
+const rowsById = new Map, segments = new Map, list = $('#list'), queueBox = $('#queueBox'), segs = $('.segs'), bar = $('.bar');
 function createRow(t) {
   const e = D.createElement('div');
   e.dataset.r = t.id;
@@ -341,7 +341,7 @@ function updateRow(e, t, i) {
   if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.link)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
 }
 function animateMoves(change) {
-  const who = [...list.children, ...D.querySelectorAll('.below')].filter(e => !e._gone);
+  const who = [...rowsById.values(), ...D.querySelectorAll('.below')].filter(e => !e._gone);
   const before = new Map(who.map(e => [e, e.getBoundingClientRect().top]));
   who.forEach(e => e._a?.cancel());
   change();
@@ -402,20 +402,48 @@ function drawDisk(v, alive) {
   el.style.left = start + 'px';
   et.style.left = Math.max(0, Math.min(xt * L, start - 12) - et.offsetWidth) + 'px';
 }
-function drawList(v, alive) {
+function drawRows(box, v) {
+  let before = null;
+  v.forEach((t, i) => {
+    let e = rowsById.get(t.id);
+    const isNew = !e;
+    if (isNew) rowsById.set(t.id, e = createRow(t));
+    const place = before ? before.nextElementSibling : box.firstElementChild;
+    if (place !== e) box.insertBefore(e, place);
+    updateRow(e, t, i);
+    before = e;
+    if (isNew && canAnimate()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 60, easing: EASE, fill: 'backwards' });
+  });
+}
+/* Three lists: on the disk, to approve, still to arrive. Each shows a few rows, and the queue starts closed. */
+const inQueue = t => t.state === 'approved' || t.state === 'arriving';
+const LISTS = { list: t => t.mine && !inQueue(t), fresh: t => !t.mine && !inQueue(t), queue: inQueue };
+const ROWS = [5, 10, 25, 50, 100], FIRST_ROWS = { leaving: 0, over: 0, safe: 0, arriving: 1 };
+const extra = { list: 0, fresh: 0, queue: 0 };
+let rowsMax = 10;
+try { rowsMax = ROWS.find(n => n === +localStorage.getItem('rows')) ?? rowsMax; } catch { /* storage is off: the starting value stays */ }
+/* The first n rows: those that need an answer come before the others, then the downloads. The open one is always there. */
+function shorten(v, n, open) {
+  const order = t => FIRST_ROWS[t.state] ?? 2;
+  return [...v].sort((a, b) => order(a) - order(b)).filter((t, i) => i < n || t.id === open);
+}
+function drawList(v) {
+  const first = isFirst(), all = Object.fromEntries(Object.entries(LISTS).map(([k, is]) => [k, v.filter(is)]));
+  const shown = Object.fromEntries(Object.entries(all).map(([k, l]) => [k, k === 'queue' && !queueBox.open ? [] : shorten(l, first ? PEEK : rowsMax + extra[k], st.sel)]));
+  const alive = new Set(Object.values(shown).flat().map(t => t.id));
   animateMoves(() => {
     for (const [id, e] of rowsById) if (!alive.has(id)) { rowsById.delete(id); remove(e); }
-    let before = null;
-    v.forEach((t, i) => {
-      let e = rowsById.get(t.id);
-      const isNew = !e;
-      if (isNew) rowsById.set(t.id, e = createRow(t));
-      const place = before ? before.nextElementSibling : list.firstElementChild;
-      if (place !== e) list.insertBefore(e, place);
-      updateRow(e, t, i);
-      before = e;
-      if (isNew && canAnimate()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 60, easing: EASE, fill: 'backwards' });
-    });
+    for (const [k, l] of Object.entries(shown)) drawRows($('#' + k), l);
+    for (const [k, l] of Object.entries(all)) {
+      const b = $(`[data-rows=${k}]`), left = l.length - shown[k].length;
+      b.hidden = first || (left <= 0 && !extra[k]);
+      b.textContent = left > 0 ? T`Show ${Math.min(rowsMax, left)} more` : T`Show fewer`;
+    }
+    $('#freshName').hidden = first || !all.fresh.length || !all.list.length;
+    queueBox.hidden = !all.queue.length;
+    $('.heading').hidden = first || (v.length > 0 && all.queue.length === v.length);
+    $('#queueCount').textContent = `${all.queue.length}, ${G(sum(all.queue))}`;
+    $('#rowsLabel').hidden = first || Object.values(all).every(l => l.length <= ROWS[0]);
     const empty = list.querySelector('.empty');
     if (!v.length && !empty) list.insertAdjacentHTML('beforeend', '<p class="empty">' + T`No archive fits in this space` + '</p>');
     else if (v.length) empty?.remove();
@@ -524,6 +552,15 @@ const RULES = [
     ['safe_days', T`For how long`, T`Days in a row with those copies`, T`days`], ['min_keep_days', T`Keep it at least`, T`Before proposing to let it go`, T`days`],
     ['max_stall_days', T`Give up after`, T`If a download makes no progress`, T`days`], ['reading_hours', T`Check the sources every`, T`More often, fresher data`, T`h`, [3, 6, 12]],
     ['verify_days', T`Check the files every`, T`0 means never`, T`days`]]]];
+queueBox.addEventListener('toggle', draw);
+queueBox.querySelector('summary').insertAdjacentHTML('beforeend', ARROW);
+$('#rowsMax').innerHTML = ROWS.map(n => `<option${n === rowsMax ? ' selected' : ''}>${n}</option>`).join('');
+$('#rowsMax').addEventListener('change', e => {
+  e.stopPropagation();
+  rowsMax = +e.target.value; Object.keys(extra).forEach(k => { extra[k] = 0; });
+  try { localStorage.setItem('rows', rowsMax); } catch { /* it lasts until the page is closed */ }
+  draw();
+});
 /* On a computer the list of sources is always open. */
 const phone = matchMedia('(max-width:860px)'), foldSources = () => { $('#fold').open = !phone.matches; };
 $('#fold summary').insertAdjacentHTML('beforeend', ARROW); phone.addEventListener('change', foldSources); foldSources();
@@ -618,8 +655,7 @@ function draw() {
   $('#disk').hidden = dead;
   if (!dead) { const w = v.filter(t => !t.link); legend(w); drawDisk(w, new Set(w.map(t => t.id))); }
   drawFirst(v); drawPicks(); drawImpact();
-  const shown = isFirst() ? v.slice(0, PEEK) : v;
-  drawList(shown, new Set(shown.map(t => t.id)));
+  drawList(v);
   drawBelow();
   drawPreferences();
   drawSaveBar(v);
@@ -730,11 +766,12 @@ D.addEventListener('click', e => {
   else if ('revert' in d) { const f = toast; hush(); f?.(); }
   else if ('next' in d) {
     const m = nextMove();
-    if (m?.open) st.sel = m.open; else if (m?.tot) { st.tot = m.tot; st.max = m.max; }
+    if (m?.open) { st.sel = m.open; queueBox.open ||= entries().some(t => t.id === m.open && inQueue(t)); } else if (m?.tot) { st.tot = m.tot; st.max = m.max; }
     draw();
     if (m?.open) rowsById.get(m.open)?.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
     return;
   } else if ('more' in d) st.more = !st.more;
+  else if (d.rows) extra[d.rows] = b.textContent === T`Show fewer` ? 0 : extra[d.rows] + rowsMax;
   else if ('rejected' in d) st.rejectedList = !st.rejectedList;
   else if ('pause' in d) { const action = S.paused ? 'resume' : 'pause'; S = { ...S, paused: !S.paused }; send({ action }); }
   else if ('save' in d) {
@@ -747,6 +784,7 @@ D.addEventListener('click', e => {
     const id = d.go || d.s;
     if (inside.get(id) && !inside.get(id).files) inside.delete(id);  // opening it again asks again
     st.conf = null; st.sel = st.sel === id && !d.s ? null : id;
+    if (d.s && entries().some(t => t.id === id && inQueue(t))) queueBox.open = true;
     draw();
     if (d.s) rowsById.get(id)?.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
     return;

@@ -2,6 +2,12 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## 0.7.1
+
+- **Shorter lists on the page.** What is already downloaded is always in view. What is downloading or waiting is in the queue, which starts closed. Each list shows 10 rows, then "Show more". You choose how many, from 5 to 100: the browser remembers it.
+- Archives that need an answer from you come first.
+- Small archives show their size in MB instead of "0 GB".
+
 ## 0.7.0
 
 - **Files you already have.** One of your disks may already hold a rare archive. Press Search next to a disk, and Lastcopy finds the archives that are identical to a rare torrent, also if you renamed the files. Then you choose: share them from where they are, or copy them to Lastcopy's disk. Your files are only read: never moved, changed or deleted.
