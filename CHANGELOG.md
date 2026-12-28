@@ -2,6 +2,12 @@
 
 Le versioni sono i tag della repo. Qui trovi soprattutto ciò che cambia nel comportamento: regole, valori di partenza e cose da fare quando aggiorni.
 
+## 0.1.1
+
+- Per aggiornare basta `sudo custode-aggiorna`: installa l'ultima versione, controlla che funzioni e, se non parte, rimette quella di prima. Regole e valori di partenza non cambiano.
+- Per arrivare a questa versione dalla 0.1.0 serve ancora `git pull` e `sudo sh installa.sh`, un'ultima volta.
+- La disinstallazione toglie anche i comandi `custode-chiave` e `custode-aggiorna`.
+
 ## 0.1.0
 
 La prima versione numerata.

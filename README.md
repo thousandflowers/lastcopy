@@ -125,7 +125,13 @@ sudo grep password /etc/custode/segreti.conf
 
 Infine apri l'indirizzo che lo script stampa alla fine. Le prime proposte arrivano dopo circa un giorno di letture.
 
-Per aggiornare: `git pull`, leggi in [CHANGELOG.md](CHANGELOG.md) cosa cambia nelle regole, poi di nuovo `sudo sh installa.sh`. Configurazione, password e archivi restano, e lo storico viene copiato prima del cambio.
+### Aggiornare
+
+```sh
+sudo custode-aggiorna
+```
+
+Scarica l'ultima versione, la installa e controlla che funzioni. Se non parte, rimette da solo quella di prima. Configurazione, password e archivi restano. Cosa cambia è scritto in [CHANGELOG.md](CHANGELOG.md).
 
 ### Facoltativo
 
@@ -225,6 +231,7 @@ Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è 
 | `config.py` | Legge e controlla `custode.conf` e `segreti.conf` |
 | `chiave.py` | Il comando `custode-chiave`, per l'account Academic Torrents |
 | `custode-vpn.conf`, `custode-letture.conf` | Il blocco della VPN, usato solo se la imposti |
+| `aggiorna.sh` | Il comando `custode-aggiorna` |
 | `prepara.py` | Per `installa.sh`: legge `[casa]` e prepara servizi e firewall |
 | `riempitivi.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
 

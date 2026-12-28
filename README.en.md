@@ -127,7 +127,13 @@ sudo grep password /etc/custode/segreti.conf
 
 Then open the address the script prints at the end. The first proposals arrive after about a day of readings.
 
-To update: `git pull`, read what changes in the rules in [CHANGELOG.md](CHANGELOG.md) (in Italian), then `sudo sh installa.sh` again. Settings, password and archives stay, and the history is backed up before the change.
+### Updating
+
+```sh
+sudo custode-aggiorna
+```
+
+It downloads the latest version, installs it and checks that it works. If it does not start, it puts the previous one back by itself. Settings, password and archives stay. What changes is listed in [CHANGELOG.md](CHANGELOG.md) (in Italian).
 
 ### Optional
 
@@ -226,6 +232,7 @@ There are two separate services: `custode` decides and shows the page, `custode-
 | `config.py` | Reads and checks `custode.conf` and `segreti.conf` |
 | `chiave.py` | The `custode-chiave` command, for the Academic Torrents account |
 | `custode-vpn.conf`, `custode-letture.conf` | The VPN block, used only if you set one |
+| `aggiorna.sh` | The `custode-aggiorna` command |
 | `prepara.py` | For `installa.sh`: reads `[casa]` and prepares services and firewall |
 | `riempitivi.py` | Recovers the space used by all-zero files in some torrents |
 

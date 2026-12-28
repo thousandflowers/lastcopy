@@ -4,7 +4,7 @@ import ipaddress
 import re
 from dataclasses import dataclass
 
-VERSIONE = "0.1.0"  # la stessa del tag e di CHANGELOG.md
+VERSIONE = "0.1.1"  # la stessa del tag e di CHANGELOG.md
 GB = 10**9
 LIBERI_ALMENO = 10  # GB: sotto, il disco dei film rischia di riempirsi
 
