@@ -27,7 +27,7 @@ funziona() {
 # Tutto in una funzione: installa.sh sostituisce questo file mentre gira.
 principale() {
   [ "$(id -u)" = 0 ] || { echo "Serve sudo: sudo custode-aggiorna"; exit 1; }
-  [ -e "$ADESSO/installa.sh" ] || { echo "Custode non è installato, o è più vecchio della 0.1.1: usa installa.sh."; exit 1; }
+  [ -e "$ADESSO/installa.sh" ] || { echo "Custode non è installato, o è più vecchio della 0.2.0: usa installa.sh."; exit 1; }
   LAVORO=$(mktemp -d)
   trap 'rm -rf "$LAVORO"' EXIT
   mkdir "$LAVORO/nuova"

@@ -6,7 +6,7 @@ Custode ("caretaker" in Italian) keeps public archives alive when they are at ri
 
 It runs on a Raspberry Pi 3B, in Python, with no libraries to install. You control it from a web page that is only visible on your home network.
 
-The web page, the settings and the code are in Italian. This file explains the Italian names you need. Issues and pull requests in English are welcome.
+The web page is also in English. The settings file, the terminal messages and the code are in Italian: this file explains the names you need. Issues and pull requests in English are welcome.
 
 ![The Custode page: used space, archives in care, and complete copies of each one](immagini/pagina.png)
 
@@ -24,16 +24,16 @@ These are the starting values. You can change them from the page.
 
 You choose this on the page, even source by source:
 
-- **Più rari** (rarest, the default): torrents with a single copy first, then those with more people waiting. If tied, the smallest.
-- **Più richiesti** (most wanted): more people waiting first.
-- **Più numerosi** (most items): smallest first.
-- **Più utili per GB** (most useful per GB): weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
+- **Rarest** (the default): torrents with a single copy first, then those with more people waiting. If tied, the smallest.
+- **Most wanted**: more people waiting first.
+- **Most archives**: smallest first.
+- **Most useful per GB**: weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
 
 ### How long it shares
 
-- **Finché servono** (while needed, the default): until the archive is safe, as in step 5.
-- **Per sempre** (forever): it never proposes letting it go.
-- **Fino a un obiettivo** (up to a target): until it has given back its size a certain number of times. By default it still keeps archives that are rare.
+- **While needed** (the default): until the archive is safe, as in step 5.
+- **Forever**: it never proposes letting it go.
+- **Up to a target**: until it has given back its size a certain number of times. By default it still keeps archives that are rare.
 
 ### When it alerts you
 
@@ -71,6 +71,12 @@ As of December 2026 there are 820 sources. You can search them by word, topic or
 **Only add content you have the right to share.** Custode cannot check this, and whoever shares a torrent is responsible for it.
 
 ![Searching the sources for "clima" (climate), with topic filters](immagini/fonti.png)
+
+### Languages
+
+The page is available in Italian, English, Chinese and Russian. You choose the language at the top, and each browser remembers its own. Phone alerts have a separate setting, **Language of the alerts**, and start in Italian. Messages in the terminal and archive names are not translated.
+
+The English, Chinese and Russian translations were made with the help of AI: if a sentence sounds wrong, correct it in `lingue.json`. To add a language you need one more column in that file, and an entry in `lingua.js`, in `lingue.py` and in the alert setting in `pagina.html`.
 
 ### Adopt an archive
 
@@ -138,7 +144,7 @@ It downloads the latest version, installs it and checks that it works. If it doe
 ### Optional
 
 - **Academic Torrents account:** `sudo custode-chiave` asks for your API key, tests it and saves it. The torrents in care then show as hosted by your account.
-- **Phone alerts:** in `/etc/custode/segreti.conf`, `canale_ntfy` is the channel to follow in the [ntfy](https://ntfy.sh) app. Alerts are fixed sentences in Italian, without archive names.
+- **Phone alerts:** in `/etc/custode/segreti.conf`, `canale_ntfy` is the channel to follow in the [ntfy](https://ntfy.sh) app. Alerts are fixed sentences without archive names. You choose their language on the page.
 
 ### Being reachable from outside
 
@@ -150,7 +156,7 @@ With the port closed, Custode only shares with the people it contacts. With the 
 
 If you changed `porta_torrent`, use that number.
 
-The page shows the result under **Raggiungibile da fuori** (reachable from outside). The check runs twice a day through the Transmission project's service, which sees your IP address in order to test the port, or the VPN's address if you use one. You can turn it on and off from the page: it starts on without a VPN, and off with a VPN. If IPv4 stays closed even with the port open, your provider probably uses a shared address (CGNAT). In that case, rely on IPv6.
+The page shows the result under **Reachable from outside**. The check runs twice a day through the Transmission project's service, which sees your IP address in order to test the port, or the VPN's address if you use one. You can turn it on and off from the page: it starts on without a VPN, and off with a VPN. If IPv4 stays closed even with the port open, your provider probably uses a shared address (CGNAT). In that case, rely on IPv6.
 
 ### Using a VPN
 
@@ -227,6 +233,7 @@ There are two separate services: `custode` decides and shows the page, `custode-
 | `archivio.py` | History and choices, in SQLite |
 | `web.py`, `stato.py` | The page's server and the data it shows |
 | `pagina.*`, `adotta.*` | The two pages |
+| `lingue.json`, `lingua.js`, `lingue.py` | The translations of the page and the alerts |
 | `disco.py` | Checks that the disk is healthy |
 | `copia.py` | The nightly copy of the history |
 | `config.py` | Reads and checks `custode.conf` and `segreti.conf` |

@@ -9,6 +9,7 @@ import argomenti
 import siti
 from academic import PREFISSO
 from config import GB, ConfigErrata
+from lingue import LINGUE
 
 SCELTE = ("rari", "richiesti", "numerosi", "convenienti")
 SEED = ("servono", "sempre", "obiettivo")
@@ -20,7 +21,7 @@ NUMERI = {"upload_giorno": (None, 10, 100_000), "upload_notte": (None, 10, 100_0
           "ricontrollo": (30, 0, 365)}
 DI_CONF = ("upload_giorno", "upload_notte", "notte_da", "notte_a", "peer_massimi")
 PARTENZA = {"scelta": "rari", "seed": "servono", "obiettivo": 2.0, "tieni_rari": True, "automatico": None, "controlla_porta": None,
-            "avvisi": True, **{k: v[0] for k, v in NUMERI.items()}}
+            "avvisi": True, "lingua": "it", **{k: v[0] for k, v in NUMERI.items()}}
 OBIETTIVO_MASSIMO = 100
 CATALOGO_OGNI = 7 * 86400
 LINK = re.compile(r"(?:https?://)?(?:www\.)?(academictorrents\.com/collection|sciop\.net/datasets)/([\w.&-]{1,150}?)"
@@ -54,7 +55,7 @@ class Fonti:
     def salva_preferenze(self, d):
         """d arriva dalla pagina, tutto testo. Cambia solo le voci presenti."""
         nuove = {}
-        for k, ammesse in (("scelta", SCELTE), ("seed", SEED)):
+        for k, ammesse in (("scelta", SCELTE), ("seed", SEED), ("lingua", LINGUE)):
             if k in d:
                 if d[k] not in ammesse:
                     raise ConfigErrata("modalità sconosciuta")
@@ -88,7 +89,7 @@ class Fonti:
 
     def torna_alla_partenza(self):
         prima = self.preferenze()
-        self.a.annota("preferenze", "{}")
+        self.a.annota("preferenze", json.dumps({"lingua": prima["lingua"]}))
         self._riconta_se_serve(prima)
 
     # ---------- fonti accese ----------

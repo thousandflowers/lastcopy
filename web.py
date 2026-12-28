@@ -14,6 +14,7 @@ import stato
 from argomenti import ARGOMENTI
 from cervello import MOTIVI_NO
 from config import ConfigErrata
+from lingue import PAROLE
 
 log = logging.getLogger("custode")
 CORPO_MASSIMO = 16384  # "Approva tutte" manda tutti gli id insieme
@@ -21,6 +22,7 @@ QUI = os.path.dirname(os.path.abspath(__file__))
 PAGINA = ("pagina.html", "text/html; charset=utf-8")
 FILE = {"/": PAGINA, "/comando": PAGINA, "/pagina.js": ("pagina.js", "text/javascript; charset=utf-8"),
         "/adotta": ("adotta.html", "text/html; charset=utf-8"), "/adotta.js": ("adotta.js", "text/javascript; charset=utf-8"),
+        "/lingua.js": ("lingua.js", "text/javascript; charset=utf-8"),
         "/carattere.woff2": ("carattere.woff2", "font/woff2")}
 JSON = "application/json; charset=utf-8"
 
@@ -86,6 +88,8 @@ def crea_server(indirizzo, cervello, password, reti):
             nome, tipo = FILE[percorso]
             with open(os.path.join(QUI, nome), "rb") as f:
                 dati = f.read()
+            if nome == "lingua.js":
+                dati = f"const PAROLE = {json.dumps(PAROLE, ensure_ascii=False)};\n".encode() + dati
             # Il carattere non cambia mai: il browser se lo tiene.
             tieni = {"Cache_Control": "max-age=31536000"} if tipo == "font/woff2" else {}
             self._rispondi(200, dati, tipo, **tieni)
