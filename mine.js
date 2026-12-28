@@ -4,7 +4,7 @@ let M = null, here = null, sending = null, asked = 0;
 const JUNK = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|\._[^/]*)$|(^|\/)\.pad\/|_____padding_file_/i;
 const box = $('#mineBody'), picker = $('#mineFolder');
 const copiesText = n => n ? pl(n, 'copy', 'copies') : T`No complete copies online: yours may be the last one`;
-const mineRow = (name, below, acts) => `<div class="field"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="mineActs">${acts}</span></div>`;
+const mineRow = (name, below, acts, cls = '') => `<div class="field ${cls}"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="mineActs">${acts}</span></div>`;
 const mineButton = (what, value, text, cls = 'b') => `<button class="${cls}" data-${what}="${esc(value)}">${text}</button>`;
 const part = (done, size) => Math.min(99, Math.floor(100 * done / size));
 
@@ -19,18 +19,18 @@ function drawMine() {
   if (!M) return;
   const s = M.search, busy = s && !s.done;
   const jobs = M.jobs.map(j => mineRow(esc(j.name), `${jobText(j)}${j.from ? ` <span class="path">${esc(j.from)}</span>` : ''}`,
-    `${G(j.size)} ${j.step === 'ok' || j.step === 'bad' ? mineButton('minedone', j.id, T`OK`) : j.step === 'upload' && sending?.id !== j.id ? mineButton('minedone', j.id, T`Cancel`, 'bq') : ''}`));
+    `${sizeText(j.size)} ${j.step === 'ok' || j.step === 'bad' ? mineButton('minedone', j.id, T`OK`) : j.step === 'upload' && sending?.id !== j.id ? mineButton('minedone', j.id, T`Cancel`, 'bq') : ''}`, 'wide'));
   const disks = M.disks.map(d => mineRow(esc(d.path), busy && s.path === d.path ? T`Looking: ${pl(s.files, 'file', 'files')} so far` : G(d.size),
     busy ? (s.path === d.path ? mineButton('minestop', '1', T`Stop`, 'bq') : '') : mineButton('minelook', d.path, T`Search`)));
   const found = (s?.found ?? []).map(f => mineRow(esc(f.name), `${copiesText(f.seeders)} <span class="path">${esc(f.path)}</span>`,
-    `${G(f.size)} ${mineButton('minelink', f.id, T`Use from here`)}${mineButton('minecopy', f.id, T`Copy to Lastcopy`)}`));
-  const nothing = s?.done && !s.found.length ? `<p class="m">${T`Nothing rare in ${esc(s.path)}: ${pl(s.files, 'file', 'files')} compared.`}</p>` : '';
-  const closed = s?.done && s.unreadable ? `<p class="m">${T`${s.unreadable} folders or files could not be read: Lastcopy has no permission.`}</p>` : '';
+    `${sizeText(f.size)} ${mineButton('minelink', f.id, T`Use from here`)}${mineButton('minecopy', f.id, T`Copy to Lastcopy`)}`, 'wide'));
+  const nothing = s?.done && s.nothing ? `<p class="m">${T`Nothing rare in ${esc(s.path)}: ${pl(s.files, 'file', 'files')} compared.`}</p>` : '';
+  const closed = s?.done && s.unreadable ? `<p class="m">${T`Folders or files Lastcopy has no permission to read: ${s.unreadable}`}</p>` : '';
   const mineHere = !here ? '' : here.wait ? `<p class="m">${T`Comparing ${pl(here.files, 'file', 'files')}`}</p>`
     : here.found.length ? here.found.filter(f => !M.jobs.some(j => j.id === f.id && j.step !== 'upload')).map(f => mineRow(esc(f.name), `${copiesText(f.seeders)} <span class="path">${esc(f.root)}</span>`,
-      `${G(f.size)} ${sending ? '' : mineButton('minesend', f.id, T`Send to Lastcopy`)}`)).join('')
+      `${sizeText(f.size)} ${sending ? '' : mineButton('minesend', f.id, T`Send to Lastcopy`)}`, 'wide')).join('')
     : `<p class="m">${here.problem ? T`Lastcopy is not responding` : T`Nothing rare in that folder: ${pl(here.files, 'file', 'files')} compared.`}</p>`;
-  setText(box, jobs.join('') + disks.join('') + found.join('') + (found.length ? `<p class="m">${T`Use from here: nothing is moved, the disk must stay connected. Copy: it takes space, then you can unplug the disk or delete the original.`}</p>` : '') + nothing + closed);
+  setText(box, jobs.join('') + found.join('') + (found.length ? `<p class="m">${T`Use from here: nothing is moved, the disk must stay connected. Copy: it takes space, then you can unplug the disk or delete the original.`}</p>` : '') + disks.join('') + nothing + closed);
   setText($('#mineHere'), mineHere);
   $('#mineChoose').disabled = !!sending || !!here?.wait;
 }

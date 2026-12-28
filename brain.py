@@ -3,6 +3,7 @@ import hashlib
 import http.client
 import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -142,6 +143,10 @@ class Brain:
     def links(self):
         """{hash: place} of the archives shared from the user's own files: they take none of Lastcopy's space."""
         return {r["key"][5:]: r["value"] for r in self.store.rows("SELECT * FROM notes WHERE key LIKE 'link:%'")}
+
+    def absent(self):
+        """Those whose files are not there now: the disk is unplugged. Transmission notices only when somebody asks for them."""
+        return {h for h, place in self.links().items() if not os.path.exists(place)}
 
     def jobs(self):
         """{hash: job} of the user's files being copied or checked, see mine.py."""
@@ -409,9 +414,9 @@ class Brain:
             low_space = fault or free < self.conf.min_free + (GB if was_low else 0)
             if ready:
                 try:
-                    links, kept = self.links(), self.store.choices("kept")
+                    links, absent, kept = self.links(), self.absent(), self.store.choices("kept")
                     self.engine.stop(download=low_space, everything=fault or self.is_paused(),
-                                     stopped=[s["hash"] for s in kept if s["paused"] or (s["hash"] in links and s["missing"])],
+                                     stopped=[s["hash"] for s in kept if s["paused"] or s["hash"] in absent or (s["hash"] in links and s["missing"])],
                                      leave=[h for h, j in self.jobs().items() if j["step"] in ("files", "check")]
                                      + [s["hash"] for s in kept if s["hash"] in links and s["verifying"]])
                     self.engine.limits(self.conf.upload_kbs(time.localtime(now).tm_hour), self.conf.max_peers,
@@ -475,11 +480,14 @@ class Brain:
         if not self.conf.night(time.localtime(now).tm_hour):  # it can keep the disk busy for hours
             return
         every = self.sources.preferences()["verify_days"] * DAY
-        due = [s for s in kept if every and s["completed"] and not s["paused"] and s["missing"] == 0 and s["hash"] in state
-               and now - max(s["completed"], s["verified_at"] or 0) >= (every if s["verified_at"] else min(every, DAY))]
+        links, absent = self.links(), self.absent()
+        # The user may put a changed file back: those are checked again every night.
+        due = [s for s in kept if every and s["completed"] and not s["paused"] and s["hash"] in state and s["hash"] not in absent
+               and (s["missing"] == 0 or s["hash"] in links)
+               and now - max(s["completed"], s["verified_at"] or 0) >= (every if s["verified_at"] and not s["missing"] else min(every, DAY))]
         if due:
             s = min(due, key=lambda s: max(s["completed"], s["verified_at"] or 0))
-            if s["hash"] in self.links():  # stopped, or it could start writing over the user's files
+            if s["hash"] in links:  # stopped, or it could start writing over the user's files
                 self.engine.hold(s["hash"])
             self.engine.verify(s["hash"])
             self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
@@ -502,14 +510,13 @@ class Brain:
         """If the power goes out, Transmission can forget a torrent. It verifies the files already on the disk by itself."""
         if now < self._restore_after:
             return
-        state = self.engine.state()
+        state, absent = self.engine.state(), self.absent()
         for s in self.store.choices("kept"):
-            if s["hash"] in state or s["paused"]:
+            if s["hash"] in state or s["paused"] or s["hash"] in absent:
                 continue
             try:
                 if s["hash"] in self.links():
                     self.engine.add(s, paused=True)
-                    self.engine.never_download(s["hash"])
                     self.engine.verify(s["hash"])
                     self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
                 else:

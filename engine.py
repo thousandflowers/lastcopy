@@ -151,7 +151,7 @@ class Transmission:
 
     def _torrents(self):
         return self._ask("torrent-get", fields=["hashString", "leftUntilDone", "sizeWhenDone", "uploadedEver",
-                                                "rateDownload", "status", "peersConnected", "metadataPercentComplete", "error"])["torrents"]
+                                                "rateDownload", "status", "peersConnected", "metadataPercentComplete"])["torrents"]
 
     def ready(self):
         if self.vpn and not os.path.exists(f"/sys/class/net/{self.vpn}"):
@@ -184,7 +184,6 @@ class Transmission:
         return {t["hashString"]: {"missing": None if self._no_listing(t) else t["leftUntilDone"], "uploaded": t["uploadedEver"],
                                   "speed": t["rateDownload"], "total": t["sizeWhenDone"],
                                   "verifying": t["status"] in (1, 2),
-                                  "lost": t.get("error") == 3,  # it does not find the files
                                   "peer": t["peersConnected"]} for t in self._torrents()}
 
     def files(self, hash_):
@@ -216,10 +215,6 @@ class Transmission:
                     name = r["host"].split("//")[-1].rsplit(":", 1)[0]  # the same tracker can have several ports
                     seen[name] = max(seen.get(name, 0), r["seederCount"])
         return sorted(seen.values())
-
-    def never_download(self, hash_):
-        """For the user's own files: if one changes, nothing may be written over it."""
-        self._ask("torrent-set", ids=[hash_], downloadLimited=True, downloadLimit=0)
 
     def hold(self, hash_):
         self._ask("torrent-stop", ids=[hash_])

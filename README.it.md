@@ -98,6 +98,19 @@ La pagina è in italiano, inglese, cinese e russo. La lingua si sceglie in alto,
 
 Le traduzioni inglese, cinese e russa sono fatte con l'aiuto dell'intelligenza artificiale: se una frase suona male, correggila in `languages.json`. Per aggiungere una lingua serve una colonna in più in quel file, e una voce in `language.js`, in `languages.py` e nella scelta degli avvisi in `page.html`.
 
+### File che hai già
+
+Forse l'archivio raro è già su uno dei tuoi dischi. In **File che hai già**, in fondo alla pagina, premi Cerca accanto a un disco. Lastcopy cerca file e cartelle che pesano esattamente quanto un torrent raro, ne confronta il contenuto e mostra quelli giusti. Per ognuno scegli tu:
+
+- **Usa da qui:** niente viene spostato e non occupa altro spazio, ma il disco deve restare collegato.
+- **Copia su Lastcopy:** copia l'archivio sul suo disco e controlla ogni file. Poi puoi staccare il disco, o cancellare l'originale.
+
+Se il disco è collegato al computer, usa **Scegli una cartella**: il confronto avviene nel browser, che invia solo gli archivi scelti da te. I nomi dei tuoi file non lasciano mai il computer.
+
+I tuoi file vengono solo letti. Prima di condividere, tutto viene confrontato con il torrent, e ciò che non è identico viene scartato. La ricerca riguarda solo le fonti che hai acceso.
+
+Un disco USB collegato al Raspberry viene montato da solo, in sola lettura, a meno che qualcos'altro non lo usi già. Funziona con ext4, exFAT, FAT, NTFS, XFS, Btrfs e HFS+. Un disco del Mac in APFS va collegato al Mac: poi usa Scegli una cartella.
+
 ### Adotta un archivio
 
 La pagina `/adopt` fa tre domande (cosa ti interessa, quanto spazio hai, come vuoi aiutare) e propone fino a tre archivi. Chi non ha Lastcopy può aprire il sito originale e condividere il torrent con un programma qualsiasi.
@@ -183,6 +196,7 @@ Le impostazioni sono in `config/lastcopy.conf`, accanto a `compose.yaml`. Cosa c
 
 - **Aggiornare:** `docker compose pull && docker compose up -d`. Se qualcosa va storto non torna indietro da solo: per farlo, scrivi la versione precedente al posto di `latest`.
 - **Riavviare:** dove qui c'è scritto `systemctl restart lastcopy`, usa `docker restart lastcopy`. Fallo anche dopo aver staccato e riattaccato il disco.
+- **File che hai già:** aggiungi a `compose.yaml` una riga per ogni disco, per esempio `- /percorso/del/disco:/disks/foto:ro`. `ro` significa che si può solo leggere.
 - **Account Academic Torrents:** `docker exec -it lastcopy lastcopy-key`
 - **VPN:** non c'è. Se la imposti Lastcopy non parte, piuttosto che condividere senza protezione.
 - **Firewall:** non viene toccato. Se ne hai uno, apri la porta 8100 solo alla rete di casa.
@@ -277,7 +291,7 @@ Se segnali un problema, scrivi la versione: `journalctl -u lastcopy | grep "Last
 - **Senza VPN, in partenza.** Come con ogni torrent, chi partecipa vede il tuo indirizzo IP. Si può [usare una VPN](#usare-una-vpn).
 - La pagina risponde solo alla rete di casa. Guardare è libero, ogni modifica chiede la password.
 - La pagina usa HTTP, non HTTPS: non esporla su internet.
-- Il servizio che decide può solo leggere il disco. Quello che scarica scrive solo nella cartella `lastcopy` del disco.
+- I due servizi possono scrivere solo nella cartella `lastcopy` del disco. I dischi USB che Lastcopy monta da solo sono in sola lettura per tutti.
 - Password e chiavi stanno solo in `/etc/lastcopy/secrets.conf`, fuori dalla repo.
 
 ## Com'è fatto
@@ -296,6 +310,8 @@ Due servizi separati: `lastcopy` decide e mostra la pagina, `lastcopy-download` 
 | `web.py`, `state.py` | Server della pagina e dati che mostra |
 | `page.*`, `adopt.*` | Le due pagine |
 | `languages.json`, `language.js`, `languages.py` | Le traduzioni della pagina e degli avvisi |
+| `mine.py`, `mine.js` | Trova gli archivi rari tra i file che hai già |
+| `plug.sh`, `lastcopy-disk@.service`, `99-lastcopy.rules` | Montano in sola lettura un disco USB quando lo colleghi |
 | `disk.py` | Controlla che il disco stia bene |
 | `backup.py` | La copia notturna dello storico |
 | `config.py` | Legge e controlla `lastcopy.conf` e `secrets.conf` |

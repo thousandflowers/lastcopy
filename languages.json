@@ -525,7 +525,7 @@
 "Send to Lastcopy": ["Invia a Lastcopy", "发送到 Lastcopy", "Отправить в Lastcopy"],
 "Nothing rare in {0}: {1} compared.": ["Niente di raro in {0}: confrontati {1}.", "{0} 中没有稀有内容：已比对 {1}。", "В {0} ничего редкого: сравнено {1}."],
 "Nothing rare in that folder: {0} compared.": ["Niente di raro in quella cartella: confrontati {0}.", "该文件夹中没有稀有内容：已比对 {0}。", "В этой папке ничего редкого: сравнено {0}."],
-"{0} folders or files could not be read: Lastcopy has no permission.": ["Cartelle o file che non ho potuto leggere: {0}. Lastcopy non ha il permesso.", "有 {0} 个文件夹或文件无法读取：Lastcopy 没有权限。", "Не удалось прочитать папок или файлов: {0}. У Lastcopy нет прав."],
+"Folders or files Lastcopy has no permission to read: {0}": ["Cartelle o file che Lastcopy non ha il permesso di leggere: {0}", "Lastcopy 无权读取的文件夹或文件：{0}", "Папки или файлы, которые Lastcopy не может прочитать: {0}"],
 "Comparing {0}": ["Confronto {0}", "正在比对 {0}", "Сравниваю {0}"],
 "Use from here: nothing is moved, the disk must stay connected. Copy: it takes space, then you can unplug the disk or delete the original.": ["Usa da qui: niente viene spostato, ma il disco deve restare collegato. Copia: occupa spazio, poi puoi staccare il disco o cancellare l'originale.", "就地使用：不移动任何内容，但硬盘必须保持连接。复制：会占用空间，之后可以拔下硬盘或删除原文件。", "Использовать отсюда: ничего не перемещается, но диск должен оставаться подключённым. Скопировать: займёт место, зато потом диск можно отключить или удалить оригинал."],
 "Sending stopped. Choose the same folder again to go on.": ["Invio interrotto. Scegli di nuovo la stessa cartella per continuare.", "发送已停止。再次选择同一文件夹即可继续。", "Отправка остановлена. Чтобы продолжить, выберите ту же папку ещё раз."],

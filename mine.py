@@ -19,7 +19,7 @@ from engine import EngineError
 
 log = logging.getLogger("lastcopy")
 PLACES = ("/mnt/", "/media/", "/srv/", "/run/media/", "/disks/")  # what the services can see, as in config.py
-JUNK = re.compile(r"^(\.DS_Store|Thumbs\.db|desktop\.ini|\._.*)$", re.I)  # systems add them by themselves
+JUNK = re.compile(r"^(lost\+found|\.DS_Store|Thumbs\.db|desktop\.ini|\._.*)$", re.I)  # systems add them by themselves
 CHUNK, DELAY, RETRY = 1 << 20, 1.5, 60
 WORKING = ("files", "check")
 NOT_READ = (EngineError, OSError, ValueError, http.client.HTTPException)
@@ -418,7 +418,6 @@ class Mine:
         now, a = time.time(), self.brain.store
         with self.brain.lock:
             if job["way"] == "link":
-                self.brain.engine.never_download(hash_)
                 a.set_note("link:" + hash_, job["from"])
             a.write("INSERT OR REPLACE INTO choices(hash,state,position,reason,proposed_at,since,completed,missing,verified_at,notified) "
                     "VALUES(?,'kept',0,'',?,?,?,0,?,1)", hash_, now, now, now, now)
@@ -436,5 +435,5 @@ class Mine:
     def state(self):
         s, jobs = self.search, self.jobs()
         return {"disks": [{"path": p, "size": b} for p, b in self.places()],
-                "search": s and {**s, "found": [f for f in s["found"] if f["id"] not in jobs]},
+                "search": s and {**s, "nothing": not s["found"], "found": [f for f in s["found"] if f["id"] not in jobs]},
                 "jobs": [{"id": h, **j, "done": self._progress.get(h, 0)} for h, j in jobs.items()]}

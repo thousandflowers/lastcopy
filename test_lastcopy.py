@@ -92,9 +92,6 @@ class FakeEngine:
     def hold(self, h):
         self.held = h
 
-    def never_download(self, h):
-        self.no_download = h
-
     def limits(self, kbs, peer, download=0):
         self.limits_set, self.down = (kbs, peer), download
 
@@ -401,7 +398,7 @@ class SwingingSeeders(Base):
     def test_live_progress(self):
         now = self.keep()
         self.m.inside["a"].update(missing=GB // 4, speed=5)
-        self.assertEqual(state.progress(self.brain)["torrent"], {"a": {"missing": GB // 4, "speed": 5, "lost": False, "peer": 0}})
+        self.assertEqual(state.progress(self.brain)["torrent"], {"a": {"missing": GB // 4, "speed": 5, "peer": 0}})
         self.assertEqual(state.build(self.brain, now)["kept"][0]["missing"], GB // 4)
         self.m.state = lambda: (_ for _ in ()).throw(EngineError("down"))
         self.assertEqual(state.progress(self.brain)["torrent"], {})
@@ -645,7 +642,7 @@ class FilesYouHave(Base):
         self.mine.use(self.h, "link")
         self.assertTrue(self.work())
         self.assertEqual(os.readlink(f"{self.folder}/{self.h}/T/sub/b.txt"), self.disk + "/old/archive/sub/b.txt")
-        self.assertEqual((self.kept()[0]["missing"], self.m.no_download), (0, self.h))
+        self.assertEqual(self.kept()[0]["missing"], 0)
         self.assertTrue(self.m.inside[self.h]["paused"])
         self.assertEqual(self.brain._commitments("kept"), (0, 0))  # they take no space
         s = state.build(self.brain, T0 + DAY)
@@ -664,6 +661,37 @@ class FilesYouHave(Base):
         self.brain.tick(T0 + DAY + 600)
         self.assertEqual(self.m.by_hand, [self.h])
         self.assertFalse([a for a in self.alerts if "damaged" in a])
+
+    def test_unplugged_disk(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.work()
+        self.brain.store.write("UPDATE choices SET completed=?, verified_at=?", T0, T0)
+        night = next(t for t in range(T0 + 40 * DAY, T0 + 42 * DAY, HOUR) if CONF.night(time.localtime(t).tm_hour))
+        os.rename(self.disk, self.disk + "-away")
+        checks = len(self.m.verified)
+        self.brain.tick(night)
+        self.assertEqual((self.m.by_hand, len(self.m.verified)), ([self.h], checks))  # a check now would call it changed
+        self.assertTrue(state.build(self.brain, night)["kept"][0]["lost"])
+        self.m.inside.clear()
+        self.brain.tick(night + 300)
+        self.assertEqual(self.m.inside, {})  # not added again without its files
+        os.rename(self.disk + "-away", self.disk)
+        self.brain._restore_after = 0
+        self.brain.tick(night + 600)
+        self.assertIn(self.h, self.m.inside)
+        self.assertFalse(state.build(self.brain, night)["kept"][0]["lost"])
+
+    def test_a_file_put_back_is_noticed_the_next_night(self):
+        self.look()
+        self.mine.use(self.h, "link")
+        self.work()
+        night = next(t for t in range(T0 + 3 * DAY, T0 + 5 * DAY, HOUR) if CONF.night(time.localtime(t).tm_hour))
+        self.brain.store.write("UPDATE choices SET completed=?, verified_at=?, missing=5", T0, night - DAY)
+        self.m.inside[self.h]["missing"] = 5
+        self.brain.tick(night)
+        self.assertEqual(self.m.verified[-1], self.h)
+        self.assertTrue(self.kept()[0]["verifying"])
 
     def test_the_night_check_stops_it_first(self):
         self.look()

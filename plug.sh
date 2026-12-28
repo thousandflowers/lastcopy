@@ -18,8 +18,10 @@ case $kind in
   vfat|exfat) options+=$owner ;;
   ntfs) kind=ntfs3; options+=$owner ;;
   hfsplus) options+=$owner ;;
-  *) echo "Lastcopy: $device has a ${kind:-unknown} format, which cannot be read here. Connect it to your computer and use the page"; exit 0 ;;
+  *) echo "Lastcopy: $device cannot be read here (format: ${kind:-unknown}). Connect it to your computer and use the page"; exit 0 ;;
 esac
-where="/media/lastcopy-${name:-disk}-$1"
-systemd-mount --quiet --no-block --collect --fsck=no -t "$kind" -o "$options" "$device" "$where"
+# The same disk must always be in the same place, whichever port it is in: the archives shared from it are found there.
+id=$(blkid -o value -s UUID "$device" | tr -cd 'A-Za-z0-9' | cut -c1-8)
+where="/media/lastcopy-${name:-disk}-${id:-$1}"
+systemd-mount --quiet --collect --fsck=no -t "$kind" -o "$options" "$device" "$where"
 echo "Lastcopy: $device is readable in $where, and nothing can write on it"

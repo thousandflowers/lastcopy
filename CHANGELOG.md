@@ -2,8 +2,13 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
-## Unreleased
+## 0.7.0
 
+- **Files you already have.** One of your disks may already hold a rare archive. Press Search next to a disk, and Lastcopy finds the archives that are identical to a rare torrent, also if you renamed the files. Then you choose: share them from where they are, or copy them to Lastcopy's disk. Your files are only read: never moved, changed or deleted.
+- **Also from your computer.** Choose a folder on a disk connected to the computer: the browser compares it there, without sending the names of your files, and sends only the archives you pick.
+- **A USB disk is ready by itself.** When you plug one in and nothing else uses it, it is mounted read-only under `/media`. With Docker you add a line to `compose.yaml` instead.
+- If a disk is unplugged, sharing stops, and starts again when it is back. If a file changes, Lastcopy stops sharing that archive after the next check, and never downloads over it.
+- The service that shows the page can now write in the `lastcopy` folder of the disk, to receive copies. Before, it could only read.
 - The OpenFace list is read in its compact form: 13 MB instead of 140, with the same torrents.
 
 ## 0.6.1
