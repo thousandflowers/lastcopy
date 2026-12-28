@@ -24,7 +24,7 @@ def pulisci(testo):
 
 
 def nome_utente(cookie, prova=PROVA):
-    r = urllib.request.Request(prova, headers={"User-Agent": "custode/1.0"})
+    r = urllib.request.Request(prova, headers={"User-Agent": "custode"})
     r.add_unredirected_header("Cookie", cookie)
     with urllib.request.urlopen(r, timeout=30) as risposta:
         trovato = re.search(r"Your username is (\S+)", risposta.read(20000).decode("utf-8", "replace"))

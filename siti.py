@@ -17,6 +17,7 @@ import urllib.request
 
 import tracker
 from academic import AcademicErrore as SitoErrore
+from config import VERSIONE
 
 ELENCO_OGNI = 7 * 86400
 PAUSA = 1.5
@@ -25,7 +26,7 @@ log = logging.getLogger("custode")
 
 
 def _apri(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "custode/1.0"}), timeout=60)
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": f"custode/{VERSIONE}"}), timeout=60)
 
 
 def _leggi(url, massimo=10_000_000):

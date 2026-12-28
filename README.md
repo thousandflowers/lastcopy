@@ -13,7 +13,7 @@ Gira su un Raspberry Pi 3B, in Python, senza librerie da installare. Si comanda 
 1. **Legge.** Ogni 6 ore controlla quante copie complete ha ogni torrent delle fonti accese.
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
 3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. In modalità automatica fa da solo.
-4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno. Ogni 30 giorni rilegge i file di ogni archivio completo: se il disco ne ha rovinato qualcuno, ti avvisa e lo riscarica.
+4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno. Il giorno dopo il download, e poi ogni 30, rilegge i file di ogni archivio: se qualcuno è rovinato ti avvisa e lo riscarica.
 5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
@@ -66,6 +66,8 @@ I torrent con zero copie complete li mostra, ma non li prende: non c'è nessuno 
 
 A dicembre 2026 sono 820 fonti. Si cercano per parola, argomento o sito, e si accendono una per una. Per SciOp e Academic Torrents si può anche incollare il link di una raccolta.
 
+**Aggiungi solo contenuti che hai il diritto di condividere.** Custode non può controllarlo, e chi condivide un torrent ne risponde.
+
 ![La ricerca "clima" tra le fonti, con i filtri per argomento](immagini/fonti.png)
 
 ### Adotta un archivio
@@ -81,6 +83,17 @@ Serve un Linux con systemd, `apt` e `ufw` (per esempio Raspberry Pi OS), Python 
 In partenza Custode usa fino a 200 GB e ne lascia liberi 50. Se il disco è più piccolo, abbassa i valori dalla pagina.
 
 Provato su un Raspberry Pi 3B e su una macchina virtuale con Debian 13.
+
+### Quanto consuma
+
+Misurato su un Raspberry Pi 3B (1 GB di RAM) con 5 archivi, di cui uno in download a 2,5 MB/s:
+
+- **Custode:** 15 MB di RAM, meno dell'1% di un core.
+- **Transmission:** circa 110 MB di RAM, in media il 14% di un core su quattro, il 20% mentre scarica.
+
+Con 20 archivi che condividono, provati in una macchina virtuale, la RAM di Transmission è salita di circa 20 MB rispetto a zero archivi. Contano di più la velocità e le persone collegate che il numero di archivi.
+
+Più di così non può prendere: 240 MB per Transmission e 96 MB per Custode. Servono quindi circa 350 MB di RAM liberi. Tutti e due lasciano la precedenza agli altri programmi.
 
 Sul Raspberry:
 
@@ -112,7 +125,7 @@ sudo grep password /etc/custode/segreti.conf
 
 Infine apri l'indirizzo che lo script stampa alla fine. Le prime proposte arrivano dopo circa un giorno di letture.
 
-Per aggiornare: `git pull`, poi di nuovo `sudo sh installa.sh`. Configurazione, password e archivi restano, e lo storico viene copiato prima del cambio.
+Per aggiornare: `git pull`, leggi in [CHANGELOG.md](CHANGELOG.md) cosa cambia nelle regole, poi di nuovo `sudo sh installa.sh`. Configurazione, password e archivi restano, e lo storico viene copiato prima del cambio.
 
 ### Facoltativo
 
@@ -179,7 +192,10 @@ Se il disco è montato altrove, cambia il percorso. Le copie non contengono pass
 - **"Download spento":** `systemctl status custode-scarica`. Se usi la VPN, controlla anche `systemctl status wg-quick@wg-vpn`.
 - **"Il disco non risponde":** `journalctl -u custode -n 30` dice perché: staccato, non montato o in sola lettura. Riattaccato e montato il disco, Custode riparte da solo.
 - **"Il disco ha segnato degli errori":** salva ciò che ti serve, poi controlla il disco da smontato con `fsck`.
+- **È andata via la corrente:** non devi fare niente. Lo storico resta integro, un torrent che Transmission ha dimenticato viene rimesso, e gli ultimi pezzi scaricati vengono riletti il giorno dopo la fine del download.
 - **Nessuna proposta:** è normale nel primo giorno. Dopo, guarda se le fonti accese hanno archivi rari e se c'è spazio.
+
+Se segnali un problema, scrivi la versione: `journalctl -u custode | grep "Custode [0-9]" | tail -1`.
 
 ## Sicurezza
 

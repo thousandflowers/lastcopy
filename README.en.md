@@ -15,7 +15,7 @@ The web page, the settings and the code are in Italian. This file explains the I
 1. **Reads.** Every 6 hours it checks how many complete copies each torrent has, for every source you turned on.
 2. **Chooses.** A torrent is rare if it has 1 to 3 complete copies. It must stay rare for at least 3 readings over about 24 hours, so a brief dip is not enough.
 3. **Proposes.** It shows the proposals that fit in the space you gave it and waits for your yes. In automatic mode it decides by itself.
-4. **Cares.** It downloads and shares, faster at night and slower during the day. Every 30 days it reads each complete archive again: if the disk has damaged a file, it warns you and downloads it again.
+4. **Cares.** It downloads and shares, faster at night and slower during the day. The day after the download, and then every 30 days, it reads each archive again: if a file is damaged, it warns you and downloads it again.
 5. **Lets go.** It proposes removing an archive only when it is safe: after at least 14 days in care, and with at least 5 other complete copies for 7 days in a row. The number must be confirmed by at least two trackers, or by the only one that answers, because a single tracker can inflate it. If none answers, the archive stays.
 
 These are the starting values. You can change them from the page.
@@ -68,6 +68,8 @@ It shows torrents with zero complete copies but does not take them: there is nob
 
 As of December 2026 there are 820 sources. You can search them by word, topic or site, and turn them on one by one. For SciOp and Academic Torrents you can also paste the link to a collection.
 
+**Only add content you have the right to share.** Custode cannot check this, and whoever shares a torrent is responsible for it.
+
 ![Searching the sources for "clima" (climate), with topic filters](immagini/fonti.png)
 
 ### Adopt an archive
@@ -83,6 +85,17 @@ You need Linux with systemd, `apt` and `ufw` (for example Raspberry Pi OS), Pyth
 By default Custode uses up to 200 GB and keeps 50 GB free. If your disk is smaller, lower the values from the page.
 
 Tested on a Raspberry Pi 3B and on a virtual machine with Debian 13.
+
+### What it uses
+
+Measured on a Raspberry Pi 3B (1 GB of RAM) with 5 archives, one of them downloading at 2.5 MB/s:
+
+- **Custode:** 15 MB of RAM, less than 1% of one core.
+- **Transmission:** about 110 MB of RAM, on average 14% of one core out of four, 20% while downloading.
+
+With 20 archives being shared, tested in a virtual machine, Transmission's RAM grew by about 20 MB compared with no archives. Speed and connected people matter more than the number of archives.
+
+It cannot take more than this: 240 MB for Transmission and 96 MB for Custode. So you need about 350 MB of free RAM. Both give way to your other programs.
 
 On the Raspberry Pi:
 
@@ -114,7 +127,7 @@ sudo grep password /etc/custode/segreti.conf
 
 Then open the address the script prints at the end. The first proposals arrive after about a day of readings.
 
-To update: `git pull`, then `sudo sh installa.sh` again. Settings, password and archives stay, and the history is backed up before the change.
+To update: `git pull`, read what changes in the rules in [CHANGELOG.md](CHANGELOG.md) (in Italian), then `sudo sh installa.sh` again. Settings, password and archives stay, and the history is backed up before the change.
 
 ### Optional
 
@@ -180,7 +193,10 @@ If your disk is mounted elsewhere, change the path. The copies contain no passwo
 - **"Download spento" (downloads off):** `systemctl status custode-scarica`. If you use a VPN, also check `systemctl status wg-quick@wg-vpn`.
 - **"Il disco non risponde" (the disk does not respond):** `journalctl -u custode -n 30` says why: unplugged, not mounted or read-only. Once the disk is plugged in and mounted again, Custode restarts by itself.
 - **"Il disco ha segnato degli errori" (the disk recorded errors):** save what you need, then check the disk with `fsck` while it is unmounted.
+- **The power went out:** you do not need to do anything. The history stays intact, a torrent that Transmission has forgotten is added back, and the last pieces downloaded are read again the day after the download ends.
 - **No proposals:** this is normal on the first day. After that, check whether your sources have rare archives and whether there is space.
+
+If you report a problem, include the version: `journalctl -u custode | grep "Custode [0-9]" | tail -1`.
 
 ## Security
 

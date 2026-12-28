@@ -20,7 +20,7 @@ import siti
 import stato
 from archivio import Archivio
 from cervello import Cervello, gb
-from config import ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
+from config import VERSIONE, ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
 from motore import SOCKET, SenzaVPN, Transmission, annuncio_personale, scarica_torrent
 from web import crea_server
 
@@ -104,7 +104,7 @@ def servizio():
                   ultima_copia=partial(copia.ultima, casa.copie))
     server = crea_server((casa.indirizzo, casa.porta), cv, segreti["password"], [casa.rete])
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    log.info("pagina su http://%s:%d", casa.indirizzo, casa.porta)
+    log.info("Custode %s, pagina su http://%s:%d", VERSIONE, casa.indirizzo, casa.porta)
     while True:
         try:
             un_giro(cv)
