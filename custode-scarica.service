@@ -8,6 +8,8 @@ ConditionPathIsMountPoint=@DISCO@
 
 [Service]
 User=custode
+# Se la corrente va via, un .torrent appena aggiunto può restare vuoto, e Transmission non lo riscriverebbe più.
+ExecStartPre=-/usr/bin/find /var/lib/custode-scarica/torrents -name "*.torrent" -size 0 -delete
 ExecStart=/usr/bin/transmission-daemon -f -g /var/lib/custode-scarica
 Restart=always
 RestartSec=30

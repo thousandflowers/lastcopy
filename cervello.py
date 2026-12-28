@@ -48,6 +48,7 @@ class Cervello:
         self._ultimo_giro = None
         self._guasto = ""
         self._porta_dopo = 0
+        self._rimetti_dopo = 0
 
     @property
     def conf(self):
@@ -351,6 +352,7 @@ class Cervello:
                         self._ricontrolla(ora)
                     if not self.in_pausa():
                         if not poco:
+                            self._rimetti(ora)
                             self._prendi(ora)
                         self._valuta_lasci(ora)
                 except (MotoreErrore, OSError) as e:
@@ -386,7 +388,8 @@ class Cervello:
                           m["mancano"], m["caricati"], completo, fermo, s["hash"])
 
     def _ricontrolla(self, ora):
-        """Rilegge un archivio alla volta: un disco può rovinare i file senza dire niente."""
+        """Rilegge un archivio alla volta: un disco può rovinare i file senza dire niente.
+        La prima volta il giorno dopo: se la corrente va via, gli ultimi pezzi possono non essere arrivati sul disco."""
         stato, custoditi = self.vivi(), self.a.scelte("custodito")
         if any(t.get("in_controllo") for t in stato.values()):
             return
@@ -399,7 +402,7 @@ class Cervello:
                 return
         ogni = self.fonti.preferenze()["ricontrollo"] * GIORNO
         da_fare = [s for s in custoditi if ogni and s["completo"] and not s["pausa"] and s["mancano"] == 0 and s["hash"] in stato
-                   and ora - max(s["completo"], s["controllato"] or 0) >= ogni]
+                   and ora - max(s["completo"], s["controllato"] or 0) >= (ogni if s["controllato"] else min(ogni, GIORNO))]
         if da_fare:
             s = min(da_fare, key=lambda s: max(s["completo"], s["controllato"] or 0))
             self.motore.ricontrolla(s["hash"])
@@ -418,6 +421,21 @@ class Cervello:
             if fatto is not None:
                 self.a.annota("firma:" + s["hash"], "si" if fatto else "no")
             return
+
+    def _rimetti(self, ora):
+        """Se la corrente va via, Transmission può dimenticare un torrent. I file già sul disco li rilegge da solo."""
+        if ora < self._rimetti_dopo:
+            return
+        stato = self.motore.stato()
+        for s in self.a.scelte("custodito"):
+            if s["hash"] in stato or s["pausa"]:
+                continue
+            try:
+                self.motore.aggiungi(s)
+                log.warning("Transmission l'aveva perso, rimesso: %s", s["hash"])
+            except (MotoreErrore, OSError) as e:
+                log.warning("perso e non rimesso, riprovo tra un'ora: %s", e)
+                self._rimetti_dopo = ora + ORA
 
     def _prendi(self, ora):
         if not self.dati_freschi(ora):

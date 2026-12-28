@@ -1178,7 +1178,15 @@ class FileRovinati(Base):
     def voce(self, h, ora):
         return next(t for t in stato.costruisci(self.cv, ora)["custoditi"] if t["id"] == h)
 
+    def test_la_prima_volta_il_giorno_dopo(self):
+        """Dopo uno stacco di corrente un archivio appena finito può risultare completo senza esserlo."""
+        self.cv.giro(self.ora + GIORNO)
+        self.assertEqual(self.m.riletti, [])
+        self.cv.giro(self.ora + 300 + GIORNO)
+        self.assertEqual(self.m.riletti, ["a"])
+
     def test_uno_alla_volta_ogni_trenta_giorni(self):
+        self.cv.a.scrivi("UPDATE scelte SET controllato=completo")
         dopo = self.ora + 300 + 30 * GIORNO
         self.cv.giro(dopo - 600)
         self.assertEqual(self.m.riletti, [])
@@ -1234,6 +1242,38 @@ class FileRovinati(Base):
         self.cv.a.annota("pausa", "si")
         self.cv.giro(self.ora + 91 * GIORNO)
         self.assertEqual(self.m.riletti, [])
+
+
+class Perso(Base):
+    """Dopo uno stacco di corrente Transmission può dimenticare un torrent aggiunto da poco."""
+    def setUp(self):
+        super().setUp()
+        self.ora = self.letture(*[[up("a", 1)]] * 5)
+        self.cv.comando("approva", "a", self.ora)
+        self.cv.giro(self.ora)
+        self.m.dentro.clear()
+        self.messi = []
+        self.m.aggiungi = lambda s: (self.messi.append(s["hash"]), self.m.dentro.update({s["hash"]: {"mancano": 0, "caricati": 0}}))
+
+    def test_lo_rimette_una_volta(self):
+        self.cv.giro(self.ora + 300)
+        self.cv.giro(self.ora + 600)
+        self.assertEqual(self.messi, ["a"])
+        self.assertEqual(self.cv.a.scelte("custodito")[0]["hash"], "a")
+
+    def test_fermo_non_lo_rimette(self):
+        self.cv.a.scrivi("UPDATE scelte SET pausa=1")
+        self.cv.giro(self.ora + 300)
+        self.assertEqual(self.messi, [])
+
+    def test_se_il_sito_non_risponde_riprova_dopo_un_ora(self):
+        def giu(s):
+            self.messi.append(s["hash"])
+            raise MotoreErrore("sito giù")
+        self.m.aggiungi = giu
+        for minuti in (5, 10, 60, 66):
+            self.cv.giro(self.ora + minuti * 60)
+        self.assertEqual(self.messi, ["a", "a"])
 
 
 class DaFuori(Base):

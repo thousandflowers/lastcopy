@@ -62,7 +62,7 @@ function ricontrollati(completi) {
   const rotti = completi.filter(t => t.danni && t.mancano), ora = completi.find(t => t.in_controllo), ogni = S.preferenze.ricontrollo;
   return [`${completi.filter(t => t.controllato && !t.mancano).length} su ${completi.length}`,
     rotti.length ? `File rovinati in ${rotti.map(t => t.nome).join(', ')}: li riscarico da solo` : ora ? `Adesso rileggo ${ora.nome}`
-      : ogni ? `Ognuno ogni ${pl(ogni, 'giorno', 'giorni')}, uno alla volta` : 'Spento, si accende da Regole'];
+      : ogni ? `Il giorno dopo il download, poi ogni ${pl(ogni, 'giorno', 'giorni')}` : 'Spento, si accende da Regole'];
 }
 /* Se da internet si riesce ad arrivare qui: [valore, spiegazione]. */
 function daFuori(f) {
@@ -357,7 +357,7 @@ function disegnaFonti() {
     .sort((a, b) => nelNome(b) - nelNome(a) || (b.rari ?? -1) - (a.rari ?? -1) || a.nome.localeCompare(b.nome));
   const filtri = parole.length || fo.argomento || fo.sito || fo.rari;
   $('#fn').textContent = `${F.filter(f => f.accesa).length} accese su ${F.length}`;
-  $('[data-aggiungi]').hidden = !link;
+  $('[data-aggiungi]').hidden = $('#diritti').hidden = !link;
   $('#argo').hidden = $('.filtri').hidden = link;
   disegnaArgomenti(base);
   D.querySelectorAll('[data-ftutte]').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.ftutte === fo.tutte));
