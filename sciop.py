@@ -76,7 +76,6 @@ def read(base="https://sciop.net", delay=2):
     try:
         uploads = [v for v in map(normalize, _all(base, "uploads", delay)) if v]
         collections = [{"slug": d["slug"], "title": str(d.get("title") or d["slug"]),
-                        "threat": str(d.get("threat") or ""), "source_online": d.get("source_available"),
                         "description": plain_text(d.get("description"))[:300],
                         "tags": " ".join(str(t) for t in d.get("tags") or [])}
                        for d in _all(base, "datasets", delay)]

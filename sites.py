@@ -15,9 +15,9 @@ import urllib.parse
 import urllib.request
 
 import tracker
-from contents import skip
 from academic import AcademicError as SiteError
 from config import VERSION
+from contents import pairs, skip
 
 LISTING_EVERY = 7 * 86400
 DELAY = 1.5
@@ -49,42 +49,27 @@ def _clean(x):
 
 def fingerprint(data):
     """The v1 hash and total bytes of a .torrent file."""
-    i = 1
-    while data[i:i + 1] != b"e":
-        key_end = skip(data, i)
-        end = skip(data, key_end)
-        if data[i:key_end] == b"4:info":
-            info = data[key_end:end]
-            return hashlib.sha1(info).hexdigest(), sum(int(n) for n in re.findall(rb"6:lengthi(\d+)e", info))
-        i = end
-    raise ValueError(".torrent file without info")
+    start = next((i for key, i in pairs(data, 0) if key == b"info"), None)
+    if start is None:
+        raise ValueError(".torrent file without info")
+    info = data[start:skip(data, start)]
+    return hashlib.sha1(info).hexdigest(), sum(int(n) for n in re.findall(rb"6:lengthi(\d+)e", info))
 
 
 class Site:
-    """A site with a stable list and copies asked from the trackers."""
+    """A site with a stable list and copies asked from the trackers. Each one has:
+    groups()               [(group, title, description)]
+    listing(group, known)  [(hash, short, name, size)]. known = {short: (hash, size)} already read, to avoid asking again
+    file(s)                the address of the .torrent file, or a magnet link
+    page(s)                the page of a torrent, to open in the browser"""
     prefix = name = ""
     tracker = ()
     max_by_topic = 0  # how many sources a chosen topic can turn on by itself. 0: all
     approximate_size = False  # True if a person writes the size: the real one is checked when it arrives
 
-    def groups(self):
-        """[(group, title, description)]"""
-        raise NotImplementedError
-
-    def listing(self, group, known):
-        """[(hash, short, name, size)]. known = {short: (hash, size)} already read, to avoid asking again."""
-        raise NotImplementedError
-
-    def file(self, s):
-        """Address of the .torrent file, or a magnet link."""
-        raise NotImplementedError
-
     def address(self, group):
         """The page of a group, to open in the browser."""
         return self.base
-
-    def page(self, s):
-        raise NotImplementedError
 
     def fetch_collection(self, store, collection, now):
         group = collection.removeprefix(self.prefix)
@@ -327,5 +312,5 @@ def read(store, approved, now):
             errors.append(str(e))
             continue
         t = store.one("SELECT title FROM catalog WHERE slug=?", collection)
-        collections.append({"slug": collection, "title": t["title"] if t else collection, "threat": "", "source_online": None})
+        collections.append({"slug": collection, "title": t["title"] if t else collection})
     return entries, collections, errors

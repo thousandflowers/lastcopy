@@ -7,11 +7,11 @@ CREATE TABLE IF NOT EXISTS entries(hash TEXT, reading INTEGER, seeders INTEGER, 
   PRIMARY KEY(hash, reading)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS torrent(hash TEXT PRIMARY KEY, short TEXT, collection TEXT, name TEXT,
   size INTEGER, valid INTEGER, reading INTEGER, label TEXT);
-CREATE TABLE IF NOT EXISTS collections(slug TEXT PRIMARY KEY, title TEXT, threat TEXT, source_online INTEGER);
+CREATE TABLE IF NOT EXISTS collections(slug TEXT PRIMARY KEY, title TEXT, description TEXT, tags TEXT);
 CREATE TABLE IF NOT EXISTS choices(hash TEXT PRIMARY KEY, state TEXT NOT NULL, position INTEGER, reason TEXT,
   proposed_at REAL, since REAL, completed REAL, ended REAL, missing INTEGER, uploaded INTEGER DEFAULT 0,
   stalled REAL DEFAULT 0, asks_release INTEGER DEFAULT 0, notified INTEGER DEFAULT 0,
-  release_ok INTEGER DEFAULT 0, paused INTEGER DEFAULT 0);
+  release_ok INTEGER DEFAULT 0, paused INTEGER DEFAULT 0, verified_at REAL, verifying REAL, damaged REAL);
 CREATE TABLE IF NOT EXISTS connections(hash TEXT, ts INTEGER, peer INTEGER,
   PRIMARY KEY(hash, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sources(slug TEXT PRIMARY KEY, enabled INTEGER, priority TEXT, name TEXT);
@@ -28,13 +28,6 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
-        # Columns added later: an old store receives them here, without losing anything.
-        for table, column, kind in (("choices", "release_ok", "INTEGER DEFAULT 0"), ("choices", "paused", "INTEGER DEFAULT 0"),
-                                    ("choices", "verified_at", "REAL"), ("choices", "verifying", "REAL"), ("choices", "damaged", "REAL"),
-                                    ("torrent", "label", "TEXT"), ("sources", "name", "TEXT"),
-                                    ("collections", "description", "TEXT"), ("collections", "tags", "TEXT")):
-            if column not in [c["name"] for c in self.rows(f"PRAGMA table_info({table})")]:
-                self.write(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
     def rows(self, sql, *a):
         return [dict(r) for r in self.db.execute(sql, a)]
@@ -66,10 +59,8 @@ class Store:
                                 [(u["hash"], u["short"], u["collection"], u["name"], u["size"], u["valid"], n,
                                   u.get("label"))
                                  for u in uploads])
-            self.db.executemany("INSERT OR REPLACE INTO collections(slug,title,threat,source_online,description,tags) "
-                                "VALUES(?,?,?,?,?,?)",
-                                [(r["slug"], r["title"], r["threat"], r["source_online"],
-                                  r.get("description", ""), r.get("tags", "")) for r in collections])
+            self.db.executemany("INSERT OR REPLACE INTO collections(slug,title,description,tags) VALUES(?,?,?,?)",
+                                [(r["slug"], r["title"], r.get("description", ""), r.get("tags", "")) for r in collections])
 
     def save_listing(self, collection, entries):
         """Replaces the listing of a collection, all or nothing."""
@@ -101,7 +92,7 @@ class Store:
 
     def current(self):
         """The valid torrents of the last reading, with the current numbers."""
-        return self.rows("SELECT t.*, v.seeders, v.waiting, r.title, r.threat, r.source_online FROM torrent t "
+        return self.rows("SELECT t.*, v.seeders, v.waiting, r.title FROM torrent t "
                          "JOIN entries v ON v.hash=t.hash AND v.reading=t.reading "
                          "LEFT JOIN collections r ON r.slug=t.collection "
                          "WHERE t.valid AND t.reading=(SELECT MAX(id) FROM readings)")

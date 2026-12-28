@@ -17,7 +17,7 @@ import socket
 import subprocess
 import sys
 
-from config import ConfigError, read_home
+from config import ConfigError, read_home, rewrite
 from languages import error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,17 +58,7 @@ def complete(path, find=find_network):
             new_section = re.sub(rf"(?m)^{k}[ \t]*=[ \t]*$", f"{k} = {found[k]}", new_section)
         text = text[:s.start()] + new_section + text[s.end():]
     if text != before:
-        _rewrite(path, text)
-
-
-def _rewrite(path, text):
-    """All or nothing, with the same owner and permissions."""
-    old, new = os.stat(path), path + ".new"
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        f.write(text)
-    os.chown(new, old.st_uid, old.st_gid)
-    os.chmod(new, old.st_mode & 0o777)
-    os.replace(new, path)
+        rewrite(path, lambda f: f.write(text))
 
 
 def mount_unit(disk):
@@ -139,7 +129,7 @@ def main(what, conf=None, *rest):
         with open(rest[0], encoding="utf-8") as f:
             new_entries = update_transmission(json.load(f), home)
         if new_entries and rest[1:] == ("yes",):
-            _rewrite(rest[0], json.dumps(new_entries, indent=4) + "\n")
+            rewrite(rest[0], lambda f: f.write(json.dumps(new_entries, indent=4) + "\n"))
         elif new_entries:
             sys.exit(NEEDS_CHANGE)
     else:

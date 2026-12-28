@@ -761,7 +761,7 @@ class SourcesAndModes(Base):
     def ready_with(self, *uploads, conf=CONF):
         self.brain.defaults = conf
         for i in range(5):
-            self.brain.reading_done(T0 + i * 6 * HOUR, list(uploads), [{"slug": s, "title": s, "threat": "", "source_online": 1}
+            self.brain.reading_done(T0 + i * 6 * HOUR, list(uploads), [{"slug": s, "title": s}
                                                                        for s in (COLL, self.OTHER)])
         return T0 + 24 * HOUR
 
@@ -842,7 +842,7 @@ class SourcesAndModes(Base):
 
     def test_sensitive_sources_are_never_turned_on_by_a_topic(self):
         self.brain.reading_done(T0, [up("a", 1, collection="climate-x")],
-                                [{"slug": "climate-x", "title": "Climate", "threat": "", "source_online": 1, "tags": "sensitive-material"}])
+                                [{"slug": "climate-x", "title": "Climate", "tags": "sensitive-material"}])
         self.change("topics", id="climate")
         self.assertEqual(self.brain.conf.approved, frozenset())
 
@@ -1149,8 +1149,8 @@ class TopicsTest(Base):
         self.brain.store.write("INSERT INTO catalog(slug,title,description,read_at) VALUES('linuxtracker/7','Debian','',1),"
                                "('academic/a b','Misc','',1)")
         self.brain.reading_done(T0, [up("a", 1), up("b", 1, collection="x")], [
-            {"slug": COLL, "title": "Chronicling America", "threat": "", "source_online": True, "description": "Newspapers", "tags": "history gov"},
-            {"slug": "x", "title": "X", "threat": "", "source_online": True, "tags": "video sensitive-material"}])
+            {"slug": COLL, "title": "Chronicling America", "description": "Newspapers", "tags": "history gov"},
+            {"slug": "x", "title": "X", "tags": "video sensitive-material"}])
         f = {x["id"]: x for x in self.brain.sources.listing(self.brain.conf)}
         self.assertEqual((f[COLL]["topics"], f[COLL]["description"], f[COLL]["link"], f[COLL]["sensitive"]),
                          (["history"], "Newspapers", "https://sciop.net/datasets/" + COLL, False))
@@ -1602,18 +1602,6 @@ class Names(Base):
         self.assertEqual(entries, {"a": ("Jennings", "name-a", "Historic newspapers"),
                                    "b": ("name-b", "name-b", "Historic newspapers")})
 
-    def test_old_store(self):
-        with tempfile.TemporaryDirectory() as d:
-            a = Store(d + "/x.db")
-            a.save_reading(T0, [up("a", 1)], [])
-            a.write("ALTER TABLE torrent DROP COLUMN label")
-            a.db.close()
-            b = Store(d + "/x.db")
-            self.assertEqual((b.last_reading()["ts"], b.current()[0]["label"]), (T0, None))
-            b.save_reading(T0 + 1, [up("a", 1, label="A")], [])
-            self.assertEqual(b.current()[0]["label"], "A")
-            b.db.close()
-
 
 class Settings(Base):
     def test_defaults(self):
@@ -1642,15 +1630,17 @@ class Settings(Base):
             brain.save_settings(None, T0)
             self.assertEqual(start().conf, CONF)
 
-    def test_old_store_keeps_the_readings(self):
+    def test_store_of_an_earlier_version(self):
+        """Until 0.5.0 the collections had two more columns."""
         with tempfile.TemporaryDirectory() as d:
             a = Store(d + "/x.db")
-            a.save_reading(T0, [up("a", 1)], [])
-            a.write("ALTER TABLE choices DROP COLUMN release_ok")
+            a.write("DROP TABLE collections")
+            a.write("CREATE TABLE collections(slug TEXT PRIMARY KEY, title TEXT, threat TEXT, source_online INTEGER, description TEXT, tags TEXT)")
+            a.save_reading(T0, [up("a", 1)], [{"slug": COLL, "title": "Old"}])
             a.db.close()
             b = Store(d + "/x.db")
-            self.assertEqual(b.last_reading()["ts"], T0)
-            b.write("UPDATE choices SET release_ok=1")
+            b.save_reading(T0 + 1, [up("a", 1)], [{"slug": COLL, "title": "New", "tags": "x"}])
+            self.assertEqual((b.last_reading()["ts"], b.current()[0]["title"]), (T0 + 1, "New"))
             b.db.close()
 
     def test_they_apply_at_once_even_with_old_data(self):
