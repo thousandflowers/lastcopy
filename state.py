@@ -82,6 +82,8 @@ def build(brain, now):
             "is_on": ready,
             "from_outside": json.loads(a.note("from_outside", "null")) if brain.wants_port() else None,
             "mode": "automatic" if conf.automatic else "propose",
+            "topics": brain.sources.topics(),
+            "begun": a.note("begun") == "yes",
             "paused": brain.is_paused(),
             "error": a.note("config_error") or a.note("sciop_error") or a.note("academic_error") or a.note("sites_error") or None,
             "last_backup": _iso(brain.last_backup()),

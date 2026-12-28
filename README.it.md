@@ -154,7 +154,14 @@ Per leggere la password della pagina:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Infine apri l'indirizzo che lo script stampa alla fine. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
+Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa vuoi salvare:
+
+- **Quello che sta per sparire:** Lastcopy parte da 22 fonti scelte tra clima, scienza, storia e dati pubblici.
+- **Solo certi argomenti:** usa solo le fonti sugli argomenti che scegli, e aggiunge quelle nuove quando compaiono. Le fonti segnate come sensibili non si accendono mai da sole, e da LinuxTracker ne prende al massimo 40, per non sovraccaricare il sito.
+
+![La prima schermata: quello che sta per sparire, o solo certi argomenti](images/it/first.png)
+
+Scegli quanto spazio dare e premi **Avvia**. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
 
 ### Con Docker
 
@@ -178,7 +185,7 @@ Le impostazioni sono in `config/lastcopy.conf`, accanto a `compose.yaml`. Cosa c
 ### Le prime cose da guardare
 
 1. **Spazio**, in fondo alla pagina. In partenza Lastcopy usa fino a 200 GB, ne lascia sempre liberi 50 e prende archivi fino a 80 GB l'uno. Con un disco da 100 GB puoi mettere 40, 20 e 20.
-2. **Fonti.** Ce ne sono 22 già accese, scelte tra clima, scienza, storia e dati pubblici. Spegni quelle che non vuoi condividere e accendine altre: sono tutte nello stesso elenco.
+2. **Fonti.** Guarda quali sono accese, spegni quelle che non vuoi condividere e accendine altre: sono tutte nello stesso elenco.
 
 ### Aggiornare
 

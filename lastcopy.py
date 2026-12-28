@@ -90,6 +90,8 @@ def run_once(brain):
     brain.tick(time.time())
     brain.check_port(time.time())
     brain.sources.update_catalog(time.time())
+    with brain.lock:
+        brain.sources.follow_topics(brain.conf)
 
 
 def serve():

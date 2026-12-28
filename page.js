@@ -91,7 +91,8 @@ function title(v) {
   if (over && !isChanged()) return [pl(over, 'archive does not fit', 'archives do not fit'), T`Choose whether to let them go or give Lastcopy more space. Meanwhile everything stays on the disk.`];
   if (newOnes) return [pl(newOnes, 'archive to approve', 'archives to approve'), FIRST[S.preferences.priority] + CHANCE];
   if (safe) return [S.preferences.seed === 'needed' ? T`${safe.name} has enough copies` : T`${safe.name} has reached the target`, T`You can let it go and make room for a rarer one.`];
-  if (S.provisional && !queue && !S.kept.length) return [firstChoices(), T`These choices are provisional: five checks over 24 hours are needed.`];
+  if (begun()) return [T`Lastcopy is looking`, T`${firstChoices()}. You can close the page.`];
+  if (isFirst()) return [T`What do you want to save?`, T`Lastcopy keeps alive public archives that are about to disappear. It downloads nothing without your OK.`];
   if (arriving) {
     const done = sum(arrivals, t => t.size - t.missing), v = sum(arrivals, t => t.speed);
     return [arrivals.length === 1 ? T`${arriving.name} at ${arriving.percent}%` : T`Downloading ${arrivals.length} archives`,
@@ -116,6 +117,89 @@ const reasonText = t => st.conf === t.id
     over: () => [T`They do not all fit in the chosen space, and this is among the safest.`, t.copies < 3 ? T`Careful: it is still among the last copies left.` : '', T`Nothing is deleted without your OK.`].filter(Boolean).join(' '),
     leaving: () => T`You said yes. I will let it go as soon as I can, at most one a day.`,
   })[t.state]();
+
+/* ---------- what changed since you keep them ---------- */
+/* Complete copies online when it was chosen: the last check before that moment, or the first one there is. */
+function copiesBefore(t) {
+  const since = Date.parse(t.since) / 1000, h = t.network_history;
+  return (h.filter(r => r[0] <= since).at(-1) ?? h[0])?.[1] ?? null;
+}
+const grew = t => copiesBefore(t) !== null && t.seeders > copiesBefore(t);
+const beforeAndNow = (from, to) => `<span class="ticks" aria-hidden="true">${Array.from({ length: Math.min(10, Math.max(5, to)) }, (_, i) => `<i class="${i < from ? 'yes' : i < to ? 'new' : ''}"></i>`).join('')}</span>`;
+const tile = (name, value, below, long = '') => `<div class="tile"><p>${name}</p>${value ? `<b${long}>${value}</b>` : ''}${below}</div>`;
+function drawSummary() {
+  const topics = A.filter(a => picked.has(a.id)).map(a => tr(a.name)), change = `<button class="bq" data-change>${T`Change`}</button>`;
+  $('#impact').hidden = false;
+  setText($('#impact'), tile(T`What it looks for`, esc(way() === 'topics' && topics.length ? topics.join(', ') : T`Whatever is about to disappear`), change, ' class="text"')
+    + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change}`, ' class="text"')
+    + tile(T`Checks`, T`${S.readings} of ${5}`, `<span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span><p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p>`, ' class="text"'));
+}
+function drawImpact() {
+  if (begun()) { drawSummary(); return; }
+  const better = S.kept.filter(grew), best = [...better].sort((a, b) => copiesBefore(a) - copiesBefore(b) || b.seeders - a.seeders)[0];
+  const show = S.kept.length > 0 && (best || S.uploaded_total);
+  $('#impact').hidden = !show;
+  if (!show) return;
+  setText($('#impact'), (best ? `<div class="tile"><p>${esc(best.name)}</p>${beforeAndNow(copiesBefore(best), best.seeders)}<b>${T`From ${copiesBefore(best)} to ${best.seeders} copies`}</b><p class="m">${best.completed ? T`Complete copies online, yours included` : T`Complete copies online`}</p></div>` : '')
+    + `<div class="tile"><p>${T`Since you keep them`}</p><b>${T`${better.length} of ${S.kept.length}`}</b><p class="m">${T`archives have more copies than when you took them`}</p></div>`
+    + `<div class="tile"><p>${T`Given to others`}</p><b>${G(S.uploaded_total)}</b><p class="m">${T`Data that left from your disk`}</p></div>`);
+}
+
+/* ---------- first visit ---------- */
+/* After Start the choices become a summary, until someone presses Change. */
+const begun = () => isFirst() && S.begun && !st.edit, choosing = () => isFirst() && !begun();
+const isFirst = () => S.provisional && !S.kept.length && !S.waiting.length;
+const PEEK = 5, picked = new Set;  // the topics chosen on this page
+function drawFirst(v) {
+  const first = isFirst();
+  D.body.classList.toggle('first', first); D.body.classList.remove('begun'); D.body.classList.toggle('more', !!st.more);
+  $('#pick').hidden = $('#wait').hidden = $('#more').hidden = !first;
+  D.querySelectorAll('[data-first]').forEach(e => { e.hidden = !first; });
+  $('.listing').hidden = first && !v.length;
+  $('.heading').hidden = first;
+  if (!first) return;
+  D.body.classList.toggle('begun', begun());
+  const none = way() === 'topics' && !picked.size;
+  $('#waitNote').textContent = T`Lastcopy looks by itself, then you choose one by one.`;
+  $('#begin').textContent = S.begun ? T`Done` : T`Start`;
+  $('#begin').disabled = none;
+  $('#beginNote').textContent = none ? T`Choose at least one topic` : firstChoices();
+  $('#peekNote').textContent = v.length > PEEK ? T`And ${v.length - PEEK} more. They can change until then` : T`They can change until then`;
+  $('#more').textContent = st.more ? T`Hide sources and settings` : T`Show sources and settings`;
+}
+/* Which way is chosen: what was pressed here, otherwise what the server remembers. */
+const way = () => st.way ?? (S.topics.length ? 'topics' : 'any');
+function drawPicks() {
+  if (!S || !isFirst()) return;
+  if (!st.way) for (const a of S.topics) picked.add(a);
+  const ready = F?.length, on = ready ? F.filter(f => f.enabled).length : 0, chosen = way(), names = [...new Set(S.candidates.filter(t => t.seeders === 1).map(t => tr(t.collection)))].slice(0, 3);
+  D.querySelectorAll('[data-way]').forEach(b => b.setAttribute('aria-pressed', b.dataset.way === chosen));
+  $('#egAny').textContent = chosen === 'any' && names.length ? T`Right now: ${names.join(', ')}` : T`For example old newspapers or ocean expeditions`;
+  $('#picksBox').hidden = chosen !== 'topics';
+  $('#pickNote').textContent = !picked.size ? T`Press one or more topics`
+    : on && S.topics.length ? T`Lastcopy looks only here, in ${pl(on, 'source', 'sources')}` : T`The list of sources arrives in a few minutes, then Lastcopy starts looking here`;
+  setText($('#picks'), A.map(a => `<button data-pick="${a.id}" aria-pressed="${picked.has(a.id)}"${ready && !F.some(f => f.topics.includes(a.id)) ? ' disabled' : ''}>${esc(tr(a.name))}</button>`).join(''));
+  if (begun()) drawSummary();
+}
+/* The server turns on the sources of these topics, also those that arrive later. None: the ones Lastcopy starts with. */
+function applyPicks() {
+  const chosen = st.way === 'topics' ? [...picked] : [];
+  drawPicks();
+  if (chosen.join() !== S.topics.join()) { S = { ...S, topics: chosen }; send({ action: 'topics', id: chosen.join(' ') }); }
+}
+function begin() {
+  hush(); st.edit = false;
+  if (isChanged()) send({ action: 'save', ...Object.fromEntries(Object.values(FIELDS).map((n, i) => [n, values()[i]])) });
+  S = { ...S, begun: true };
+  send({ action: 'begin' });
+  draw(); scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+}
+function pickTopic(id) {
+  st.way = 'topics';
+  if (picked.has(id)) picked.delete(id); else picked.add(id);
+  applyPicks();
+  draw();
+}
 
 /* ---------- history ---------- */
 const STEPS = [1, 3, 6, 12, 24].map(o => o * 3600), BARS = 48;
@@ -354,6 +438,7 @@ function drawTopics(base) {
 }
 function drawSources() {
   if (!F) return;
+  drawPicks();
   const link = LINK.test(filterState.search), words = link ? [] : fold(filterState.search).split(/\s+/).filter(Boolean);
   const base = filtered(words), inName = f => words.length && words.every(p => f._name.includes(p));
   const found = base.filter(f => !filterState.topic || topicsOf(f).includes(filterState.topic))
@@ -443,6 +528,10 @@ function addSource() {
   send({ action: 'add_source', link: filterState.search }, x => { $('#fq').value = ''; Object.assign(filterState, { search: '', topic: '', site: '', rare: false, all: false }); drawSources(); say(x); });
 }
 function sourceClick(d) {
+  if (d.pick) { pickTopic(d.pick); return true; }
+  if ('begin' in d) { begin(); return true; }
+  if ('change' in d) { st.edit = true; draw(); return true; }
+  if (d.way) { st.way = d.way; applyPicks(); draw(); return true; }
   if ('add' in d) addSource();
   else if ('fall' in d) Object.assign(filterState, { all: !!d.fall, count: 12 });
   else if ('topicbar' in d) applyFilter({ topic: filterState.topic === d.topicbar ? '' : d.topicbar });
@@ -456,7 +545,7 @@ function sourceClick(d) {
   return true;
 }
 function drawSaveBar(v) {
-  const e = $('#save'), c = isChanged();
+  const e = $('#save'), c = isChanged() && !choosing();  // on the first screen Start saves everything
   if (c) {
     const gone = v.filter(t => t.state === 'over').map(t => t.name), newOnes = v.filter(t => !t.mine);
     e.querySelector('p').textContent = gone.length
@@ -483,7 +572,9 @@ function draw() {
   $('#trouble').textContent = trouble; $('#trouble').hidden = !trouble;
   $('#disk').hidden = dead;
   if (!dead) { legend(v); drawDisk(v, alive); }
-  drawList(v, alive);
+  drawFirst(v); drawPicks(); drawImpact();
+  const shown = isFirst() ? v.slice(0, PEEK) : v;
+  drawList(shown, new Set(shown.map(t => t.id)));
   drawBelow();
   drawPreferences();
   drawSaveBar(v);
@@ -551,7 +642,7 @@ function send(data, done) {
       else r = await x.json();
     } catch { /* problem is already set */ }
     inFlight--;
-    if (/source|preferences/.test(data.action)) loadSources();
+    if (/source|preferences|topics/.test(data.action)) loadSources();
     if (r) r.message = translateServer(r.message);
     if (!r) { say(problem); if (!inFlight) await refresh(); return; }
     if (!r.ok) say(r.message[0].toUpperCase() + r.message.slice(1));
@@ -592,6 +683,7 @@ D.addEventListener('click', e => {
   else if (d.noconf) st.conf = null;
   else if (d.gone) { st.conf = st.sel = null; send({ action: 'remove', id: d.gone }, say); }
   else if ('revert' in d) { const f = toast; hush(); f?.(); }
+  else if ('more' in d) st.more = !st.more;
   else if ('rejected' in d) st.rejectedList = !st.rejectedList;
   else if ('pause' in d) { const action = S.paused ? 'resume' : 'pause'; S = { ...S, paused: !S.paused }; send({ action }); }
   else if ('save' in d) {

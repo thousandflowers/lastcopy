@@ -2,6 +2,14 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## 0.6.0
+
+- **A first screen that asks one thing.** Whatever is about to disappear, or only certain topics. Then the space, and Start. Before, a new installation looked empty for a day.
+- **What changed since you keep them.** Three boxes at the top: the archive that recovered most, how many have more copies than when you took them, and how much you gave to others.
+- Chosen topics also turn on the sources that arrive later. Sensitive sources are never turned on this way, and at most 40 from LinuxTracker.
+- Fixed: a few SciOp sources appeared in the list but could not be turned on.
+- LinuxTracker is read more slowly, to weigh less on the site.
+
 ## 0.5.0
 
 - **Docker.** An image for NAS and other Linux systems, with a `compose.yaml` ready to edit. The VPN is not supported there.
