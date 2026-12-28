@@ -6,6 +6,9 @@ Versions are the tags of this repository. This file mostly lists what changes in
 
 - **A first screen that asks one thing.** Whatever is about to disappear, or only certain topics. Then the space, and Start. Before, a new installation looked empty for a day.
 - **What changed since you keep them.** Three boxes at the top: the archive that recovered most, how many have more copies than when you took them, and how much you gave to others.
+- **What is inside.** Open an archive to see how many files it has, of which kind, and the biggest ones. Also before you approve it.
+- **When the space is full.** Lastcopy says which rare archive does not fit, and offers the space it needs. If the disk has no room, it shows the safest archive you keep. Nothing changes until you confirm.
+- One word for each thing: an archive is what you keep, a source is where it comes from.
 - Chosen topics also turn on the sources that arrive later. Sensitive sources are never turned on this way, and at most 40 from LinuxTracker.
 - Fixed: a few SciOp sources appeared in the list but could not be turned on.
 - LinuxTracker is read more slowly, to weigh less on the site.

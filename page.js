@@ -55,6 +55,24 @@ function entries() {
   return [...minePart.sort((a, b) => b.size - a.size), ...more.map(t => ({ ...t, mine: false, percent: 0, share: 0, copies: t.seeders }))];
 }
 
+/* ---------- when nothing more fits ---------- */
+/* The first rare archive left out and what lets it in: more space if the disk has it, otherwise the safest one goes. */
+function nextMove() {
+  if (freeSpace() === null || isChanged() || S.provisional || !S.candidates.length || fill().length) return null;
+  const used = sum(S.waiting) + sum(S.kept), room = freeSpace() - toDownload() - st.free * GB, top = limits('tot')[1];
+  const total = t => Math.max(st.tot, Math.ceil((used + t.size) / GB)), t = S.candidates.find(t => t.size <= room && total(t) <= top);
+  const online = t => pl(t.seeders, 'copy', 'copies');
+  if (t) {
+    const tot = total(t), max = Math.max(st.max, Math.ceil(t.size / GB));
+    return { tot, max, why: T`${t.name} has only ${online(t)} and takes ${G(t.size)}: it does not fit.`,
+      press: tot > st.tot ? T`Raise the space to ${tot} GB` : T`Raise the limit to ${max} GB` };
+  }
+  const first = S.candidates[0], others = k => k.seeders - (k.completed ? 1 : 0), safest = [...S.kept].sort((a, b) => others(b) - others(a))[0];
+  const why = T`The disk is full: ${first.name}, with only ${online(first)}, does not fit.`;
+  if (!safest || others(safest) <= first.seeders) return { why };
+  return { why: `${why} ${T`The safest one you keep is ${safest.name}, with ${others(safest)} other copies.`}`, open: safest.id, press: T`Show me which` };
+}
+
 /* ---------- words ---------- */
 const clock = iso => iso ? `${+iso.slice(11, 13)}:${iso.slice(14, 16)}` : '';
 /* How many complete archives were verified and found good: [value, explanation]. */
@@ -99,8 +117,9 @@ function title(v) {
       T`${G(done)} of ${G(sum(arrivals))}, ${v ? speedText(v) : T`looking for people who have the files`}.`];
   }
   if (queue) return [T`Everything approved`, isOn() ? T`Downloads start within 5 minutes, if there is room.` : T`Downloads start as soon as the service is on.`];
-  if (S.kept.length) return [T`Looking after ${pl(S.kept.length, 'archive', 'archives')}`, T`All complete and shared.`];
-  return [T`No archives to approve`, T`With this space and the current numbers, none is suitable.`];
+  const move = nextMove();
+  if (S.kept.length) return [T`Looking after ${pl(S.kept.length, 'archive', 'archives')}`, move?.why ?? T`All complete and shared.`, move];
+  return [T`No archives to approve`, move?.why ?? T`With this space and the current numbers, none is suitable.`, move];
 }
 const sinceDays = t => t.days ? T`On the disk for ${pl(t.days, 'day', 'days')}.` : T`On the disk since today.`;
 const reasonText = t => st.conf === t.id
@@ -241,6 +260,22 @@ const actions = t => t.mine && st.conf === t.id ? makeButton('noconf', t, T`Canc
   leaving: () => `<span>${T`Letting go soon`}</span>`,
 })[t.state]();
 
+/* ---------- what is inside ---------- */
+const inside = new Map;  // by id: null while it is asked, {} if it is not known
+const sizeText = b => b >= 1e8 ? G(b) : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.ceil(b / 1e3)} KB`;
+async function look(id) {
+  inside.set(id, null);
+  let found = {};
+  try { const r = await fetch('/contents.json?id=' + encodeURIComponent(id)); if (r.ok) found = await r.json(); } catch { /* it stays unknown */ }
+  inside.set(id, found); draw();
+}
+function insideText(id) {
+  const c = inside.get(id);
+  if (!c?.files) return `<p class="m">${c ? T`The list of files is not available now` : T`Reading the list of files`}</p>`;
+  const kinds = [...c.kinds.map(([k, n]) => `${n.toLocaleString(LOCALE)} ${esc(k)}`), ...(c.others && c.kinds.length ? [T`${c.others.toLocaleString(LOCALE)} of other kinds`] : [])];
+  return `<p>${T`Inside: ${pl(c.files, 'file', 'files')}`}${c.files > 1 && kinds.length ? `, ${kinds.join(', ')}` : ''}</p>${c.files > c.biggest.length ? `<p class="m">${T`The biggest ones`}</p>` : ''}<ul class="files">${c.biggest.map(([name, size]) => `<li>${esc(name)}<span>${sizeText(size)}</span></li>`).join('')}</ul>`;
+}
+
 /* ---------- pieces that stay the same, so they move instead of being redrawn ---------- */
 const canAnimate = () => live && !dragging && !reducedMotion.matches;  // while dragging it answers at once, no fades
 function setText(e, x, animated) {
@@ -263,7 +298,7 @@ const rowsById = new Map, segments = new Map, list = $('#list'), segs = $('.segs
 function createRow(t) {
   const e = D.createElement('div');
   e.dataset.r = t.id;
-  e.innerHTML = `${ARROW}<button class="name" data-go="${esc(t.id)}"><span></span><small></small></button><span class="copies"><span class="ticks" aria-hidden="true">${'<i></i>'.repeat(5)}<i class="you"></i></span><span></span></span><span class="wait"></span><span class="gb"></span><span class="acts"></span><div class="detail" hidden><div></div><div class="history"></div><div class="cmd"></div></div>`;
+  e.innerHTML = `${ARROW}<button class="name" data-go="${esc(t.id)}"><span></span><small></small></button><span class="copies"><span class="ticks" aria-hidden="true">${'<i></i>'.repeat(5)}<i class="you"></i></span><span></span></span><span class="wait"></span><span class="gb"></span><span class="acts"></span><div class="detail" hidden><div></div><div class="inside"></div><div class="history"></div><div class="cmd"></div></div>`;
   return e;
 }
 function updateRow(e, t, i) {
@@ -297,6 +332,7 @@ function updateRow(e, t, i) {
     setText(d.querySelector('.history'), historyCharts(t));
     setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, T`Remove from disk`, 'bq'));
   }
+  if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t.id)); }
   if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.link)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
 }
 function animateMoves(change) {
@@ -557,7 +593,7 @@ function drawSaveBar(v) {
 }
 function draw() {
   if (!S) return;
-  const v = entries(), alive = new Set(v.map(t => t.id)), [h, hs] = title(v), dead = freeSpace() === null;
+  const v = entries(), alive = new Set(v.map(t => t.id)), [h, hs, move] = title(v), dead = freeSpace() === null;
   $('#P').hidden = false;
   D.body.classList.toggle('live', live && !dragging);
   bar.parentElement.classList.toggle('moved', live && !dragging);
@@ -566,6 +602,7 @@ function draw() {
   $('#paused').textContent = S.paused ? T`Resume` : T`Pause`;
   setText($('#h'), esc(h), true); setText($('#hs'), esc(hs), !v.some(t => t.state === 'arriving'));
   $('#all').classList.toggle('gone', S.paused || isChanged() || v.filter(t => t.state === 'fresh').length < 2);
+  $('#next').hidden = !move?.press; $('#next').textContent = move?.press ?? ''; $('#all').hidden = !!move?.press;
   const trouble = !S.responding ? T`Lastcopy is not responding: this data may be old`
     : dead ? T`The disk is not responding: downloads and sharing are stopped, and the space cannot be changed`
     : S.disk_errors ? T`The disk has recorded errors: it may be failing. Check it and keep a copy of what you need` : S.error ? T`Problem: ${S.error}` : '';
@@ -683,7 +720,13 @@ D.addEventListener('click', e => {
   else if (d.noconf) st.conf = null;
   else if (d.gone) { st.conf = st.sel = null; send({ action: 'remove', id: d.gone }, say); }
   else if ('revert' in d) { const f = toast; hush(); f?.(); }
-  else if ('more' in d) st.more = !st.more;
+  else if ('next' in d) {
+    const m = nextMove();
+    if (m?.open) st.sel = m.open; else if (m?.tot) { st.tot = m.tot; st.max = m.max; }
+    draw();
+    if (m?.open) rowsById.get(m.open)?.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    return;
+  } else if ('more' in d) st.more = !st.more;
   else if ('rejected' in d) st.rejectedList = !st.rejectedList;
   else if ('pause' in d) { const action = S.paused ? 'resume' : 'pause'; S = { ...S, paused: !S.paused }; send({ action }); }
   else if ('save' in d) {
@@ -694,6 +737,7 @@ D.addEventListener('click', e => {
   else if ('defaults' in d) setFields(defaults());
   else if (d.go || d.s) {
     const id = d.go || d.s;
+    if (inside.get(id) && !inside.get(id).files) inside.delete(id);  // opening it again asks again
     st.conf = null; st.sel = st.sel === id && !d.s ? null : id;
     draw();
     if (d.s) rowsById.get(id)?.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });

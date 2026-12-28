@@ -13,7 +13,7 @@ const T = (pieces, ...values) => insert(tr(pieces.reduce((a, p, i) => `${a}{${i 
 /* The number with the right word. English and Italian have two forms, Russian three, Chinese one. */
 function pl(n, one, many) {
   const forms = tr(`${one}|${many}`).split('|'), which = { one: 0, few: 1, many: 2, other: 1 }[FORMS.select(n)];
-  return `${n} ${forms[Math.min(which, forms.length - 1)]}`;
+  return `${n.toLocaleString(LOCALE)} ${forms[Math.min(which, forms.length - 1)]}`;
 }
 /* The server's sentences arrive already written in English, with the numbers inside. */
 const PATTERNS = COLUMN < 0 ? [] : Object.keys(PHRASES).filter(k => /\{0\}.*[a-z]{5}|[a-z]{5}.*\{0\}/.test(k))

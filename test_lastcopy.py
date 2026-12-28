@@ -25,6 +25,7 @@ import academic
 import topics
 import account
 import backup
+import contents
 import lastcopy
 import disk
 import prepare
@@ -101,6 +102,9 @@ class FakeEngine:
     def verify(self, h):
         self.verified = getattr(self, "verified", []) + [h]
         self.inside[h]["verifying"] = True
+
+    def files(self, h):
+        return []
 
     def reachable(self):
         self.checks = getattr(self, "checks", 0) + 1
@@ -563,6 +567,12 @@ class RealTransmission(unittest.TestCase):
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)
         self.m = Transmission(d.name + "/x", "/c", lambda s: b"d")
+
+    def test_files_without_the_folder_of_the_torrent(self):
+        self.torrent.append({"files": [{"name": "n/a/x.pdf", "length": 5, "bytesCompleted": 5}, {"name": "alone.iso", "length": 9}]})
+        self.assertEqual(self.m.files("a"), [("a/x.pdf", 5), ("alone.iso", 9)])
+        self.torrent.clear()
+        self.assertEqual(self.m.files("gone"), [])
 
     def test_adds_in_its_own_folder_and_checks_the_torrent(self):
         self.assertTrue(self.m.ready())
@@ -1796,6 +1806,52 @@ class Page(Base):
         self.assertEqual(c.getresponse().status, 403)
         c.close()
 
+
+    # ---------- what is inside an archive ----------
+    V1 = b"d4:infod5:filesld6:lengthi5e4:pathl1:a5:x.pdfeed6:lengthi9e4:pathl5:y.csveed6:lengthi70e4:pathl4:.pad2:70eee4:name1:nee"
+    V2 = b"d4:infod9:file treed1:ad5:x.pdfd0:d6:lengthi5eeee5:y.csvd0:d6:lengthi9eeee4:name1:nee"
+
+    def ask(self, h="a"):
+        code, text = self.request("GET", f"/contents.json?id={h}")
+        self.assertEqual(code, 200)
+        return json.loads(text)
+
+    def test_v1_and_v2_say_the_same(self):
+        for data in (self.V1, self.V2):
+            self.assertEqual(contents.summary(contents.files(data)),
+                             {"files": 2, "kinds": [("PDF", 1), ("CSV", 1)], "others": 0, "biggest": [("y.csv", 9), ("a/x.pdf", 5)]})
+        self.assertEqual(list(contents.files(b"d4:infod6:lengthi5e4:name5:x.isoee")), [("x.iso", 5)])
+
+    def test_broken_files_are_refused(self):
+        for data in (b"", b"d", b"d4:info", b"d4:infodee", b"d4:infoi1ee", b"d9:info", b"l" * 100_000, b"d4:infod5:filesli1eeee",
+                     b"d4:infod4:name99:xee", b"d1:xi1ee"):
+            with self.subTest(data[:20]), self.assertRaises(ValueError):
+                list(contents.files(data))
+
+    def test_asked_once_and_only_for_known_archives(self):
+        asked = []
+        self.brain.fetch = lambda t: asked.append(t["hash"]) or self.V1
+        self.assertEqual(self.ask()["files"], 2)
+        self.assertEqual(self.ask()["biggest"], [["y.csv", 9], ["a/x.pdf", 5]])
+        self.assertEqual((self.ask("never-seen"), self.ask(""), asked), ({}, {}, ["a"]))
+
+    def test_unknown_now_is_asked_again(self):
+        def fails(t):
+            raise OSError("site down")
+        for answer in (fails, lambda t: "magnet:?xt=x", lambda t: b"d4:info"):
+            self.brain.fetch = answer
+            self.assertEqual(self.ask(), {})
+        self.brain.fetch = lambda t: self.V2
+        self.assertEqual(self.ask()["files"], 2)
+
+    def test_what_is_kept_is_read_from_the_disk(self):
+        brain = self.new(self.m)
+        now = self.readings(*[[up("a", 1)]] * 5, brain=brain)
+        brain.command("approve", "a", now)
+        brain.tick(now)
+        brain.fetch = lambda t: self.fail("the site must not be asked")
+        self.m.files = lambda h: [("one.zip", 7)]
+        self.assertEqual(brain.contents("a")["biggest"], [("one.zip", 7)])
 
 
 class Installation(unittest.TestCase):

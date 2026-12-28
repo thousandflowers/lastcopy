@@ -165,6 +165,10 @@ Then open the address the script prints at the end. The page asks what you want 
 
 Choose how much space to give and press **Start**. The first proposals arrive after about a day of checks, and each one waits for your OK.
 
+Press an archive to see what is inside: how many files, of which kind, and the biggest ones. For an archive you do not have yet, Lastcopy asks the site it comes from. With magnet links the list arrives only after the download starts.
+
+When a rare archive does not fit, the page says how much space it needs. If the disk is full, it shows the safest archive you keep, and you decide.
+
 ### With Docker
 
 For a NAS, or any Linux with Docker. It does not work on Docker Desktop for Mac and Windows, because it needs the network of the host.

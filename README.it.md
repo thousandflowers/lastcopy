@@ -62,7 +62,7 @@ La pagina mostra sempre lo stato. Sul telefono arriva un avviso se:
 
 ### Cosa non fa
 
-- Non prende niente da fonti spente o blocked.
+- Non prende niente da fonti spente o bloccate.
 - Non scende sotto lo spazio da lasciare libero (50 GB in partenza): se manca posto, ferma i download.
 - Non lavora su un disco che non sta bene: se è staccato o in sola lettura ferma tutto, se il sistema ha segnato errori ti avvisa.
 - Non scarica se i dati sulle copie sono vecchi.
@@ -162,6 +162,10 @@ Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa vu
 ![La prima schermata: quello che sta per sparire, o solo certi argomenti](images/it/first.png)
 
 Scegli quanto spazio dare e premi **Avvia**. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
+
+Premi un archivio per vedere cosa c'è dentro: quanti file, di che tipo, e i più grandi. Se non ce l'hai ancora, Lastcopy lo chiede al sito da cui arriva. Con i link magnet l'elenco c'è solo dopo l'inizio del download.
+
+Quando un archivio raro non ci sta, la pagina dice quanto spazio serve. Se il disco è pieno, ti mostra il più al sicuro tra quelli che tieni, e decidi tu.
 
 ### Con Docker
 
