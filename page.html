@@ -1,8 +1,8 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Lastcopy</title><style>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="/icon.svg" type="image/svg+xml"><title>Lastcopy</title><style>
 /* Schibsted Grotesk, SIL OFL 1.1 license */
 @font-face{font-family:"Schibsted Grotesk";src:url(/font.woff2) format("woff2");font-weight:400 800;font-display:swap}
-:root{color-scheme:light dark;--f:#fafafa;--r:#fff;--up:#f0f0f1;--t:#171717;--s:#525252;--m:#6b6b6b;--l:#17171714;--lc:#1717172b;--a:#2f6b4f;--sa:#fff;--g1:#bdbdc1;--g2:#dcdcde;--g3:#dadadd;--no:#c92a2a;--e:cubic-bezier(.22,1,.36,1)}
-@media(prefers-color-scheme:dark){:root{--f:#141415;--r:#1c1c1e;--up:#212123;--t:#ededed;--s:#a8a8ad;--m:#8e8e94;--l:#ededed17;--lc:#ededed2e;--a:#8fcfae;--sa:#12211a;--g1:#66666c;--g2:#3a3a3e;--g3:#38383c;--no:#ff7b7b}}
+:root{color-scheme:light dark;--f:#fafafa;--r:#fff;--up:#f0f0f1;--t:#171717;--s:#525252;--m:#6b6b6b;--l:#17171714;--lc:#1717172b;--a:#2f6b4f;--sa:#fff;--yours:#e8590c;--g1:#bdbdc1;--g2:#dcdcde;--g3:#dadadd;--no:#c92a2a;--e:cubic-bezier(.22,1,.36,1)}
+@media(prefers-color-scheme:dark){:root{--f:#141415;--r:#1c1c1e;--up:#212123;--t:#ededed;--s:#a8a8ad;--m:#8e8e94;--l:#ededed17;--lc:#ededed2e;--a:#8fcfae;--sa:#12211a;--yours:#ff8a3d;--g1:#66666c;--g2:#3a3a3e;--g3:#38383c;--no:#ff7b7b}}
 *{box-sizing:border-box}body{margin:0;background:var(--f);color:var(--t);font:400 15px/20px "Schibsted Grotesk",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
 h1,h2,p{margin:0;font-weight:400}button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;text-align:left}a{color:inherit;text-underline-offset:3px;text-decoration-color:var(--lc)}
 :focus-visible{outline:2px solid var(--a);outline-offset:2px}[hidden]{display:none!important}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -13,7 +13,7 @@ h1,h2,p{margin:0;font-weight:400}button,input{font:inherit;color:inherit}button{
 .b{background:var(--r);box-shadow:inset 0 0 0 1px var(--lc)}.b.p{background:var(--a);color:var(--sa);box-shadow:none}.b.d{background:var(--t);color:var(--f);box-shadow:none}.bq{padding:0 12px;color:var(--s)}.b:active,.bq:active{transform:scale(.97)}.b:disabled{opacity:.45;cursor:default}#paused{min-width:96px}
 @media(hover:hover){.b:hover{background:var(--up)}.b.p:hover{background:color-mix(in srgb,var(--a) 88%,var(--t))}.b.d:hover{background:color-mix(in srgb,var(--t) 86%,var(--f))}.bq:hover{background:var(--up);color:var(--t)}}
 h1{font-size:28px;line-height:32px;font-weight:500;letter-spacing:-.01em;text-wrap:balance}h2{font-weight:500;font-size:15px}.m{color:var(--m);font-size:14px}
-.top-line{display:flex;gap:16px;align-items:flex-start;padding:32px 0;min-height:120px}.top-line div{flex:1}.top-line p{margin-top:8px;color:var(--s);max-width:80ch;text-wrap:pretty}
+.top-line{display:flex;gap:16px;align-items:flex-start;padding:32px 0;min-height:120px}.top-line div{flex:1}.mineTop{display:flex;gap:24px;align-items:flex-end;margin-bottom:8px}.mineTop div{flex:1}.top-line p{margin-top:8px;color:var(--s);max-width:80ch;text-wrap:pretty}
 #all{transition:opacity .15s var(--e),background-color .15s var(--e),transform .15s var(--e)}#all.gone{opacity:0;visibility:hidden}
 /* disk */
 .leg{display:flex;justify-content:space-between;gap:16px;margin-bottom:16px;font-size:14px;color:var(--s)}.leg b{font-weight:500;color:var(--t)}.leg span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.leg span:last-child{white-space:nowrap}
@@ -91,7 +91,7 @@ select{font:inherit;font-size:14px;color:var(--t);height:36px;max-width:100%;bor
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition-duration:.01ms!important;transition-delay:0s!important}}
 </style><body><noscript><p class="w">Lastcopy needs JavaScript</p></noscript>
 <main class="w" id="P" hidden><header class="top"><b>Lastcopy</b><span class="state" id="state"></span><select id="language" aria-label="Language"></select><button class="b" id="paused" data-pause></button></header>
-<div class="top-line"><div><h1 id="h"></h1><p id="hs"></p></div><button class="b p" id="all" data-all>Approve all</button><button class="b p" id="next" data-next hidden></button></div>
+<div class="top-line"><span id="face"></span><div><h1 id="h"></h1><p id="hs"></p></div><button class="b p" id="all" data-all>Approve all</button><button class="b p" id="next" data-next hidden></button></div>
 <p class="trouble" id="trouble" role="alert" hidden></p>
 <section class="impact" id="impact" aria-label="What changed" hidden></section>
 <div class="start"><div id="pick" hidden><div class="ways" role="group" aria-labelledby="h"><button class="way" data-way="any"><i></i><b>Whatever is about to disappear</b><span>Of any topic. Lastcopy looks for the rarest and proposes them to you</span><span class="eg" id="egAny"></span></button><button class="way" data-way="topics"><i></i><b>Only certain topics</b><span>You say which ones, Lastcopy looks for the rarest among those</span><span class="eg">For example climate, books or medicine</span></button></div>
@@ -110,8 +110,8 @@ select{font:inherit;font-size:14px;color:var(--t);height:36px;max-width:100%;bor
 <div class="filters"><div class="toggle"><button data-fall="" aria-pressed="true">On</button><button data-fall="1" aria-pressed="false">All</button></div><select id="fsite" aria-label="Site"><option value="">All sites</option></select><label><input type="checkbox" id="frare">Only with rare ones</label></div>
 <p class="found" id="found" role="status"></p>
 <div id="flista"></div><button class="bq" data-fmore hidden>Show more</button></details></section>
-<section class="sources below" id="mine" aria-label="Files you already have"><header><h2>Files you already have</h2></header>
-<p class="m">One of your disks may already hold a rare archive. Lastcopy only reads your files: it never moves, changes or deletes them.</p>
+<section class="sources below" id="mine" aria-label="Files you already have"><div class="mineTop"><div><header><h2>Files you already have</h2></header>
+<p class="m">One of your disks may already hold a rare archive. Lastcopy only reads your files: it never moves, changes or deletes them.</p></div><span id="mineFace"></span></div>
 <div id="mineBody"></div>
 <div class="field"><div><h2>A disk connected to this computer</h2><p class="m">The browser says "upload", but nothing is sent: files are compared here, and you choose what to send.</p></div><button class="b" id="mineChoose">Choose a folder</button><input type="file" id="mineFolder" webkitdirectory multiple hidden></div>
 <div id="mineHere"></div></section>
@@ -127,4 +127,4 @@ select{font:inherit;font-size:14px;color:var(--t);height:36px;max-width:100%;bor
 <div class="field"><div><h2 id="lfree">Always free</h2><p class="m" id="pfree"></p></div><label><input inputmode="numeric" data-k="free" aria-labelledby="lfree" aria-describedby="pfree">GB</label></div>
 <div class="field"><div><h2 id="lmax">Biggest archive</h2><p class="m" id="pmax"></p></div><label><input inputmode="numeric" data-k="max" aria-labelledby="lmax" aria-describedby="pmax">GB</label></div></section>
 <section><header><h2>Activity</h2></header><div class="field"><div><h2>Checks</h2><p class="m" id="let"></p></div><span class="val" id="letn"></span></div><div class="field"><div><h2>Archives watched</h2><p class="m">Only from the sources you approved</p></div><span class="val" id="watched"></span></div><div class="field"><div><h2>History backup</h2><p class="m">Every night, on the disk. The last 7 are kept</p></div><span class="val" id="copies"></span></div><div class="field"><div><h2>Files checked</h2><p class="m" id="verifiedNote"></p></div><span class="val" id="verifiedCount"></span></div><div class="field"><div><h2>Reachable from outside</h2><p class="m" id="outsideNote"></p></div><span class="val" id="outsideValue"></span></div><div id="lists"></div></section></div></div></main>
-<div class="dock"><div class="note" id="toast" role="status"><p></p><button class="bq" data-revert>Cancel</button></div><div class="note" id="save" role="region" aria-label="Changes to save"><p></p><button class="bq" data-undo>Cancel</button><button class="b p" data-save>Save</button></div></div><script src="/language.js"></script><script src="/page.js"></script><script src="/mine.js"></script></body></html>
+<div class="dock"><div class="note" id="toast" role="status"><p></p><button class="bq" data-revert>Cancel</button></div><div class="note" id="save" role="region" aria-label="Changes to save"><p></p><button class="bq" data-undo>Cancel</button><button class="b p" data-save>Save</button></div></div><script src="/language.js"></script><script src="/dodo.js"></script><script src="/page.js"></script><script src="/mine.js"></script></body></html>

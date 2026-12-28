@@ -136,6 +136,18 @@ function title(v) {
   if (S.kept.length) return [T`Looking after ${pl(S.kept.length, 'archive', 'archives')}`, move?.why ?? T`All complete and shared.`, move];
   return [T`No archives to approve`, move?.why ?? T`With this space and the current numbers, none is suitable.`, move];
 }
+/* The dodo says the same thing as the title: whole when nothing is missing, asleep when paused, a shadow when downloads are off. */
+let shown = null;
+function drawFace(v) {
+  const inState = s => v.filter(t => t.state === s), arriving = inState('arriving'), waits = inState('fresh').length + inState('later').length;
+  const first = arriving.length && !waits && !S.kept.some(t => !t.missing);  // with something already complete, the title no longer counts the download
+  const done = S.paused ? 1 : S.vpn === 'inactive' ? 0 : begun() ? S.readings / 5 : first ? sum(arriving, t => t.size - t.missing) / sum(arriving) : 1;
+  const all = !waits && !arriving.length && inState('approved').length, mood = S.paused ? 'asleep' : all && shown ? 'glad' : '';
+  const n = pieces(done), key = `${n} ${S.paused} ${all}`;
+  if (shown?.key === key) return;
+  $('#face').innerHTML = dodo(done, { mood, before: !S.paused && !shown?.paused && shown?.n < n ? shown.n : Infinity });
+  shown = { key, n, paused: S.paused };
+}
 const sinceDays = t => t.days ? T`On the disk for ${pl(t.days, 'day', 'days')}.` : T`On the disk since today.`;
 const linkText = t => t.lost ? T`Its disk is not connected. Sharing goes on when you connect it again.` : t.missing ? T`The files on your disk have changed, so it is no longer shared. They are untouched.`
   : T`Shared from your own files, which stay where they are: ${esc(t.link)}`;
@@ -659,6 +671,7 @@ function draw() {
   const [sx, sc] = S.paused ? [T`Paused`, ''] : { active: [T`VPN on`, 'ok'], 'no VPN': [T`On, without VPN`, 'ok'], inactive: [T`Downloads off`, 'no'] }[S.vpn] || [T`No VPN chosen`, ''];
   $('#state').textContent = sx; $('#state').className = 'state ' + sc;
   $('#paused').textContent = S.paused ? T`Resume` : T`Pause`;
+  drawFace(v);
   setText($('#h'), esc(h), true); setText($('#hs'), esc(hs), !v.some(t => t.state === 'arriving'));
   $('#all').classList.toggle('gone', S.paused || isChanged() || v.filter(t => t.state === 'fresh').length < 2);
   $('#next').hidden = !move?.press; $('#next').textContent = move?.press ?? ''; $('#all').hidden = !!move?.press;
@@ -721,7 +734,7 @@ async function refresh() {
     accept(s);
   } catch {
     if (ticket !== frame) return;
-    if (!S) { $('#P').hidden = false; $('#h').textContent = T`Lastcopy is not responding`; $('#hs').textContent = T`I will try again in a minute.`; return; }
+    if (!S) { $('#P').hidden = false; $('#h').textContent = T`Lastcopy is not responding`; $('#hs').textContent = T`I will try again in a minute.`; $('#face').innerHTML = dodo(0); return; }
     S = { ...S, responding: false };
   }
   draw();

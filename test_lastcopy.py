@@ -1,5 +1,6 @@
 """python3 -m unittest -v   (fake data, no outside network)"""
 import ast
+import fnmatch
 import hashlib
 import html.parser
 import io
@@ -45,7 +46,7 @@ from brain import DAY, HOUR, Brain
 from config import GB, ConfigError, read_home, read_conf, read_secrets
 from padding import free_up
 from engine import EngineError, NoVPN, Transmission, personal_announce, fetch_torrent
-from web import create_server
+from web import FILES, create_server
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONF = read_conf(f"{HERE}/lastcopy.conf")
@@ -1808,15 +1809,30 @@ def js_phrases(text):
     return keys | {f"{a}|{b}" for a, b in re.findall(r"pl\([^;]*?, '([^']+)', '([^']+)'\)", text)}
 
 
+class Dodo(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_pieces_are_the_work_done(self):
+        js = ("const { dodo, pieces } = require('./dodo.js'); const n = x => dodo(x).replace(/<path class=\"eye.*?>/, '').match(/M/g).length;"
+              "console.log(JSON.stringify([[0, 1e-9, .2, .5, .999999, 1].map(pieces), n(0) === n(1), dodo(NaN) === dodo(0), dodo(1, { before: pieces(.5) }).split('class=\"new').length - 1]))")
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, cwd=HERE)
+        count, same, unknown, new = json.loads(r.stdout)
+        whole = count[-1]
+        # Only what is really over looks whole, and only what has not started looks empty.
+        self.assertEqual((count[0], count[1], count[-2]), (0, 1, whole - 1))
+        self.assertEqual(count, sorted(count))
+        self.assertTrue(same and unknown)  # the missing pieces are drawn too, as a shadow
+        self.assertEqual(new, whole - count[3])
+
+
 class Translations(Base):
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_the_scripts_of_each_page_load_together(self):
         """They share the same names: a repeated one leaves the page empty."""
         here = os.path.dirname(os.path.abspath(__file__))
-        for page in ("page.js", "adopt.js"):
-            with self.subTest(page), tempfile.TemporaryDirectory() as d:
+        for scripts in (("page.js", "mine.js"), ("adopt.js",)):
+            with self.subTest(scripts), tempfile.TemporaryDirectory() as d:
                 with open(d + "/all.js", "w", encoding="utf-8") as out:
-                    for name in ("language.js", page):
+                    for name in ("language.js", "dodo.js", *scripts):
                         with open(f"{here}/{name}", encoding="utf-8") as f:
                             out.write(f.read() + "\n")
                 r = subprocess.run(["node", "--check", d + "/all.js"], capture_output=True, text=True, timeout=30)
@@ -2185,7 +2201,7 @@ class Page(Base):
                             Authorization="Basic " + base64.b64encode(b"x:" + password.encode()).decode())
 
     def test_page_files(self):
-        for path in ("/", "/command", "/page.js", "/state.json"):
+        for path in ("/", "/command", "/page.js", "/dodo.js", "/icon.svg", "/state.json"):
             self.assertEqual(self.request("GET", path)[0], 200, path)
         self.assertNotIn("<script>", self.request("GET", "/")[1])  # the CSP forbids scripts written in the page
         self.assertEqual(json.loads(self.request("GET", "/state.json")[1])["vpn"], "not chosen yet")
@@ -2196,6 +2212,16 @@ class Page(Base):
         response = c.getresponse()
         self.assertEqual((response.status, response.read(4)), (200, b"wOF2"))
         c.close()
+
+    def test_every_page_file_is_installed(self):
+        """install.sh and .dockerignore repeat the list: a file missing there leaves the page half drawn."""
+        with open(os.path.join(HERE, "install.sh"), encoding="utf-8") as f:
+            installed = f.read().split("install -m 755 uninstall.sh")[0].split()
+        with open(os.path.join(HERE, ".dockerignore"), encoding="utf-8") as f:
+            kept = [r[1:] for r in f.read().split() if r.startswith("!")]
+        for name, _ in FILES.values():
+            self.assertIn(name, installed)
+            self.assertTrue(any(fnmatch.fnmatch(name, k) for k in kept), name)
 
     def test_several_choices_together(self):
         self.readings(*[[up("a", 1), up("b", 1), up("c", 1)]] * 5, start=T0 + 2 * DAY)

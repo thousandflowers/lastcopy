@@ -22,7 +22,7 @@ if (typeof module !== 'undefined') module.exports = { choose };
 if (typeof document !== 'undefined') {
   const $ = q => document.querySelector(q), form = $('#questions'), steps = [...document.querySelectorAll('fieldset')];
   const esc = x => String(x).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-  let sources = [], topics = [], step = 0;
+  let sources = [], topics = [], step = 0, had = 0;
 
   const answers = () => {
     const d = new FormData(form);
@@ -51,11 +51,14 @@ if (typeof document !== 'undefined') {
     const ended = n === steps.length;
     steps.forEach((p, i) => { p.hidden = i !== n; });
     $('#counter').textContent = ended ? T`Result` : T`Question ${n + 1} of ${steps.length}`;
+    const n0 = pieces(n / steps.length);
+    $('#face').innerHTML = dodo(n / steps.length, { before: had < n0 ? had : Infinity });  // one third for each answer
+    had = n0;
     $('#back').hidden = !n; $('#next').hidden = ended; $('#result').hidden = !ended;
     $('#back').textContent = ended ? T`Change answers` : T`Back`;
     $('#next').textContent = n === steps.length - 1 ? T`See which` : T`Next`;
     if (ended) result();
-    if (focused) (ended ? $('#result h1') : steps[n].querySelector('legend')).focus();
+    if (focused) { scrollTo(0, 0); (ended ? $('#result h1') : steps[n].querySelector('legend')).focus({ preventScroll: true }); }
   }
   function result() {
     const r = answers(), choices = choose(sources, r);
