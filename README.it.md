@@ -4,15 +4,19 @@
 
 Lastcopy tiene in vita archivi pubblici che rischiano di sparire. Cerca i torrent rimasti con pochissime copie complete, li scarica su un disco di casa e li condivide finché servono.
 
-Gira su un Raspberry Pi 3B o [in Docker](#con-docker), in Python, senza librerie da installare. Si comanda da una pagina web visibile solo nella rete di casa. Il codice e i nomi nel file di configurazione sono in inglese.
+Gira su un Raspberry Pi 3B o [in Docker](#con-docker), in Python, senza librerie da installare. Si comanda da una pagina web visibile solo nella rete di casa.
 
-Non scarica niente senza il tuo sì.
+La pagina è in italiano, inglese, cinese e russo. I messaggi nel terminale sono in italiano o in inglese. Il codice e i nomi nel file di configurazione sono in inglese. Segnalazioni e modifiche sono benvenute, anche in italiano: vedi [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Non scarica niente senza il tuo sì, a meno che tu non accenda **Fai da solo**.
+
+Vai subito a: [installazione](#installazione), [Docker](#con-docker), [aggiornare](#aggiornare), [se qualcosa non va](#se-qualcosa-non-va).
 
 > **Progetto giovane.** Gira su un solo Raspberry Pi 3B dal 26 dicembre 2026, più le prove in macchine virtuali e in Docker. È [scritto con l'AI](#fatto-con-lai). Non farne l'unico posto dove tieni qualcosa.
 
 > **Prima di iniziare.** Chi condivide un torrent ne risponde. Lastcopy non può controllare le licenze: accendi solo fonti con contenuti che hai il diritto di condividere. Chi partecipa vede il tuo indirizzo IP, come con ogni torrent, a meno di [usare una VPN](#usare-una-vpn).
 
-![La pagina di Lastcopy: spazio usato, archivi custoditi e copie complete di ognuno](images/it/page.png)
+![La pagina di Lastcopy con 335 archivi: cosa aspetta da te, lo spazio usato e le copie complete di ogni archivio](images/it/page.png)
 
 ## Perché non condividere e basta da SciOp?
 
@@ -28,8 +32,8 @@ Se vuoi scegliere ogni torrent a mano, basta un normale programma per torrent.
 
 1. **Legge.** Ogni 6 ore controlla quante copie complete ha ogni torrent delle fonti accese.
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
-3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. In modalità automatica fa da solo.
-4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno. Un giorno dopo il download, e poi ogni 30, rilegge i file di ogni archivio, uno alla volta e di notte: se qualcuno è rovinato ti avvisa e lo riscarica.
+3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. Con **Fai da solo** decide lui.
+4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno. Un giorno dopo il download, e poi ogni 30, rilegge i file di ogni archivio, uno alla volta e di notte: se qualcuno è rovinato ti avvisa e lo riscarica. Se un download non avanza per 7 giorni, rinuncia e lo spazio passa a un altro archivio.
 5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta. Poi tira a sorte a ogni lettura se tocca a lui uscire, per non farlo insieme agli altri Lastcopy: di solito servono pochi giorni, o qualche settimana se le copie sono appena sufficienti.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
@@ -38,7 +42,7 @@ Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
 Si sceglie dalla pagina, anche fonte per fonte:
 
-- **Più rari** (di partenza): prima chi ha una sola copia, poi chi ha più persone in attesa. Tra questi si tira a sorte, e chi ha più persone in attesa esce più spesso.
+- **Più rari** (di partenza): prima i torrent con una sola copia. Tra questi si tira a sorte, e chi ha più persone in attesa esce più spesso.
 - **Più richiesti:** più spesso chi ha più persone in attesa, anche se ha due o tre copie.
 - **Prima i più piccoli:** per tenere più archivi possibile nello spazio che hai.
 - **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.
@@ -86,11 +90,27 @@ Lastcopy legge 7 siti. Ogni sito è diviso in **fonti**: una fonte è una raccol
 | [OpenFace](https://openface.co) | Modelli di intelligenza artificiale |
 | [Wikimedia](https://meta.wikimedia.org/wiki/Data_dump_torrents) | Vecchie copie di Wikipedia |
 
-A dicembre 2026 i 7 siti hanno in tutto 820 fonti. Si cercano per parola, argomento o sito, e si accendono una per una. Per SciOp e Academic Torrents si può anche incollare il link di una raccolta.
+A dicembre 2026 i 7 siti hanno in tutto circa 820 fonti. Si cercano per parola, argomento o sito, e si accendono una per una. Per SciOp e Academic Torrents si può anche incollare il link di una raccolta.
 
 **Aggiungi solo contenuti che hai il diritto di condividere.** Lastcopy non può controllarlo, e chi condivide un torrent ne risponde.
 
 ![La ricerca "clima" tra le fonti, con i filtri per argomento](images/it/sources.png)
+
+## La pagina
+
+In alto, il titolo dice quanti archivi sono completi e cosa aspetta una tua risposta. Quando lo spazio di Lastcopy è pieno lo dice, perché finché non c'è posto non arrivano nuove proposte. Se un archivio raro non ci sta, dice quanto spazio serve. Se è pieno il disco stesso, ti mostra il più al sicuro tra quelli che tieni, e decidi tu.
+
+Sotto ci sono tre elenchi:
+
+- **Sul disco:** quello che hai già, sempre in vista.
+- **Da approvare:** le proposte che aspettano il tuo sì.
+- **In coda:** quello che sta scaricando o aspetta il suo turno. Parte chiusa, e dice perché aspetta anche senza aprirla.
+
+Ogni elenco mostra 10 righe, poi "Mostra 10 in più". Con **Righe per elenco** scegli da 5 a 100, e il browser se lo ricorda.
+
+Premi un archivio per vedere cosa c'è dentro: quanti file, di che tipo, e i più grandi. Se non ce l'hai ancora, Lastcopy lo chiede al sito da cui arriva. Con i link magnet l'elenco c'è solo dopo l'inizio del download. Ci sono anche il link alla sua pagina originale e, per gli archivi che tieni, come sono cambiate nel tempo le copie e le persone collegate.
+
+Più in basso trovi le fonti, i file che hai già, le regole, lo spazio e l'attività.
 
 ### Lingue
 
@@ -130,12 +150,12 @@ Non è ancora stato provato su computer veri diversi da un Raspberry Pi 3B: se l
 
 ### Quanto consuma
 
-Misurato su un Raspberry Pi 3B (1 GB di RAM) con 5 archivi, di cui uno in download a 2,5 MB/s:
+Misurato su un Raspberry Pi 3B (1 GB di RAM) mentre condivide 335 archivi, 200 GB in tutto: 5 grandi e 330 articoli scientifici.
 
-- **Lastcopy:** 15 MB di RAM, meno dell'1% di un core.
-- **Transmission:** circa 110 MB di RAM, in media il 14% di un core su quattro, il 20% mentre scarica.
+- **Lastcopy:** circa 45 MB di memoria, di cui 10 in swap, e circa l'1% di un core su quattro.
+- **Transmission:** circa 100 MB di memoria, metà in swap, e circa il 4% di un core. Mentre scaricava a 2,5 MB/s, con 5 archivi, era il 20%.
 
-Con 20 archivi che condividono, provati in una macchina virtuale, la RAM di Transmission è salita di circa 20 MB rispetto a zero archivi. Contano di più la velocità e le persone collegate che il numero di archivi.
+Con così tanti archivi, su quel Raspberry la pagina si apre in 2 o 3 secondi.
 
 Più di così non può prendere: 240 MB per Transmission e 96 MB per Lastcopy. Servono quindi circa 350 MB di RAM liberi. Tutti e due lasciano la precedenza agli altri programmi.
 
@@ -177,10 +197,6 @@ Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa vu
 ![La prima schermata: quello che sta per sparire, o solo certi argomenti](images/it/first.png)
 
 Scegli quanto spazio dare e premi **Avvia**. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
-
-Premi un archivio per vedere cosa c'è dentro: quanti file, di che tipo, e i più grandi. Se non ce l'hai ancora, Lastcopy lo chiede al sito da cui arriva. Con i link magnet l'elenco c'è solo dopo l'inizio del download.
-
-Quando un archivio raro non ci sta, la pagina dice quanto spazio serve. Se il disco è pieno, ti mostra il più al sicuro tra quelli che tieni, e decidi tu.
 
 ### Con Docker
 
@@ -260,7 +276,15 @@ Per tornare indietro svuota `vpn`, rimetti `readings_vpn_only = no` e rilancia `
 
 Quasi tutto si cambia dalla pagina: spazio, velocità, orari, regole, nomi e fonti. I valori salvati lì hanno la precedenza su `/etc/lastcopy/lastcopy.conf`, che contiene quelli di partenza e viene riletto ogni 5 minuti. Fa eccezione `[home]`: dopo una modifica rilancia `install.sh`.
 
-Le fonti in `blocked` restano spente comunque: si cambiano solo dal file.
+I nomi nel file:
+
+| Sezione | Cosa contiene |
+|---|---|
+| `[collections]` | `approved`: le fonti accese in partenza. `blocked`: quelle vietate, sempre spente. Si cambiano solo dal file |
+| `[space]`, in GB | `max_total`: il massimo che Lastcopy può usare. `max_per_torrent`: l'archivio più grande. `min_free`: lo spazio da lasciare sempre libero |
+| `[schedule]` | `upload_day`, `upload_night`: invio di giorno e di notte, in KB/s. `night_from`, `night_to`: quando inizia e finisce la notte. `max_peers`: quante persone collegate al massimo |
+| `[mode]` | `mode`: `propose` chiede prima, `automatic` fa da solo. `paused`: `yes` ferma tutto |
+| `[names]` | Come chiamare le fonti sulla pagina |
 
 ## Copie dello storico
 
@@ -282,7 +306,10 @@ Se il disco è montato altrove, cambia il percorso. Le copie non contengono pass
 - **"Il disco ha segnato degli errori":** salva ciò che ti serve, poi controlla il disco da smontato con `fsck`.
 - **È andata via la corrente:** non devi fare niente. Lo storico resta integro, un torrent che Transmission ha dimenticato viene rimesso, e gli ultimi pezzi scaricati vengono riletti il giorno dopo la fine del download.
 - **Avvisi appena installato:** `systemctl status lastcopy-download` può dire che manca `queue.json`. Al primo avvio è normale.
-- **Nessuna proposta:** è normale nel primo giorno. Dopo, guarda se le fonti accese hanno archivi rari e se c'è spazio.
+- **Nessuna proposta:** è normale nel primo giorno. Dopo, guarda il titolo: se lo spazio è pieno, lo dice. Altrimenti può darsi che le tue fonti ora non abbiano archivi rari: accendine altre.
+- **Un archivio resta allo 0%:** i siti possono contare copie su computer che ora sono spenti. Non devi fare niente: Lastcopy continua a provare, e rinuncia dopo 7 giorni senza progressi. Lo trovi in **Rinunciati**, da dove puoi rimetterlo.
+- **Centinaia di archivi approvati insieme:** Academic Torrents può rifiutare alcune richieste per un po' (errore 429). Qui è successo con 330 articoli: 329 sono arrivati da soli, uno non è partito e ho dovuto aggiungere il file a mano. Non so ancora perché.
+- **"apri su SciOp" non porta da nessuna parte:** hai la versione 0.7.0. [Aggiorna](#aggiornare).
 
 Se segnali un problema, scrivi la versione: `journalctl -u lastcopy | grep "Lastcopy [0-9]" | tail -1`.
 
@@ -305,6 +332,7 @@ Due servizi separati: `lastcopy` decide e mostra la pagina, `lastcopy-download` 
 | `engine.py` | Parla con Transmission |
 | `sciop.py`, `academic.py`, `sites.py` | Leggono i siti |
 | `tracker.py` | Chiede ai tracker quante copie ci sono |
+| `contents.py` | Cosa c'è dentro un archivio |
 | `sources.py`, `topics.py`, `topics.json` | Catalogo, preferenze e argomenti |
 | `store.py` | Storico e scelte, in SQLite |
 | `web.py`, `state.py` | Server della pagina e dati che mostra |
@@ -321,6 +349,8 @@ Due servizi separati: `lastcopy` decide e mostra la pagina, `lastcopy-download` 
 | `prepare.py` | Per `install.sh`: legge `[home]` e prepara servizi e firewall |
 | `padding.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
 | `docker/`, `compose.yaml` | L'immagine Docker, e come avviarla |
+
+`/state.json` contiene tutto quello che mostra la pagina, per i tuoi script. Si può solo leggere, e i suoi campi possono cambiare: il [changelog](CHANGELOG.md), in inglese, dice quando.
 
 Per aggiungere un sito si scrive una nuova classe in `sites.py` e la si mette nell'elenco `SITES`. Per cambiare gli argomenti basta modificare `topics.json`.
 

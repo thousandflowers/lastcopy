@@ -8,13 +8,15 @@ It runs on a Raspberry Pi 3B or [in Docker](#with-docker), in Python, with no li
 
 The web page is in English, Italian, Chinese and Russian. Terminal messages are in English or Italian. Issues and pull requests in English are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-It does not download anything without your OK.
+It does not download anything without your OK, unless you turn on **Run on its own**.
+
+Go straight to: [installation](#installation), [Docker](#with-docker), [updating](#updating), [if something goes wrong](#if-something-goes-wrong).
 
 > **Young project.** It has been running on one Raspberry Pi 3B since 26 December 2026, plus tests in virtual machines and in Docker. It is [written with AI](#made-with-ai). Do not make it the only place where you keep something.
 
 > **Before you start.** Whoever shares a torrent is responsible for it. Lastcopy cannot check licences: turn on only sources with content you have the right to share. The other people taking part see your IP address, as with any torrent, unless you [use a VPN](#using-a-vpn).
 
-![The Lastcopy page: used space, archives in care, and complete copies of each one](images/page.png)
+![The Lastcopy page with 335 archives: what it needs from you, used space, and complete copies of each archive](images/page.png)
 
 ## Why not just seed SciOp?
 
@@ -30,8 +32,8 @@ If you want to choose every torrent yourself, a normal torrent program is enough
 
 1. **Reads.** Every 6 hours it checks how many complete copies each torrent has, for every source you turned on.
 2. **Chooses.** A torrent is rare if it has 1 to 3 complete copies. It must stay rare for at least 3 checks over about 24 hours, so a brief dip is not enough.
-3. **Proposes.** It shows the proposals that fit in the space you gave it and waits for your OK. In automatic mode it decides by itself.
-4. **Cares.** It downloads and shares, faster at night and slower during the day. One day after the download, and then every 30 days, it reads each archive again, one at a time and at night: if a file is damaged, it warns you and downloads it again.
+3. **Proposes.** It shows the proposals that fit in the space you gave it and waits for your OK. With **Run on its own** it decides by itself.
+4. **Cares.** It downloads and shares, faster at night and slower during the day. One day after the download, and then every 30 days, it reads each archive again, one at a time and at night: if a file is damaged, it warns you and downloads it again. If a download makes no progress for 7 days, it gives up and the space goes to another archive.
 5. **Lets go.** It proposes removing an archive only when it is safe: after at least 14 days in care, and with at least 5 other complete copies for 7 days in a row. The number must be confirmed by at least two trackers, or by the only one that answers, because a single tracker can inflate it. If none answers, the archive stays. It then draws lots at each check to see whether it is its turn, so as not to leave together with other Lastcopys: usually a few days, or a few weeks if there are only just enough copies.
 
 These are the starting values. You can change them from the page.
@@ -88,11 +90,27 @@ Lastcopy reads 7 sites. Each site is divided into **sources**: a source is one c
 | [OpenFace](https://openface.co) | Artificial intelligence models |
 | [Wikimedia](https://meta.wikimedia.org/wiki/Data_dump_torrents) | Old copies of Wikipedia |
 
-As of December 2026 the 7 sites have 820 sources in all. You can search them by word, topic or site, and turn them on one by one. For SciOp and Academic Torrents you can also paste the link to a collection.
+As of December 2026 the 7 sites have about 820 sources in all. You can search them by word, topic or site, and turn them on one by one. For SciOp and Academic Torrents you can also paste the link to a collection.
 
 **Only add content you have the right to share.** Lastcopy cannot check this, and whoever shares a torrent is responsible for it.
 
 ![Searching the sources for "climate", with topic filters](images/sources.png)
+
+## The page
+
+At the top, the title says how many archives are complete and what needs your attention. When Lastcopy's space is full it says so, because no new proposals arrive until there is room. If a rare archive does not fit, it says how much space it needs. If the disk itself is full, it shows the safest archive you keep, and you decide.
+
+Below there are three lists:
+
+- **On the disk:** what you already have, always in view.
+- **To approve:** the proposals waiting for your OK.
+- **In the queue:** what is downloading or waiting for its turn. It starts closed, and says why it is waiting without opening it.
+
+Each list shows 10 rows, then "Show 10 more". With **Rows per list** you choose from 5 to 100, and the browser remembers it.
+
+Press an archive to see what is inside: how many files, of which kind, and the biggest ones. For an archive you do not have yet, Lastcopy asks the site it comes from. With magnet links the list arrives only after the download starts. There is also a link to its original page and, for the archives you keep, how copies and connected people changed over time.
+
+Further down are the sources, the files you already have, the rules, the space and the activity.
 
 ### Languages
 
@@ -132,12 +150,12 @@ It has not been tried on real hardware other than a Raspberry Pi 3B yet: if you 
 
 ### What it uses
 
-Measured on a Raspberry Pi 3B (1 GB of RAM) with 5 archives, one of them downloading at 2.5 MB/s:
+Measured on a Raspberry Pi 3B (1 GB of RAM) while sharing 335 archives, 200 GB in all: 5 big ones and 330 scientific papers.
 
-- **Lastcopy:** 15 MB of RAM, less than 1% of one core.
-- **Transmission:** about 110 MB of RAM, on average 14% of one core out of four, 20% while downloading.
+- **Lastcopy:** about 45 MB of memory, 10 of them in swap, and about 1% of one core out of four.
+- **Transmission:** about 100 MB of memory, half of it in swap, and about 4% of one core. While downloading at 2.5 MB/s, with 5 archives, it was 20%.
 
-With 20 archives being shared, tested in a virtual machine, Transmission's RAM grew by about 20 MB compared with no archives. Speed and connected people matter more than the number of archives.
+With this many archives the page takes 2 to 3 seconds to open on that Raspberry Pi.
 
 It cannot take more than this: 240 MB for Transmission and 96 MB for Lastcopy. So you need about 350 MB of free RAM. Both give way to your other programs.
 
@@ -179,10 +197,6 @@ Then open the address the script prints at the end. The page asks what you want 
 ![The first screen: whatever is about to disappear, or only certain topics](images/first.png)
 
 Choose how much space to give and press **Start**. The first proposals arrive after about a day of checks, and each one waits for your OK.
-
-Press an archive to see what is inside: how many files, of which kind, and the biggest ones. For an archive you do not have yet, Lastcopy asks the site it comes from. With magnet links the list arrives only after the download starts.
-
-When a rare archive does not fit, the page says how much space it needs. If the disk is full, it shows the safest archive you keep, and you decide.
 
 ### With Docker
 
@@ -291,7 +305,10 @@ If your disk is mounted elsewhere, change the path. The copies contain no passwo
 - **"The disk has recorded errors":** save what you need, then check the disk with `fsck` while it is unmounted.
 - **The power went out:** you do not need to do anything. The history stays intact, a torrent that Transmission has forgotten is added back, and the last pieces downloaded are read again the day after the download ends.
 - **Warnings right after installing:** `systemctl status lastcopy-download` may show that `queue.json` is missing. It is normal on the first start.
-- **No proposals:** this is normal on the first day. After that, check whether your sources have rare archives and whether there is space.
+- **No proposals:** this is normal on the first day. After that, look at the title: if the space is full, it says so. Otherwise your sources may have no rare archives right now: turn on others.
+- **An archive stays at 0%:** the sites may count copies on computers that are off now. You do not need to do anything: Lastcopy keeps trying, and gives up after 7 days without progress. You find it under **Given up**, where you can put it back.
+- **Hundreds of archives approved together:** Academic Torrents may refuse some requests for a while (error 429). It happened here with 330 papers: 329 arrived by themselves, one did not start and I had to add its file by hand. I do not know why yet.
+- **"open on SciOp" leads nowhere:** you have version 0.7.0. [Update](#updating).
 
 If you report a problem, include the version: `journalctl -u lastcopy | grep "Lastcopy [0-9]" | tail -1`.
 
@@ -314,6 +331,7 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 | `engine.py` | Talks to Transmission |
 | `sciop.py`, `academic.py`, `sites.py` | Read the sites |
 | `tracker.py` | Asks trackers how many copies exist |
+| `contents.py` | What is inside an archive |
 | `sources.py`, `topics.py`, `topics.json` | Catalogue, preferences and topics |
 | `store.py` | History and choices, in SQLite |
 | `web.py`, `state.py` | The page's server and the data it shows |
@@ -330,6 +348,8 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 | `prepare.py` | For `install.sh`: reads `[home]` and prepares services and firewall |
 | `padding.py` | Recovers the space used by all-zero files in some torrents |
 | `docker/`, `compose.yaml` | The Docker image, and how to start it |
+
+`/state.json` holds everything the page shows, for your own scripts. It is read-only, and its fields can change: the [changelog](CHANGELOG.md) says when.
 
 To add a site, write a new class in `sites.py` and add it to the `SITES` list. To change the topics, edit `topics.json`.
 
