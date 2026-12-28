@@ -70,6 +70,12 @@ A dicembre 2026 sono 820 fonti. Si cercano per parola, argomento o sito, e si ac
 
 ![La ricerca "clima" tra le fonti, con i filtri per argomento](immagini/fonti.png)
 
+### Lingue
+
+La pagina è in italiano, inglese, cinese e russo. La lingua si sceglie in alto, e ogni browser ricorda la sua. Gli avvisi sul telefono hanno una scelta a parte, **Lingua degli avvisi**. I messaggi nel terminale e i nomi degli archivi non sono tradotti.
+
+Le traduzioni inglese, cinese e russa sono fatte con l'aiuto dell'intelligenza artificiale: se una frase suona male, correggila in `lingue.json`. Per aggiungere una lingua serve una colonna in più in quel file, e una voce in `lingua.js`, in `lingue.py` e nella scelta degli avvisi in `pagina.html`.
+
 ### Adotta un archivio
 
 La pagina `/adotta` fa tre domande (cosa ti interessa, quanto spazio hai, come vuoi aiutare) e propone fino a tre archivi. Chi non ha Custode può aprire il sito originale e condividere il torrent con un programma qualsiasi.
@@ -125,7 +131,13 @@ sudo grep password /etc/custode/segreti.conf
 
 Infine apri l'indirizzo che lo script stampa alla fine. Le prime proposte arrivano dopo circa un giorno di letture.
 
-Per aggiornare: `git pull`, leggi in [CHANGELOG.md](CHANGELOG.md) cosa cambia nelle regole, poi di nuovo `sudo sh installa.sh`. Configurazione, password e archivi restano, e lo storico viene copiato prima del cambio.
+### Aggiornare
+
+```sh
+sudo custode-aggiorna
+```
+
+Scarica l'ultima versione, la installa e controlla che funzioni. Se non parte, rimette da solo quella di prima. Configurazione, password e archivi restano. Cosa cambia è scritto in [CHANGELOG.md](CHANGELOG.md).
 
 ### Facoltativo
 
@@ -220,11 +232,13 @@ Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è 
 | `archivio.py` | Storico e scelte, in SQLite |
 | `web.py`, `stato.py` | Server della pagina e dati che mostra |
 | `pagina.*`, `adotta.*` | Le due pagine |
+| `lingue.json`, `lingua.js`, `lingue.py` | Le traduzioni della pagina e degli avvisi |
 | `disco.py` | Controlla che il disco stia bene |
 | `copia.py` | La copia notturna dello storico |
 | `config.py` | Legge e controlla `custode.conf` e `segreti.conf` |
 | `chiave.py` | Il comando `custode-chiave`, per l'account Academic Torrents |
 | `custode-vpn.conf`, `custode-letture.conf` | Il blocco della VPN, usato solo se la imposti |
+| `aggiorna.sh` | Il comando `custode-aggiorna` |
 | `prepara.py` | Per `installa.sh`: legge `[casa]` e prepara servizi e firewall |
 | `riempitivi.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
 

@@ -26,10 +26,11 @@ if [ -n "$VPN" ]; then
 fi
 
 install -d -m 755 /opt/custode
-install -m 644 academic.py argomenti.py argomenti.json archivio.py cervello.py config.py copia.py custode.py disco.py fonti.py motore.py riempitivi.py sciop.py siti.py stato.py tracker.py web.py \
-  pagina.html pagina.js adotta.html adotta.js carattere.woff2 carattere-licenza.txt LICENSE /opt/custode/
+install -m 644 academic.py argomenti.py argomenti.json lingue.json archivio.py cervello.py config.py copia.py custode.py disco.py fonti.py lingue.py motore.py riempitivi.py sciop.py siti.py stato.py tracker.py web.py \
+  pagina.html pagina.js adotta.html adotta.js lingua.js carattere.woff2 carattere-licenza.txt LICENSE /opt/custode/
 install -m 755 disinstalla.sh /opt/custode/
 install -m 755 chiave.py /usr/local/sbin/custode-chiave
+install -m 755 aggiorna.sh /usr/local/sbin/custode-aggiorna
 if [ ! -e /etc/custode/segreti.conf ]; then
   (umask 077
   python3 - > /etc/custode/segreti.conf <<'PY'
@@ -103,4 +104,10 @@ systemctl enable --now custode-riempitivi.timer custode-copia.timer
 systemctl start custode-copia || echo "Attenzione: la copia dello storico non è riuscita. Controlla il disco: journalctl -u custode-copia"
 systemctl start custode-scarica  # se scarica già, non lo interrompo
 systemctl restart custode
+# Il codice intero resta qui: se un aggiornamento va male, custode-aggiorna torna a questo.
+if [ "$PWD" != /opt/custode/sorgente ]; then
+  rm -rf /opt/custode/sorgente
+  install -d -m 755 /opt/custode/sorgente
+  tar -c --exclude=./.git --exclude=__pycache__ . | tar -x --no-same-owner -C /opt/custode/sorgente
+fi
 echo "Pagina: http://$INDIRIZZO:$PORTA"

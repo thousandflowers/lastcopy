@@ -10,6 +10,7 @@ import siti
 from academic import PREFISSO
 from config import GB, ConfigErrata, controlla_spazio
 from fonti import DI_CONF, Fonti, ordina
+from lingue import traduci
 from motore import MotoreErrore
 
 ORA, GIORNO = 3600, 86400
@@ -41,7 +42,8 @@ class Cervello:
         """spazio() -> (byte liberi, byte totali) del disco, OSError se non si può usare. errori_disco() -> quanti."""
         self.errori_disco, self.ultima_copia = errori_disco, ultima_copia
         self.a, self.motore, self.partenza = archivio, motore, conf
-        self._avvisa, self._spazio = avvisa, spazio
+        self._spazio = spazio
+        self._avvisa = lambda testo: avvisa(traduci(testo, self.fonti.preferenze()["lingua"]))
         self.scelti_da_te = json.loads(archivio.nota("impostazioni") or "{}")
         self.fonti = Fonti(archivio)
         self.blocco = threading.RLock()

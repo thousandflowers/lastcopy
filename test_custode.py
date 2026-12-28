@@ -1,7 +1,10 @@
 """python3 -m unittest -v   (dati finti, niente rete esterna)"""
+import ast
+import html.parser
 import base64
 import http.client
 import json
+import re
 import os
 import shutil
 import socket
@@ -28,7 +31,9 @@ import sciop
 import siti
 import stato
 import tracker
+from argomenti import ARGOMENTI
 from archivio import Archivio
+from lingue import LINGUE, PAROLE
 from cervello import GIORNO, ORA, Cervello
 from config import GB, ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
 from riempitivi import libera
@@ -1285,6 +1290,115 @@ class Perso(Base):
         for minuti in (5, 10, 60, 66):
             self.cv.giro(self.ora + minuti * 60)
         self.assertEqual(self.messi, ["a", "a"])
+
+
+def frasi_js(testo):
+    """Le chiavi di ogni T`...`, anche annidati, e di ogni pl(n, uno, molti)."""
+    def leggi(i):  # i è subito dopo l'apice
+        k, n = "", 0
+        while testo[i] != "`":
+            if testo.startswith("${", i):
+                k, n, i, aperte = k + "{%d}" % n, n + 1, i + 2, 1
+                while aperte:
+                    if testo[i] == "`":
+                        i = leggi(i + 1)[1]
+                    aperte += (testo[i] == "{") - (testo[i] == "}")
+                    i += 1
+            else:
+                k, i = k + testo[i], i + 1
+        return k, i + 1 if testo[i + 1:i + 2] == "`" else i
+    chiavi = {leggi(m.end())[0] for m in re.finditer(r"\bT`", testo)}
+    return chiavi | {f"{a}|{b}" for a, b in re.findall(r"pl\([^;]*?, '([^']+)', '([^']+)'\)", testo)}
+
+
+class Traduzioni(Base):
+    def sorgente(self, nome):
+        with open(f"{QUI}/{nome}", encoding="utf-8") as f:
+            return f.read()
+
+    def frasi_html(self, nome):
+        trovate = set()
+
+        class Lettore(html.parser.HTMLParser):
+            muto = False
+
+            def handle_starttag(self, tag, attrs):
+                self.muto = tag in ("style", "script") or (tag == "option" and dict(attrs).get("value") in LINGUE)
+                trovate.update(v for k, v in attrs if k in ("aria-label", "placeholder"))
+
+            def handle_data(self, d):
+                if not self.muto:
+                    trovate.add(d.strip())
+        Lettore().feed(self.sorgente(nome))
+        return {f for f in trovate if re.search("[a-z]", f) and f != "Custode"}
+
+    def frasi_server(self):
+        """Quelle che arrivano alla pagina o al telefono, lette dal codice."""
+        def testi(nodo):
+            if isinstance(nodo, ast.JoinedStr):
+                n = iter(range(9))
+                return ["".join(p.value if isinstance(p, ast.Constant) else "{%d}" % next(n) for p in nodo.values)]
+            if isinstance(nodo, ast.Constant):
+                return [nodo.value] if isinstance(nodo.value, str) else []
+            if isinstance(nodo, ast.IfExp):
+                return testi(nodo.body) + testi(nodo.orelse)
+            return []
+        trovate = set()
+        for nome, funzioni in (("fonti.py", None), ("cervello.py", None), ("config.py", ["controlla_spazio"])):
+            for f in ast.walk(ast.parse(self.sorgente(nome))):
+                if not isinstance(f, ast.FunctionDef) or (funzioni and f.name not in funzioni):
+                    continue
+                for n in ast.walk(f):
+                    if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("ConfigErrata", "_una_volta", "_avvisa"):
+                        trovate.update(testi(n.args[-1]))
+                    elif isinstance(n, (ast.Return, ast.Assign)) and n.value and f.name in ("comando", "cambia_fonti", "salva_impostazioni"):
+                        trovate.update(testi(n.value))
+        return {f for f in trovate if len(f) > 4}
+
+    def test_nessuna_frase_senza_traduzione(self):
+        usate = {k for f in ("pagina.js", "adotta.js") for k in frasi_js(self.sorgente(f))}
+        usate |= self.frasi_html("pagina.html") | self.frasi_html("adotta.html") | self.frasi_server()
+        usate |= {a["nome"] for a in ARGOMENTI}
+        self.assertGreater(len(usate), 300)  # se non ne trova, è il test a essere rotto
+        self.assertEqual(sorted(usate - set(PAROLE)), [])
+
+    def test_ogni_traduzione_tiene_i_valori_e_le_forme(self):
+        for k, v in PAROLE.items():
+            with self.subTest(k):
+                self.assertEqual(len(v), len(LINGUE) - 1)
+                self.assertTrue(all(x.strip() for x in v))
+                if "|" in k:
+                    self.assertEqual([x.count("|") for x in v], [1, 0, 2])
+                for x in v:
+                    self.assertEqual(sorted(re.findall(r"\{\d\}", x)), sorted(re.findall(r"\{\d\}", k)))
+
+    def test_avvisi_nella_lingua_scelta(self):
+        self.assertEqual(self.cv.fonti.preferenze()["lingua"], "it")
+        self.cv.fonti.salva_preferenze({"lingua": "ru"})
+        self.cv._una_volta("prova", True, "Custode: c'è una scelta da guardare")
+        self.assertEqual(self.avvisi[-1], "Custode: нужно ваше решение")
+        self.cv.fonti.torna_alla_partenza()
+        self.assertEqual(self.cv.fonti.preferenze()["lingua"], "ru")
+        with self.assertRaises(ConfigErrata):
+            self.cv.fonti.salva_preferenze({"lingua": "xx"})
+
+    @unittest.skipUnless(shutil.which("node"), "serve node")
+    def test_plurali_e_frasi_del_server(self):
+        def prova(lingua, js):
+            finto = ("Object.defineProperty(globalThis,'navigator',{value:{languages:['%s-XX']},configurable:true});"
+                     "globalThis.localStorage={getItem:()=>null};" % lingua)
+            codice = finto + "const PAROLE=" + json.dumps(PAROLE) + ";" + self.sorgente("lingua.js").replace("\ntraduciPagina();", "") + f";console.log({js})"
+            return subprocess.run(["node", "-e", codice], capture_output=True, text=True, check=True).stdout.strip()
+        giorni = "[1,2,5,21].map(n=>pl(n,'giorno','giorni')).join()"
+        self.assertEqual(prova("it", giorni), "1 giorno,2 giorni,5 giorni,21 giorni")
+        self.assertEqual(prova("en", giorni), "1 day,2 days,5 days,21 days")
+        self.assertEqual(prova("ru", giorni), "1 день,2 дня,5 дней,21 день")
+        self.assertEqual(prova("zh", giorni), "1 天,2 天,5 天,21 天")
+        self.assertEqual(prova("de", "lingua"), "en")
+        self.assertEqual(prova("en", "dalServer('Non salvato: scrivi un numero intero tra 3 e 50')"), "Not saved: enter a whole number between 3 and 50")
+        self.assertEqual(prova("en", "dalServer('Non salvato: lo spazio di Custode deve essere un numero intero di GB, maggiore di zero')"),
+                         "Not saved: Custode's space must be a whole number of GB, greater than zero")
+        self.assertEqual(prova("en", "dalServer('frase mai vista')"), "frase mai vista")
 
 
 class DaFuori(Base):
