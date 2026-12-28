@@ -72,6 +72,8 @@ The page always shows the current state. You get a phone alert if:
 
 It shows torrents with zero complete copies but does not take them: there is nobody to download them from in full.
 
+It leaves out SciOp torrents made only for BitTorrent v2, because Transmission cannot open them. Those that are both v1 and v2 work.
+
 ## Sources
 
 Lastcopy reads 7 sites. Each site is divided into **sources**: a source is one collection of torrents, for example "NASA data" or "Chess games, atomic". You turn sources on and off, not whole sites.
@@ -108,7 +110,7 @@ The `/adopt` page asks three questions (what interests you, how much space you h
 
 You need:
 
-- Linux with systemd and `apt`, for example Raspberry Pi OS or Debian, with `git` and Python 3;
+- Linux with systemd and `apt`, with `git`, Python 3 and Transmission 4: Debian 13, or a Raspberry Pi OS based on it. Debian 12 has Transmission 3, which does not work: there, use [Docker](#with-docker);
 - a disk that is always mounted under `/srv`, `/mnt` or `/media`. Lastcopy expects it at `/srv/storage`, but you can change that. `findmnt /srv/storage` tells you if there is one.
 
 `ufw` is not required. If it is installed, the script adds the rule that lets your home network open the page. It does not turn the firewall on.
