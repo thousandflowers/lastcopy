@@ -70,6 +70,8 @@ La pagina mostra sempre lo stato. Sul telefono arriva un avviso se:
 
 I torrent con zero copie complete li mostra, ma non li prende: non c'è nessuno da cui scaricarli per intero.
 
+Lascia fuori i torrent di SciOp fatti solo per BitTorrent v2, perché Transmission non li apre. Quelli sia v1 sia v2 funzionano.
+
 ## Le fonti
 
 Lastcopy legge 7 siti. Ogni sito è diviso in **fonti**: una fonte è una raccolta di torrent, per esempio "Dati NASA" o "Partite di scacchi, atomic". Si accendono e si spengono le fonti, non i siti interi.

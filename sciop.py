@@ -62,7 +62,7 @@ def label(file, parts):
 def normalize(u):
     """An upload from the API -> clean dictionary, or None if unusable."""
     t = u.get("torrent") or {}
-    h = t.get("v1_infohash") or t.get("v2_infohash")
+    h = t.get("v1_infohash")  # Transmission cannot open a torrent that is only v2
     if not isinstance(h, str) or not _int(t.get("total_size")) or not isinstance(u.get("dataset"), str):
         return None
     name = str(t.get("file_name") or h).removesuffix(".torrent")

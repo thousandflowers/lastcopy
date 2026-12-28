@@ -72,6 +72,8 @@ The page always shows the current state. You get a phone alert if:
 
 It shows torrents with zero complete copies but does not take them: there is nobody to download them from in full.
 
+It leaves out SciOp torrents made only for BitTorrent v2, because Transmission cannot open them. Those that are both v1 and v2 work.
+
 ## Sources
 
 Lastcopy reads 7 sites. Each site is divided into **sources**: a source is one collection of torrents, for example "NASA data" or "Chess games, atomic". You turn sources on and off, not whole sites.

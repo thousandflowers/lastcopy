@@ -1609,6 +1609,13 @@ class Names(Base):
             with self.subTest(file):
                 self.assertEqual(sciop.label(file, parts), expected)
 
+    def test_only_v2_is_left_out(self):
+        """Transmission cannot open it: proposing it would lead to a download that never starts."""
+        def upload(**codes):
+            return {"dataset": COLL, "is_approved": True, "torrent": {"total_size": 5, "file_name": "x.torrent", **codes}}
+        self.assertIsNone(sciop.normalize(upload(v1_infohash=None, v2_infohash="b" * 64)))
+        self.assertEqual(sciop.normalize(upload(v1_infohash="a" * 40, v2_infohash="b" * 64))["hash"], "a" * 40)
+
     def test_on_the_page(self):
         now = self.readings([up("a", 1, label="Jennings"), up("b", 1)])
         entries = {v["id"]: (v["name"], v["file"], v["collection"]) for v in state.build(self.brain, now)["candidates"]}
