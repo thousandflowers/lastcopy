@@ -10,6 +10,7 @@ import sqlite3
 import struct
 import subprocess
 import tempfile
+import time
 import threading
 import unittest
 import urllib.parse
@@ -1174,6 +1175,16 @@ class FileRovinati(Base):
             t["mancano"] = 0
         self.cv.giro(self.ora + 300)
         self.m.riletti = []
+        self.cv.partenza = replace(self.cv.partenza, notte_da=0, notte_a=24)  # sempre notte, salvo dove serve
+
+    def test_comincia_solo_di_notte(self):
+        self.cv.partenza = replace(self.cv.partenza, notte_da=3, notte_a=6)
+        giorno = time.mktime(time.localtime(self.ora + 3 * GIORNO)[:3] + (0, 0, 0, 0, 0, -1))
+        for ora in (0, 2.9, 6, 12, 23):
+            self.cv.giro(giorno + ora * ORA)
+        self.assertEqual(self.m.riletti, [])
+        self.cv.giro(giorno + GIORNO + 3 * ORA)
+        self.assertEqual(self.m.riletti, ["a"])
 
     def voce(self, h, ora):
         return next(t for t in stato.costruisci(self.cv, ora)["custoditi"] if t["id"] == h)

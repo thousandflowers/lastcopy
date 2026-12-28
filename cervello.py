@@ -389,7 +389,7 @@ class Cervello:
 
     def _ricontrolla(self, ora):
         """Rilegge un archivio alla volta: un disco può rovinare i file senza dire niente.
-        La prima volta il giorno dopo: se la corrente va via, gli ultimi pezzi possono non essere arrivati sul disco."""
+        Ne comincia uno solo di notte. La prima volta dopo un giorno: se la corrente va via, gli ultimi pezzi possono non essere arrivati sul disco."""
         stato, custoditi = self.vivi(), self.a.scelte("custodito")
         if any(t.get("in_controllo") for t in stato.values()):
             return
@@ -400,6 +400,8 @@ class Cervello:
                     log.error("file rovinati, li riscarico: %s", s["hash"])
                 self.a.scrivi("UPDATE scelte SET in_controllo=NULL, controllato=?, danni=? WHERE hash=?", ora, danni, s["hash"])
                 return
+        if not self.conf.notte(time.localtime(ora).tm_hour):  # tiene occupato il disco anche per ore
+            return
         ogni = self.fonti.preferenze()["ricontrollo"] * GIORNO
         da_fare = [s for s in custoditi if ogni and s["completo"] and not s["pausa"] and s["mancano"] == 0 and s["hash"] in stato
                    and ora - max(s["completo"], s["controllato"] or 0) >= (ogni if s["controllato"] else min(ogni, GIORNO))]

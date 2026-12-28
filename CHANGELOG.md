@@ -19,12 +19,12 @@ La prima versione numerata.
 - Raro: da 1 a 3 copie complete, per almeno 3 letture su circa 24 ore. Una lettura ogni 6 ore.
 - Al sicuro: almeno 14 giorni di custodia e almeno altre 5 copie per 7 giorni, confermate da almeno due tracker, o dall'unico che risponde.
 - Spazio: fino a 200 GB, 50 GB sempre liberi, 80 GB al massimo per archivio.
-- File riletti il giorno dopo il download, poi ogni 30 giorni.
+- File riletti un giorno dopo il download, poi ogni 30 giorni. Si comincia solo di notte (dalle 3 alle 6), uno alla volta.
 - Controllo della porta: acceso senza VPN, spento con la VPN.
 - Modalità automatica spenta: non scarica niente senza il tuo sì.
 
 ### Se usavi il codice prima di questa versione
 
 - Rilancia `sudo sh installa.sh`: aggiunge da solo la sezione `[casa]` a `custode.conf`. Password, storico e archivi restano.
-- Gli archivi già completi vengono riletti tutti, uno alla volta: per qualche ora il disco lavora di più.
+- Gli archivi già completi vengono riletti tutti una volta, uno alla volta, a partire dalla prima notte.
 - Un archivio può restare più a lungo di prima, perché adesso serve la conferma dei tracker.

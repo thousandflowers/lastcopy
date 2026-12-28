@@ -50,10 +50,12 @@ class Conf:
     pausa: bool
     nomi: dict
 
-    def upload_kbs(self, ora_del_giorno):
+    def notte(self, ora_del_giorno):
         da, a = self.notte_da, self.notte_a  # la notte può passare la mezzanotte, per esempio dalle 23 alle 6
-        notte = da <= ora_del_giorno < a if da <= a else ora_del_giorno >= da or ora_del_giorno < a
-        return self.upload_notte if notte else self.upload_giorno
+        return da <= ora_del_giorno < a if da <= a else ora_del_giorno >= da or ora_del_giorno < a
+
+    def upload_kbs(self, ora_del_giorno):
+        return self.upload_notte if self.notte(ora_del_giorno) else self.upload_giorno
 
 
 def controlla_spazio(testi, capienza):

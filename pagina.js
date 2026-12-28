@@ -62,7 +62,7 @@ function ricontrollati(completi) {
   const rotti = completi.filter(t => t.danni && t.mancano), ora = completi.find(t => t.in_controllo), ogni = S.preferenze.ricontrollo;
   return [`${completi.filter(t => t.controllato && !t.mancano).length} su ${completi.length}`,
     rotti.length ? `File rovinati in ${rotti.map(t => t.nome).join(', ')}: li riscarico da solo` : ora ? `Adesso rileggo ${ora.nome}`
-      : ogni ? `Il giorno dopo il download, poi ogni ${pl(ogni, 'giorno', 'giorni')}` : 'Spento, si accende da Regole'];
+      : ogni ? `Di notte: un giorno dopo il download, poi ogni ${pl(ogni, 'giorno', 'giorni')}` : 'Spento, si accende da Regole'];
 }
 /* Se da internet si riesce ad arrivare qui: [valore, spiegazione]. */
 function daFuori(f) {
