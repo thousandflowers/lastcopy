@@ -95,6 +95,6 @@ def read(approved, base=BASE, delay=2):
         except Gone as e:
             log.warning("skipped, it no longer exists: %s", e)
             continue
-        collections.append({"slug": collection, "title": title(collection), "threat": "", "source_online": None})
+        collections.append({"slug": collection, "title": title(collection)})
         time.sleep(delay)
     return entries, collections

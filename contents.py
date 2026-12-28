@@ -31,7 +31,7 @@ def _text(data, i):
     return data[data.index(b":", i) + 1:end], end
 
 
-def _pairs(data, i):
+def pairs(data, i):
     """(key, where its value starts) of the dictionary that starts at i."""
     if data[i:i + 1] != b"d":
         raise ValueError("not a dictionary")
@@ -57,20 +57,20 @@ def _items(data, i):
 
 def _tree(data, i, path=()):
     """The files of a v2 torrent: folders inside folders, and "" where a file is."""
-    for name, below in _pairs(data, i):
+    for name, below in pairs(data, i):
         if name:
             yield from _tree(data, below, (*path, name))
         else:
-            yield path, _number(data, dict(_pairs(data, below))[b"length"])
+            yield path, _number(data, dict(pairs(data, below))[b"length"])
 
 
 def _found(data):
-    info = dict(_pairs(data, next(i for k, i in _pairs(data, 0) if k == b"info")))
+    info = dict(pairs(data, next(i for k, i in pairs(data, 0) if k == b"info")))
     if b"file tree" in info:
         yield from _tree(data, info[b"file tree"])
     elif b"files" in info:
         for i in _items(data, info[b"files"]):
-            f = dict(_pairs(data, i))
+            f = dict(pairs(data, i))
             yield [_text(data, p)[0] for p in _items(data, f[b"path"])], _number(data, f[b"length"])
     else:
         yield [_text(data, info[b"name"])[0]], _number(data, info[b"length"])

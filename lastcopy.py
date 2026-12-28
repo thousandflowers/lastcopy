@@ -50,6 +50,12 @@ def ntfy(channel):
     return alert
 
 
+def merge(uploads, others):
+    """The same torrent can be in both: the first one wins. SciOp comes first because it checks more trackers."""
+    already = {u["hash"] for u in uploads}
+    return uploads + [u for u in others if u["hash"] not in already]
+
+
 def with_academic(brain, uploads, collections):
     """Adds Academic Torrents. If it does not answer, SciOp goes on alone: its proposals come back at the next reading."""
     try:
@@ -59,17 +65,14 @@ def with_academic(brain, uploads, collections):
         log.warning("Academic Torrents not read: %s", e)
         brain.store.set_note("academic_error", f"Academic Torrents not read, {e}")
         return uploads, collections
-    # The same torrent can be in both: SciOp wins, because it checks more trackers.
-    already = {u["hash"] for u in uploads}
-    return uploads + [u for u in others if u["hash"] not in already], collections + their_collections
+    return merge(uploads, others), collections + their_collections
 
 
 def with_sites(brain, uploads, collections, now):
     """Adds LinuxTracker, Lichess, OpenFace, Arch Linux and Wikimedia, only for the groups turned on."""
     others, groups, errors = sites.read(brain.store, brain.conf.approved, now)
     brain.store.set_note("sites_error", "; ".join(sorted(set(errors))))
-    already = {u["hash"] for u in uploads}
-    return uploads + [u for u in others if u["hash"] not in already], collections + groups
+    return merge(uploads, others), collections + groups
 
 
 def run_once(brain):

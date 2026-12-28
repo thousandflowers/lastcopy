@@ -299,7 +299,6 @@
 "Only those that fit in my space": ["Solo quelli che entrano nel mio spazio", "仅限我的空间放得下的", "Только те, что помещаются у меня"],
 "Back": ["Indietro", "返回", "Назад"],
 "Next": ["Avanti", "下一步", "Далее"],
-"{0} GB": ["{0} GB", "{0} GB", "{0} GB"],
 "less than 0.1 GB": ["meno di 0,1 GB", "不到 0.1 GB", "меньше 0,1 GB"],
 "Its only torrent is rare": ["Il suo unico torrent è raro", "它唯一的种子是稀有的", "Его единственный торрент редкий"],
 "All of its {0} torrents are rare": ["Tutti i suoi {0} torrent sono rari", "它的 {0} 个种子全都稀有", "Все его торренты редкие: {0}"],

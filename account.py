@@ -2,7 +2,6 @@
 """Connects Lastcopy to your Academic Torrents account: asks for the API key without showing it, tests it and saves it.
 
 Usage, on the Raspberry: sudo lastcopy-key"""
-import configparser
 import getpass
 import os
 import re
@@ -13,6 +12,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, "/opt/lastcopy")  # this file is installed on its own in /usr/local/sbin
+from config import parse, rewrite  # noqa: E402
 from languages import say  # noqa: E402
 
 SECRETS = "/etc/lastcopy/secrets.conf"
@@ -35,16 +35,9 @@ def username(cookie, probe=TEST_URL):
 
 
 def save(cookie, path=SECRETS):
-    c = configparser.ConfigParser(interpolation=None)
-    with open(path, encoding="utf-8") as f:
-        c.read_file(f)
+    c = parse(path)
     c["secrets"]["academic"] = cookie
-    old, new = os.stat(path), path + ".new"
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        c.write(f)
-    os.chown(new, old.st_uid, old.st_gid)
-    os.chmod(new, old.st_mode & 0o777)
-    os.replace(new, path)
+    rewrite(path, c.write)
 
 
 def main():

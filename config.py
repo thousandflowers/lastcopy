@@ -1,6 +1,7 @@
 """Reads lastcopy.conf and secrets.conf. If something is wrong, a clear error."""
 import configparser
 import ipaddress
+import os
 import re
 from dataclasses import dataclass
 
@@ -58,6 +59,23 @@ class Conf:
         return self.upload_night if self.night(hour) else self.upload_day
 
 
+def parse(path):
+    c = configparser.ConfigParser(interpolation=None)
+    with open(path, encoding="utf-8") as f:
+        c.read_file(f)
+    return c
+
+
+def rewrite(path, write):
+    """All or nothing, with the same owner and permissions. write(f) puts the new content in the file."""
+    old, new = os.stat(path), path + ".new"
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        write(f)
+    os.chown(new, old.st_uid, old.st_gid)
+    os.chmod(new, old.st_mode & 0o777)
+    os.replace(new, path)
+
+
 def check_space(texts, capacity):
     """The three values written on the page -> bytes. ConfigError if they are impossible."""
     names = {"max_total": "Lastcopy's space", "min_free": "the space to leave free",
@@ -78,10 +96,8 @@ def check_space(texts, capacity):
 
 
 def read_conf(path):
-    c = configparser.ConfigParser(interpolation=None)
     try:
-        with open(path, encoding="utf-8") as f:
-            c.read_file(f)
+        c = parse(path)
         blocked = set(c["collections"].get("blocked", "").split())
         mode = c["mode"]["mode"].strip().lower()
         if mode not in ("propose", "automatic"):
@@ -136,10 +152,8 @@ def _vpn(name, dns, readings):
 
 
 def read_home(path):
-    c = configparser.ConfigParser(interpolation=None)
     try:
-        with open(path, encoding="utf-8") as f:
-            c.read_file(f)
+        c = parse(path)
         v = {k: c["home"][k].strip() for k in ("address", "port", "network", "disk", "torrent_port")}
         address, network = ipaddress.IPv4Address(v["address"]), ipaddress.IPv4Network(v["network"])
         if address not in network:
@@ -152,10 +166,8 @@ def read_home(path):
 
 
 def read_secrets(path):
-    c = configparser.ConfigParser(interpolation=None)
     try:
-        with open(path, encoding="utf-8") as f:
-            c.read_file(f)
+        c = parse(path)
         s = {k: c["secrets"][k].strip() for k in ("ntfy_channel", "password")}
     except (OSError, KeyError, configparser.Error) as e:
         raise ConfigError("secrets.conf is missing or incomplete") from e
