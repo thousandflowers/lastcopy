@@ -482,7 +482,7 @@ function drawSources() {
   const found = base.filter(f => !filterState.topic || topicsOf(f).includes(filterState.topic))
     .sort((a, b) => inName(b) - inName(a) || (b.rare ?? -1) - (a.rare ?? -1) || a.name.localeCompare(b.name));
   const filters = words.length || filterState.topic || filterState.site || filterState.rare;
-  $('#fn').textContent = T`${F.filter(f => f.enabled).length} of ${F.length} on`;
+  D.querySelectorAll('.fn').forEach(e => { e.textContent = T`${F.filter(f => f.enabled).length} of ${F.length} on`; });
   $('[data-add]').hidden = $('#rights').hidden = !link;
   $('#topicbar').hidden = $('.filters').hidden = link;
   drawTopics(base);
@@ -521,6 +521,9 @@ const RULES = [
     ['safe_days', T`For how long`, T`Days in a row with those copies`, T`days`], ['min_keep_days', T`Keep it at least`, T`Before proposing to let it go`, T`days`],
     ['max_stall_days', T`Give up after`, T`If a download makes no progress`, T`days`], ['reading_hours', T`Check the sources every`, T`More often, fresher data`, T`h`, [3, 6, 12]],
     ['verify_days', T`Check the files every`, T`0 means never`, T`days`]]]];
+/* On a computer the list of sources is always open. */
+const phone = matchMedia('(max-width:860px)'), foldSources = () => { $('#fold').open = !phone.matches; };
+$('#fold summary').insertAdjacentHTML('beforeend', ARROW); phone.addEventListener('change', foldSources); foldSources();
 $('#rules').innerHTML = RULES.map(([name, below, entries]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div>${ARROW}</summary>${entries.map(([k, n, s, u, choices]) =>
   `<div class="field"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${choices ? `<select data-p="${k}" aria-labelledby="r-${k}">${choices.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
 function drawPreferences() {
