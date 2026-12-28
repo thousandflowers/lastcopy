@@ -549,6 +549,7 @@
 "This file is not the expected one": ["Questo file non è quello atteso", "这不是预期的文件", "Это не тот файл, который ожидается"],
 "To approve": ["Da approvare", "待批准", "На одобрение"],
 "In the queue": ["In coda", "排队中", "В очереди"],
+"Lastcopy's space is full, so there are no new proposals.": ["Lo spazio di Lastcopy è pieno, quindi non arrivano nuove proposte.", "Lastcopy 的空间已满，因此没有新的建议。", "Место Lastcopy заполнено, поэтому новых предложений нет."],
 "Still to arrive: {0}, {1}.": ["Ancora in arrivo: {0}, {1}.", "尚未完成：{0}，{1}。", "Ещё не загружено: {0}, {1}."],
 "Downloads and sharing are stopped": ["Download e condivisione sono fermi", "下载和分享已停止", "Загрузка и раздача остановлены"],
 "Rows per list": ["Righe per elenco", "每个列表的行数", "Строк в списке"],

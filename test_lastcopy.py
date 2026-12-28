@@ -1588,6 +1588,7 @@ class TopicsTest(Base):
         h, note, move = probe("title", "mine", "mine", "arriving", move={"why": "The disk is full."})
         self.assertEqual((h, note), ("Looking after 2 archives", f"The disk is full. Still to arrive: A at 0%, {seeking}."))
         self.assertEqual(move, {"why": "The disk is full."})                    # the button that makes room is there too
+        self.assertIn("Still to arrive: 2 archives, ", probe("title", "mine", "arriving", "arriving")[1])
         self.assertEqual(probe("title", "arriving")[0], "A at 0%")              # nothing complete yet
         self.assertEqual(probe("title", "mine")[1], "All complete and shared.")
         self.assertIn(seeking, probe("queueText", "arriving").lower())

@@ -66,7 +66,8 @@ function nextMove() {
   const online = t => pl(t.seeders, 'copy', 'copies');
   if (t) {
     const tot = total(t), max = Math.max(st.max, Math.ceil(t.size / GB));
-    return { tot, max, why: T`${t.name} has only ${online(t)} and takes ${G(t.size)}: it does not fit.`,
+    const full = tot > st.tot ? T`Lastcopy's space is full, so there are no new proposals.` + ' ' : '';
+    return { tot, max, why: full + T`${t.name} has only ${online(t)} and takes ${G(t.size)}: it does not fit.`,
       press: tot > st.tot ? T`Raise the space to ${tot} GB` : T`Raise the limit to ${max} GB` };
   }
   const first = S.candidates[0], others = k => k.seeders - (k.completed ? 1 : 0), safest = [...S.kept].sort((a, b) => others(b) - others(a))[0];
@@ -131,7 +132,7 @@ function title(v) {
   if (arriving && !complete) return [arrivalText(arrivals), T`${G(sum(arrivals, t => t.size - t.missing))} of ${G(sum(arrivals))}, ${arrivalSpeed(arrivals)}.`];
   if (queue && !arriving) return [T`Everything approved`, isOn() ? T`Downloads start within 5 minutes, if there is room.` : T`Downloads start as soon as the service is on.`];
   const move = nextMove();
-  if (arriving) return [T`Looking after ${pl(complete, 'archive', 'archives')}`, [move?.why, T`Still to arrive: ${arrivalText(arrivals)}, ${arrivalSpeed(arrivals)}.`].filter(Boolean).join(' '), move];
+  if (arriving) return [T`Looking after ${pl(complete, 'archive', 'archives')}`, [move?.why, T`Still to arrive: ${arrivals.length === 1 ? arrivalText(arrivals) : pl(arrivals.length, 'archive', 'archives')}, ${arrivalSpeed(arrivals)}.`].filter(Boolean).join(' '), move];
   if (S.kept.length) return [T`Looking after ${pl(S.kept.length, 'archive', 'archives')}`, move?.why ?? T`All complete and shared.`, move];
   return [T`No archives to approve`, move?.why ?? T`With this space and the current numbers, none is suitable.`, move];
 }
