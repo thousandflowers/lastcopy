@@ -53,6 +53,9 @@ class NoVPN:
     def reachable(self):
         return None
 
+    def files(self, hash_):
+        return []
+
     def verify(self, hash_):
         raise EngineError("waiting for the VPN")
 
@@ -122,7 +125,8 @@ class Transmission:
         self.announce = announce
         self.socket_path, self.folder, self.fetch, self.session = socket_path, folder, fetch, ""
 
-    def _ask(self, method, **arguments):
+    def _ask(self, method, each=None, **arguments):
+        """each: what to keep of every object of the answer, so that a very long one takes little memory."""
         body = json.dumps({"method": method, "arguments": arguments})
         for _ in range(2):  # the first time it answers 409 with the session code to use
             c = _UnixConnection(self.socket_path)
@@ -138,7 +142,7 @@ class Transmission:
                 break
             self.session = r.getheader("X-Transmission-Session-Id", "")
         try:
-            d = json.loads(text)
+            d = json.loads(text, object_hook=each)
         except ValueError as e:
             raise EngineError(f"Transmission: answer {r.status}") from e
         if d.get("result") != "success":
@@ -181,6 +185,12 @@ class Transmission:
                                   "speed": t["rateDownload"], "total": t["sizeWhenDone"],
                                   "verifying": t["status"] in (1, 2),
                                   "peer": t["peersConnected"]} for t in self._torrents()}
+
+    def files(self, hash_):
+        """[(path, bytes)], empty if the listing has not arrived yet."""
+        def each(x):  # without the torrent's own folder
+            return (x["name"].partition("/")[2] or x["name"], x["length"]) if "length" in x else x
+        return [f for t in self._ask("torrent-get", each, ids=[hash_], fields=["files"])["torrents"] for f in t["files"]]
 
     def verify(self, hash_):
         """Reads all the files again and compares them with the torrent. Transmission downloads damaged pieces again by itself."""

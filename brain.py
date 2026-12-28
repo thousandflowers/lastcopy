@@ -1,5 +1,6 @@
 """The decisions. It knows nothing about the network or the VPN: it receives data, a store and an engine."""
 import hashlib
+import http.client
 import json
 import logging
 import secrets
@@ -8,12 +9,13 @@ import time
 from dataclasses import replace
 from itertools import zip_longest
 
+import contents
 import sites
 from academic import PREFIX
 from config import GB, ConfigError, check_space
 from sources import FROM_CONF, Sources, rank
 from languages import translate
-from engine import EngineError
+from engine import EngineError, fetch_torrent
 
 HOUR, DAY = 3600, 86400
 SIZE_TOLERANCE = 1.15  # sites round their numbers, and a GB can be 1000 or 1024 MB
@@ -23,6 +25,7 @@ SPREAD = HOUR / 2               # each reading is delayed at random by up to thi
 EXIT_TIME = 3.5 * DAY          # how long, on average, a surplus copy takes to leave
 PORT_EVERY = 12 * HOUR
 OLD_BACKUP = 3 * DAY
+LISTINGS = 100  # contents of archives remembered while the service is on
 WINDOW = 36 * HOUR            # where low readings are searched
 SPAN = 23.5 * HOUR          # between the first and the last low reading ("over 24 hours")
 NOT_FOUND = "choice not found or already changed"
@@ -50,6 +53,7 @@ class Brain:
         self.user_settings = json.loads(store.note("settings") or "{}")
         self.sources = Sources(store)
         self.lock = threading.RLock()
+        self.fetch, self._inside, self._looking = fetch_torrent, {}, threading.Lock()
         self._chance_seed = store.note("chance_seed") or secrets.token_hex(16)
         store.set_note("chance_seed", self._chance_seed)
         self._last_tick = None
@@ -266,6 +270,33 @@ class Brain:
         return sorted((t for t in self.allowed()
                        if t["seeders"] == 1 and t["size"] > maximum),
                       key=lambda t: (-t["waiting"], t["size"]))
+
+    def contents(self, hash_):
+        """What is inside an archive of the lists, None if it cannot be known now. One question at a time to the sites."""
+        with self._looking:
+            if hash_ in self._inside:
+                return self._inside[hash_]
+            with self.lock:
+                kept = [s["hash"] for s in self.store.choices("kept")]
+                t = self.store.one("SELECT * FROM torrent WHERE hash=?", hash_)
+            if not t:
+                return None
+            c = None
+            try:  # what is on the disk is known even if the site is gone
+                c = contents.summary(self.engine.files(hash_)) if hash_ in kept else None
+            except (EngineError, OSError) as e:
+                log.info("listing not read from the disk: %s", e)
+            try:
+                if not c:
+                    data = self.fetch(dict(t))  # without the user's key: this only looks
+                    c = None if isinstance(data, str) else contents.summary(contents.files(data))
+            except (EngineError, OSError, ValueError, http.client.HTTPException) as e:
+                log.info("listing not read: %s", e)
+            if c:
+                if len(self._inside) >= LISTINGS:
+                    self._inside.pop(next(iter(self._inside)))
+                self._inside[hash_] = c
+            return c
 
     # ---------- commands from the page ----------
     def command(self, action, hash_, now):

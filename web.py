@@ -76,6 +76,9 @@ def create_server(address, brain, password, networks):
                 return self._reply(200, json.dumps(s, ensure_ascii=False, indent=1), JSON)
             if path == "/progress.json":
                 return self._reply(200, json.dumps(state.progress(brain)), JSON)
+            if path == "/contents.json":
+                asked = urllib.parse.parse_qs(self.path.partition("?")[2]).get("id", [""])[0]
+                return self._reply(200, json.dumps(brain.contents(asked) or {}, ensure_ascii=False), JSON)
             if path == "/sources.json":
                 with brain.lock:
                     listing = brain.sources.listing(brain.conf)

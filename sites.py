@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 
 import tracker
+from contents import skip
 from academic import AcademicError as SiteError
 from config import VERSION
 
@@ -48,21 +49,10 @@ def _clean(x):
 
 def fingerprint(data):
     """The v1 hash and total bytes of a .torrent file."""
-    def skip(i):
-        c = data[i:i + 1]
-        if c == b"i":
-            return data.index(b"e", i) + 1
-        if c in (b"l", b"d"):
-            i += 1
-            while data[i:i + 1] != b"e":
-                i = skip(i)
-            return i + 1
-        colon = data.index(b":", i)
-        return colon + 1 + int(data[i:colon])
     i = 1
     while data[i:i + 1] != b"e":
-        key_end = skip(i)
-        end = skip(key_end)
+        key_end = skip(data, i)
+        end = skip(data, key_end)
         if data[i:key_end] == b"4:info":
             info = data[key_end:end]
             return hashlib.sha1(info).hexdigest(), sum(int(n) for n in re.findall(rb"6:lengthi(\d+)e", info))
