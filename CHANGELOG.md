@@ -2,6 +2,10 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## Unreleased
+
+- The OpenFace list is read in its compact form: 13 MB instead of 140, with the same torrents.
+
 ## 0.6.1
 
 - Fixed: a SciOp archive made only for BitTorrent v2 could be proposed, but Transmission cannot open it. Now it is left out. Torrents that are both v1 and v2 work as before.

@@ -1060,8 +1060,10 @@ class FourSites(Base):
         class R(list):
             __enter__, __exit__ = lambda s: s, lambda s, *a: None
         self.addCleanup(setattr, sites, "_open", sites._open)
-        sites._open = lambda url: R(rows)
+        asked = []
+        sites._open = lambda url: asked.append(url) or R(rows)
         self.assertEqual(sites.OpenFace().listing("models", {}), [(self.H[0], "a" * 64, "x/y", 5)])
+        self.assertTrue(asked[0].endswith("?slim=1"), "the full catalog is 140 MB, the slim one 13")
 
     def test_linuxtracker_pages_and_outside_copies(self):
         def row(h, copies):
