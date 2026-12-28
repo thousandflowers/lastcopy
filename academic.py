@@ -34,7 +34,7 @@ def _number(text):
 
 def normalize(row, collection):
     """One CSV row -> the same dictionary as sciop.normalize, or None if unusable."""
-    h, size, name = (row["INFOHASH"] or "").lower(), _number(row["SIZEBYTES"]), (row["NAME"] or "").strip()
+    h, size, name = (row["INFOHASH"] or "").lower(), _number(row["SIZEBYTES"]), html.unescape(row["NAME"] or "").strip()
     if not re.fullmatch(r"[0-9a-f]{40}", h) or not size or not name:
         return None
     return {"hash": h, "short": h, "collection": collection, "name": name, "label": name, "size": size,

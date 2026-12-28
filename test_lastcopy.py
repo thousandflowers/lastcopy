@@ -647,6 +647,7 @@ class FilesYouHave(Base):
         self.assertEqual(self.brain._commitments("kept"), (0, 0))  # they take no space
         s = state.build(self.brain, T0 + DAY)
         self.assertEqual((s["kept"][0]["link"], s["space"]["used_or_promised"]), (self.disk + "/old/archive", 0))
+        self.assertTrue(s["kept"][0]["page"].startswith("https://"))  # the path does not replace the address
         self.assertEqual(self.mine.state()["jobs"][0]["step"], "ok")
         self.assertEqual(self.mine.state()["search"]["found"], [])
 
@@ -1071,6 +1072,10 @@ class AcademicTest(Base):
     def read(self, *approved):
         return academic.read(approved, self.base, 0)
 
+    def test_names_are_written_as_people_read_them(self):
+        row = {"INFOHASH": self.H, "SIZEBYTES": "5", "MIRRORS": "1", "DOWNLOADERS": "0", "NAME": "NASA&#039;s &amp; others"}
+        self.assertEqual(academic.normalize(row, "academic/x")["name"], "NASA's & others")
+
     def test_reads_only_its_own_and_discards_broken_rows(self):
         entries, collections = self.read("academic/nasa", COLL)
         self.assertEqual([(v["hash"], v["seeders"], v["waiting"], v["name"]) for v in entries],
@@ -1140,7 +1145,7 @@ class AcademicTest(Base):
         self.assertEqual(fetch_torrent(s, academic=self.base), b"d4:infoe")
         self.brain.defaults = replace(CONF, approved=frozenset({"academic/nasa", COLL}))
         self.readings(*[[up("a", 1, collection="academic/nasa"), up("b", 1)]] * 5)
-        entries = {v["id"]: (v["source"], v["link"]) for v in state.build(self.brain, T0 + 24 * HOUR)["suggested"]}
+        entries = {v["id"]: (v["source"], v["page"]) for v in state.build(self.brain, T0 + 24 * HOUR)["suggested"]}
         self.assertEqual(entries, {"a": ("Academic Torrents", "https://academictorrents.com/details/a"),
                                    "b": ("SciOp", "https://sciop.net/uploads/b")})
 
@@ -1566,6 +1571,42 @@ class TopicsTest(Base):
         self.assertEqual(probe(themes=[], space=50, mode="risk"), [["lots", 5], ["art", 5], ["little", 1]])
         self.assertEqual(probe(themes=["climate"], space=50, mode="whole"), [["little", 1], ["mine", 10]])
         self.assertEqual(probe(themes=["history"], space=1, mode="whole"), [])
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_title_counts_what_is_safe_and_the_queue_says_why_it_waits(self):
+        with open(os.path.join(HERE, "page.js"), encoding="utf-8") as f:
+            code = f.read()
+        parts = [re.search(p, code, re.S | re.M)[0] for p in (r"^function arrivalSpeed\(.*?^}$", r"^function title\(.*?^}$", r"^function arrivalText\(.*?^}$", r"^function queueText\(.*?^}$")]
+        def probe(what, *states, move=None, **more):
+            rows = [{"state": s, "name": "A", "size": 100, "missing": 100 if s == "arriving" else 0, "percent": 0, "speed": 0, **more} for s in states]
+            js = ("const T=(p,...v)=>p.reduce((a,x,i)=>a+v[i-1]+x),pl=(n,a,b)=>n+' '+(n===1?a:b),G=b=>b+' B',speedText=v=>v+'/s',"
+                  "sum=(v,f=t=>t.size)=>v.reduce((s,t)=>s+f(t),0),S={paused:false,vpn:'no VPN',kept:%s},isChanged=()=>false,begun=()=>false,"
+                  "isFirst=()=>false,isOn=()=>true,halted=()=>S.paused,nextMove=()=>(%s);") % (json.dumps([r for r in rows if r["state"] != "approved"]), json.dumps(move))
+            js += "".join(parts) + f"console.log(JSON.stringify({what}({json.dumps(rows)})))"
+            return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+        seeking = "looking for people who have the files"
+        h, note, move = probe("title", "mine", "mine", "arriving", move={"why": "The disk is full."})
+        self.assertEqual((h, note), ("Looking after 2 archives", f"The disk is full. Still to arrive: A at 0%, {seeking}."))
+        self.assertEqual(move, {"why": "The disk is full."})                    # the button that makes room is there too
+        self.assertIn("Still to arrive: 2 archives, ", probe("title", "mine", "arriving", "arriving")[1])
+        self.assertEqual(probe("title", "arriving")[0], "A at 0%")              # nothing complete yet
+        self.assertEqual(probe("title", "mine")[1], "All complete and shared.")
+        self.assertIn(seeking, probe("queueText", "arriving").lower())
+        self.assertIn("5/s", probe("queueText", "arriving", speed=5))
+        self.assertIn("5 minutes", probe("queueText", "approved"))
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_lists_are_short_and_never_hide_what_needs_an_answer(self):
+        with open(os.path.join(HERE, "page.js"), encoding="utf-8") as f:
+            code = f.read()
+        parts = [re.search(p, code, re.S | re.M)[0] for p in (r"^const ROWS = .*?;$", r"^function shorten\(.*?^}$")]
+        rows = [{"id": str(i), "state": s} for i, s in enumerate(["mine"] * 4 + ["arriving", "safe", "mine"])]
+        def probe(n, chosen):
+            js = "".join(parts) + f"console.log(JSON.stringify(shorten({json.dumps(rows)},{n},{json.dumps(chosen)}).map(t=>t.id)))"
+            return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(probe(3, None), ["5", "4", "0"])       # the answer, the download, then the others
+        self.assertEqual(probe(3, "6"), ["5", "4", "0", "6"])   # the open one stays in view
+        self.assertEqual(len(probe(50, None)), 7)
 
 
 class Connections(Base):

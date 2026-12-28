@@ -150,7 +150,7 @@
 "Press Add to turn on this source": ["Premi Aggiungi per accendere questa fonte", "点击“添加”开启此来源", "Нажмите «Добавить», чтобы включить этот источник"],
 "No sources with these filters": ["Nessuna fonte con questi filtri", "没有符合筛选条件的来源", "Нет источников с такими фильтрами"],
 "No sources that are on match these filters. Press All to search the others too": ["Nessuna fonte accesa con questi filtri. Premi Tutte per cercare anche tra le altre", "已开启的来源中没有符合条件的。点击“全部”可搜索其他来源", "Под эти фильтры не подходит ни один включённый источник. Нажмите «Все», чтобы искать и среди остальных"],
-"Show {0} more": ["Mostra altre {0}", "再显示 {0} 个", "Показать ещё {0}"],
+"Show {0} more": ["Mostra {0} in più", "再显示 {0} 个", "Показать ещё {0}"],
 "All sites": ["Tutti i siti", "所有网站", "Все сайты"],
 "Speed and hours": ["Velocità e orari", "速度和时段", "Скорость и расписание"],
 "How much bandwidth it can use": ["Quanta connessione può usare", "可使用多少带宽", "Сколько канала он может занимать"],
@@ -546,5 +546,12 @@
 "It cannot be cancelled now": ["Ora non si può annullare", "现在无法取消", "Сейчас отменить нельзя"],
 "The site does not give the list of files now": ["Il sito ora non dà l'elenco dei file", "网站目前无法提供文件列表", "Сайт сейчас не отдаёт список файлов"],
 "This archive is not expected": ["Questo archivio non è atteso", "未预期的资料集", "Этот архив не ожидается"],
-"This file is not the expected one": ["Questo file non è quello atteso", "这不是预期的文件", "Это не тот файл, который ожидается"]
+"This file is not the expected one": ["Questo file non è quello atteso", "这不是预期的文件", "Это не тот файл, который ожидается"],
+"To approve": ["Da approvare", "待批准", "На одобрение"],
+"In the queue": ["In coda", "排队中", "В очереди"],
+"Lastcopy's space is full, so there are no new proposals.": ["Lo spazio di Lastcopy è pieno, quindi non arrivano nuove proposte.", "Lastcopy 的空间已满，因此没有新的建议。", "Место Lastcopy заполнено, поэтому новых предложений нет."],
+"Still to arrive: {0}, {1}.": ["Ancora in arrivo: {0}, {1}.", "尚未完成：{0}，{1}。", "Ещё не загружено: {0}, {1}."],
+"Downloads and sharing are stopped": ["Download e condivisione sono fermi", "下载和分享已停止", "Загрузка и раздача остановлены"],
+"Rows per list": ["Righe per elenco", "每个列表的行数", "Строк в списке"],
+"Show fewer": ["Mostra meno", "收起", "Показать меньше"]
 }

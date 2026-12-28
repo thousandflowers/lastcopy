@@ -20,12 +20,13 @@ def _iso(ts):
 
 
 def _source(t):
+    """Where the archive is described. "link" is something else: the path of your own files."""
     if t["collection"].startswith(PREFIX):
-        return {"source": "Academic Torrents", "link": f"https://academictorrents.com/details/{t['hash']}"}
+        return {"source": "Academic Torrents", "page": f"https://academictorrents.com/details/{t['hash']}"}
     site = sites.of(t["collection"])
     if site:
-        return {"source": site.name, "link": site.page(t)}
-    return {"source": "SciOp", "link": f"https://sciop.net/uploads/{t['short']}"}
+        return {"source": site.name, "page": site.page(t)}
+    return {"source": "SciOp", "page": f"https://sciop.net/uploads/{t['short']}"}
 
 
 def _space(c):
