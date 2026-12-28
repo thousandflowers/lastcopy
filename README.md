@@ -355,6 +355,10 @@ sudo sh /opt/lastcopy/uninstall.sh
 
 This removes the program, the settings and the history. Downloaded files stay in the `lastcopy` folder on the disk, and the history copies in `lastcopy-backups`. If the script installed the `transmission-daemon` package, it stays, blocked: to use it yourself, `sudo systemctl unmask transmission-daemon`.
 
+## What comes next
+
+The ideas for the next versions are in the [roadmap](ROADMAP.md). If you work with research data, your opinion is the most useful one.
+
 ## Made with AI
 
 The code, the tests, the translations and this file were written with Claude, an AI by Anthropic. I decide what it does and how, and I run it at home on my own Raspberry Pi. What was checked is written here: the [tests](#tests), the trials in virtual machines and in Docker, and one Raspberry Pi. No other programmer has reviewed the code yet: if you do, [tell me what you find](https://github.com/thousandflowers/lastcopy/issues).
