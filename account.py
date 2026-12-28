@@ -6,6 +6,7 @@ import configparser
 import getpass
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.error
@@ -63,8 +64,11 @@ def main():
     if not user:
         sys.exit(say("Academic Torrents does not recognise the key, nothing was saved"))
     save(cookie)
-    subprocess.run(["systemctl", "restart", "lastcopy"], check=True)
     print(say("Done: Lastcopy is linked to the account {0}", user))
+    if shutil.which("systemctl"):
+        subprocess.run(["systemctl", "restart", "lastcopy"], check=True)
+    else:
+        print(say("Now restart the container: docker restart lastcopy"))
 
 
 if __name__ == "__main__":

@@ -1392,8 +1392,8 @@ class Translations(Base):
             self.brain.sources.save_preferences({"language": "xx"})
 
     def test_terminal_in_italian_or_english(self):
-        fault = "lastcopy.conf, [home]: ports go from 1024 to 65535. Correct it and run install.sh again"
-        italian = "lastcopy.conf, [home]: le porte vanno da 1024 a 65535. Correggi e rilancia install.sh"
+        fault = "lastcopy.conf, [home]: ports go from 1024 to 65535. Correct it, then run install.sh again or restart the container"
+        italian = "lastcopy.conf, [home]: le porte vanno da 1024 a 65535. Correggi, poi rilancia install.sh o riavvia il contenitore"
         for environment, expected in (({"LANG": "it_IT.UTF-8"}, italian), ({"LANG": "it_IT.UTF-8", "LC_ALL": "C"}, fault), ({"LANG": "en_GB.UTF-8"}, fault), ({}, fault)):
             with self.subTest(environment), unittest.mock.patch.dict(os.environ, environment, clear=True):
                 self.assertEqual(languages.error(fault), expected)
@@ -1772,6 +1772,21 @@ class Installation(unittest.TestCase):
         v = {"port": 8100, "disk": "/srv/storage", "torrent_port": 51414, **self.NEARBY, **changes}
         self.write("[home]\n" + "".join(f"{k} = {x}\n" for k, x in v.items()))
         return read_home(self.conf)
+
+    def test_new_secrets_are_valid_and_never_the_same(self):
+        found = []
+        for _ in range(2):
+            self.write(prepare.new_secrets())
+            found.append(read_secrets(self.conf))
+        self.assertNotEqual(found[0]["password"], found[1]["password"])
+        self.assertNotEqual(found[0]["ntfy_channel"], found[1]["ntfy_channel"])
+        self.assertGreaterEqual(len(found[0]["password"]), 16)
+
+    def test_compose_mounts_the_disk_where_the_settings_look_for_it(self):
+        with open(f"{HERE}/compose.yaml", encoding="utf-8") as f:
+            target = re.search(r"target: (\S+)", f.read())[1]
+        prepare.complete(self.conf, lambda: self.NEARBY)
+        self.assertEqual(target, read_home(self.conf).disk)
 
     def test_fills_only_the_empty_ones(self):
         self.assertRaises(ConfigError, read_home, self.conf)  # just downloaded: nobody's addresses

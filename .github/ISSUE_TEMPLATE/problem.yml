@@ -1,0 +1,41 @@
+name: Something does not work
+description: Report a problem with Lastcopy
+body:
+  - type: markdown
+    attributes:
+      value: Do not paste `secrets.conf`, your API key or your public IP address.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: '`journalctl -u lastcopy | grep "Lastcopy [0-9]" | tail -1`, or `docker logs lastcopy 2>&1 | grep "Lastcopy [0-9]" | tail -1`'
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How it is installed
+      options: [install.sh, Docker]
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware and system
+      placeholder: Raspberry Pi 4, 4 GB, Raspberry Pi OS (Debian 13), USB disk with ext4
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: '`journalctl -u lastcopy -u lastcopy-download -n 50`, or `docker logs --tail 50 lastcopy`'
+      render: text
+    validations:
+      required: true

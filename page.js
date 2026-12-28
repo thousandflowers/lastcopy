@@ -326,7 +326,7 @@ function drawBelow() {
 let F = null, A = [];                            // the catalog and the topics sent by the server
 const OTHER = 'other';
 const filterState = { search: '', all: false, count: 12, topic: '', site: '', rare: false };
-const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Most archives`, efficient: T`Most useful per GB` };
+const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Smallest first`, efficient: T`Most useful per GB` };
 const LINK = /(academictorrents\.com\/collection|sciop\.net\/datasets)\/./i;
 const fold = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const rarityText = f => f.rare === null ? T`Not counted yet` : f.rare ? (f.rare_gb ? `${pl(f.rare, 'rare', 'rare')}, ${f.rare_gb.toLocaleString(LOCALE)} GB` : T`${pl(f.rare, 'rare', 'rare')}, less than 0.1 GB`) : T`None rare`;

@@ -22,6 +22,5 @@ systemctl daemon-reload
 rm -f /usr/local/sbin/lastcopy-key /usr/local/sbin/lastcopy-update
 rm -rf /opt/lastcopy /etc/lastcopy /var/lib/lastcopy /var/lib/lastcopy-download
 userdel lastcopy
-say "Lastcopy removed. Downloaded files stay in ${disk:-/srv/storage}/lastcopy, history backups in ${disk:-/srv/storage}/lastcopy-backups.
-The transmission-daemon package stays installed and blocked. If you use it yourself: sudo systemctl unmask transmission-daemon" "Lastcopy tolto. I file scaricati restano in ${disk:-/srv/storage}/lastcopy, le copie dello storico in ${disk:-/srv/storage}/lastcopy-backups.
-Il pacchetto transmission-daemon resta installato e bloccato. Se lo usi tu: sudo systemctl unmask transmission-daemon"
+say "Lastcopy removed. Downloaded files stay in ${disk:-/srv/storage}/lastcopy, history backups in ${disk:-/srv/storage}/lastcopy-backups." "Lastcopy tolto. I file scaricati restano in ${disk:-/srv/storage}/lastcopy, le copie dello storico in ${disk:-/srv/storage}/lastcopy-backups."
+[ "$(systemctl is-enabled transmission-daemon 2>/dev/null)" != masked ] || say "The transmission-daemon package stays installed and blocked. If you want to use it: sudo systemctl unmask transmission-daemon" "Il pacchetto transmission-daemon resta installato e bloccato. Se vuoi usarlo: sudo systemctl unmask transmission-daemon"

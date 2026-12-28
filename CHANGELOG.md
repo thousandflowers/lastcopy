@@ -2,6 +2,13 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## 0.5.0
+
+- **Docker.** An image for NAS and other Linux systems, with a `compose.yaml` ready to edit. The VPN is not supported there.
+- **Your own Transmission is no longer blocked.** If `transmission-daemon` was already installed, the script does not touch it. If an earlier version blocked yours: `sudo systemctl unmask transmission-daemon`.
+- The choice "Most archives" is now called **Smallest first**. It works as before.
+- README: how AI was used, what makes it different from just seeding, what a source is, and warnings at the top. The uninstall command was wrong: it is `uninstall.sh`.
+
 ## 0.4.0
 
 - **New name: Lastcopy.** It was called Custode. The code, commands, services and settings are now in English. The page stays in English, Italian, Chinese and Russian.

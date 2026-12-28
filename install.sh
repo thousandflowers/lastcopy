@@ -38,18 +38,15 @@ install -m 755 uninstall.sh /opt/lastcopy/
 install -m 755 account.py /usr/local/sbin/lastcopy-key
 install -m 755 update.sh /usr/local/sbin/lastcopy-update
 if [ ! -e /etc/lastcopy/secrets.conf ]; then
-  (umask 077
-  python3 - > /etc/lastcopy/secrets.conf <<'PY'
-import secrets
-print(f"[secrets]\nntfy_channel = lastcopy-{secrets.token_hex(24)}\npassword = {secrets.token_urlsafe(12)}")
-PY
-  )
+  (umask 077; prepare secrets > /etc/lastcopy/secrets.conf)
   chgrp lastcopy /etc/lastcopy/secrets.conf
   chmod 640 /etc/lastcopy/secrets.conf
 fi
-# The package would start its own Transmission on the port of the one at home: block it first.
-systemctl mask transmission-daemon
-command -v transmission-daemon >/dev/null || apt-get install -y --no-install-recommends transmission-daemon
+# If you already use Transmission, yours is not touched. Otherwise the package would start one on its own: block that first.
+if ! command -v transmission-daemon >/dev/null; then
+  systemctl mask transmission-daemon
+  apt-get install -y --no-install-recommends transmission-daemon
+fi
 ! mountpoint -q "$DISK" || install -d -m 755 -o lastcopy -g lastcopy "$DISK/lastcopy"
 ! mountpoint -q "$DISK" || install -d -m 700 -o lastcopy -g lastcopy "$DISK/lastcopy-backups"
 
