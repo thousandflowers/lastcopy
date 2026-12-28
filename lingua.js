@@ -26,6 +26,8 @@ function dalServer(x) {
   }
   return x;
 }
+/* I nomi e le descrizioni scritti da Custode sono in italiano. Quelli dei siti e quelli dati da te restano come sono. */
+const nomeTradotto = f => ({ ...f, nome: dalServer(f.nome), titolo: dalServer(f.titolo ?? ''), descrizione: parola(f.descrizione) });
 /* I testi già scritti nell'HTML. */
 function traduciPagina() {
   document.documentElement.lang = LOCALE;

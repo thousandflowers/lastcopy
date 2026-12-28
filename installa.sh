@@ -5,8 +5,14 @@ set -eu
 cd "$(dirname "$0")"
 CONF=/etc/custode/custode.conf
 TRASMISSIONE=/var/lib/custode-scarica/settings.json
+# I messaggi: in italiano se il terminale è in italiano, altrimenti in inglese.
+dico() { case "${LC_ALL:-${LANG:-}}" in it*) echo "$1" ;; *) echo "$2" ;; esac; }
 prepara() { python3 -B prepara.py "$@"; }
 
+[ "$(id -u)" = 0 ] || { dico "Serve sudo: sudo sh installa.sh" "This needs sudo: sudo sh installa.sh"; exit 1; }
+for p in systemctl apt-get ip mountpoint; do
+  command -v "$p" >/dev/null || { dico "Manca $p: Custode ha bisogno di un Linux con systemd e apt. Non ho cambiato niente." "$p is missing: Custode needs a Linux with systemd and apt. Nothing was changed."; exit 1; }
+done
 id custode >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin custode
 install -d -m 750 -g custode /etc/custode
 [ -e "$CONF" ] || install -m 640 -g custode custode.conf /etc/custode/
@@ -14,15 +20,15 @@ install -d -m 750 -g custode /etc/custode
 prepara completa "$CONF"
 VALORI=$(prepara valori "$CONF")
 eval "$VALORI"
-mountpoint -q "$DISCO" || echo "Attenzione: in $DISCO non è montato nessun disco. Custode non scarica finché non c'è."
+mountpoint -q "$DISCO" || dico "Attenzione: in $DISCO non è montato nessun disco. Custode non scarica finché non c'è. Se il tuo disco è altrove, cambia 'disco' in $CONF e rilancia questo script." "Warning: no disk is mounted at $DISCO. Custode downloads nothing until there is one. If your disk is somewhere else, change 'disco' in $CONF and run this script again."
 
 if [ -n "$VPN" ]; then
-  ferma() { echo "Custode: $1. Non ho cambiato niente."; exit 1; }
-  [ -e "/sys/class/net/$VPN" ] || ferma "l'interfaccia $VPN non c'è, accendi prima la VPN"
-  ip -4 route show table 7100 2>/dev/null | grep -q "^default.* $VPN" || ferma "manca Table = 7100 nella configurazione di $VPN"
+  ferma() { dico "Custode: $1. Non ho cambiato niente." "Custode: $2. Nothing was changed."; exit 1; }
+  [ -e "/sys/class/net/$VPN" ] || ferma "l'interfaccia $VPN non c'è, accendi prima la VPN" "there is no $VPN interface, turn the VPN on first"
+  ip -4 route show table 7100 2>/dev/null | grep -q "^default.* $VPN" || ferma "manca Table = 7100 nella configurazione di $VPN" "Table = 7100 is missing from the $VPN configuration"
   # Alcuni kernel non sanno bloccare le interfacce, e systemd lo ignora: provo, invece di fidarmi.
   systemd-run --quiet --wait --pipe -p RestrictNetworkInterfaces=lo -p WorkingDirectory="$PWD" \
-    python3 -B prepara.py bloccato "$CONF" || ferma "questo sistema non sa bloccare il traffico fuori dalla VPN"
+    python3 -B prepara.py bloccato "$CONF" || ferma "questo sistema non sa bloccare il traffico fuori dalla VPN" "this system cannot block traffic outside the VPN"
 fi
 
 install -d -m 755 /opt/custode
@@ -50,7 +56,7 @@ command -v transmission-daemon >/dev/null || apt-get install -y --no-install-rec
 NUOVI=$(mktemp -d)
 trap 'rm -rf "$NUOVI"' EXIT
 prepara genera "$CONF" "$NUOVI"
-install -d -m 700 -o custode -g custode /var/lib/custode-scarica
+install -d -m 700 -o custode -g custode /var/lib/custode-scarica /var/lib/custode-scarica/torrents
 if [ ! -e "$TRASMISSIONE" ]; then
   install -m 600 -o custode -g custode "$NUOVI/scarica.json" "$TRASMISSIONE"
 else
@@ -92,16 +98,20 @@ fi
 REGOLA="$RETE $INDIRIZZO $PORTA"
 if [ -e /etc/custode/firewall ] && [ "$(cat /etc/custode/firewall)" != "$REGOLA" ]; then
   read -r rete indirizzo porta < /etc/custode/firewall
-  ufw delete allow proto tcp from "$rete" to "$indirizzo" port "$porta"
+  ! command -v ufw >/dev/null || ufw delete allow proto tcp from "$rete" to "$indirizzo" port "$porta"
+  rm -f /etc/custode/firewall
 fi
-ufw allow proto tcp from "$RETE" to "$INDIRIZZO" port "$PORTA" comment 'custode pagina'
-echo "$REGOLA" > /etc/custode/firewall
+# Senza ufw non c'è niente da aprire: chi può vedere la pagina lo controlla comunque web.py.
+if command -v ufw >/dev/null; then
+  ufw allow proto tcp from "$RETE" to "$INDIRIZZO" port "$PORTA" comment 'custode pagina'
+  echo "$REGOLA" > /etc/custode/firewall
+fi
 
 systemctl daemon-reload
 systemctl enable custode custode-scarica
 systemctl enable --now custode-riempitivi.timer custode-copia.timer
 # Prima che la versione nuova tocchi lo storico.
-systemctl start custode-copia || echo "Attenzione: la copia dello storico non è riuscita. Controlla il disco: journalctl -u custode-copia"
+systemctl start custode-copia || dico "Attenzione: la copia dello storico non è riuscita. Controlla il disco: journalctl -u custode-copia" "Warning: the history backup failed. Check the disk: journalctl -u custode-copia"
 systemctl start custode-scarica  # se scarica già, non lo interrompo
 systemctl restart custode
 # Il codice intero resta qui: se un aggiornamento va male, custode-aggiorna torna a questo.
@@ -110,4 +120,6 @@ if [ "$PWD" != /opt/custode/sorgente ]; then
   install -d -m 755 /opt/custode/sorgente
   tar -c --exclude=./.git --exclude=__pycache__ . | tar -x --no-same-owner -C /opt/custode/sorgente
 fi
-echo "Pagina: http://$INDIRIZZO:$PORTA"
+dico "Pagina: http://$INDIRIZZO:$PORTA
+Password: sudo grep password /etc/custode/segreti.conf" "Page: http://$INDIRIZZO:$PORTA
+Password: sudo grep password /etc/custode/segreti.conf"

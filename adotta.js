@@ -88,7 +88,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('click', e => { const b = e.target.closest('[data-adotta]'); if (b) adotta(b); });
 
   Promise.all(['/fonti.json', '/argomenti.json'].map(x => fetch(x).then(r => r.ok ? r.json() : Promise.reject(r.status)))).then(([f, a]) => {
-    fonti = f;
+    fonti = f.map(nomeTradotto);
     // Solo gli argomenti in cui oggi c'è qualcosa di raro da salvare.
     argomenti = a.filter(x => f.some(y => y.rari > 0 && !y.vietata && !y.sensibile && y.argomenti.includes(x.id)));
     $('#temi').innerHTML = argomenti.map(x => `<label><input type="checkbox" name="tema" value="${esc(x.id)}"><span>${esc(parola(x.nome))}</span></label>`).join('');

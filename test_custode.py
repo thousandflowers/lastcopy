@@ -16,6 +16,7 @@ import tempfile
 import time
 import threading
 import unittest
+import unittest.mock
 import urllib.parse
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,6 +35,7 @@ import tracker
 from argomenti import ARGOMENTI
 from archivio import Archivio
 from fonti import ordina
+import lingue
 from lingue import LINGUE, PAROLE
 from cervello import GIORNO, ORA, Cervello
 from config import GB, ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
@@ -700,8 +702,8 @@ class Academic(Base):
             self.assertEqual(chiave.pulisci(scritto), buona)
         for scritto in ("", "a1" * 16, "uid=7;pass=corta", "uid=x;pass=" + "a1" * 16):
             self.assertIsNone(chiave.pulisci(scritto))
-        self.pagine["/prova"] = "API Key Received\nYour username is someone\n"
-        self.assertEqual(chiave.nome_utente(buona, self.base + "/prova"), "someone")
+        self.pagine["/prova"] = "API Key Received\nYour username is prova\n"
+        self.assertEqual(chiave.nome_utente(buona, self.base + "/prova"), "prova")
         self.assertEqual(self.cookie, buona)
         self.pagine["/prova"] = "Invalid"
         self.assertIsNone(chiave.nome_utente(buona, self.base + "/prova"))
@@ -1347,21 +1349,25 @@ class Traduzioni(Base):
                 return testi(nodo.body) + testi(nodo.orelse)
             return []
         trovate = set()
-        for nome, funzioni in (("fonti.py", None), ("cervello.py", None), ("config.py", ["controlla_spazio"])):
+        for nome, funzioni in (("fonti.py", None), ("cervello.py", None), ("config.py", None), ("prepara.py", None), ("chiave.py", None), ("custode.py", None)):
             for f in ast.walk(ast.parse(self.sorgente(nome))):
                 if not isinstance(f, ast.FunctionDef) or (funzioni and f.name not in funzioni):
                     continue
                 for n in ast.walk(f):
-                    if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("ConfigErrata", "_una_volta", "_avvisa"):
-                        trovate.update(testi(n.args[-1]))
+                    if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("ConfigErrata", "ValueError", "_una_volta", "_avvisa", "dico"):
+                        trovate.update(testi(n.args[0 if getattr(n.func, "id", "") == "dico" else -1]))
                     elif isinstance(n, (ast.Return, ast.Assign)) and n.value and f.name in ("comando", "cambia_fonti", "salva_impostazioni"):
                         trovate.update(testi(n.value))
+        # I gruppi dei siti: (nome, titolo, descrizione). I titoli che arrivano dal sito sono variabili, non testo.
+        for n in ast.walk(ast.parse(self.sorgente("siti.py"))):
+            if isinstance(n, ast.Tuple) and len(n.elts) == 3 and isinstance(n.elts[2], ast.Constant) and " " in str(n.elts[2].value):
+                trovate.update(testi(n.elts[1]) + testi(n.elts[2]))
         return {f for f in trovate if len(f) > 4}
 
     def test_nessuna_frase_senza_traduzione(self):
         usate = {k for f in ("pagina.js", "adotta.js") for k in frasi_js(self.sorgente(f))}
         usate |= self.frasi_html("pagina.html") | self.frasi_html("adotta.html") | self.frasi_server()
-        usate |= {a["nome"] for a in ARGOMENTI}
+        usate |= {a["nome"] for a in ARGOMENTI} | set(CONF.nomi.values())
         self.assertGreater(len(usate), 300)  # se non ne trova, è il test a essere rotto
         self.assertEqual(sorted(usate - set(PAROLE)), [])
 
@@ -1385,6 +1391,19 @@ class Traduzioni(Base):
         with self.assertRaises(ConfigErrata):
             self.cv.fonti.salva_preferenze({"lingua": "xx"})
 
+    def test_terminale_in_italiano_o_in_inglese(self):
+        guasto = "custode.conf, [casa]: le porte vanno da 1024 a 65535. Correggi e rilancia installa.sh"
+        for ambiente, atteso in (({"LANG": "it_IT.UTF-8"}, guasto), ({"LANG": "it_IT.UTF-8", "LC_ALL": "C"}, None), ({"LANG": "en_GB.UTF-8"}, None), ({}, None)):
+            with self.subTest(ambiente), unittest.mock.patch.dict(os.environ, ambiente, clear=True):
+                self.assertEqual(lingue.errore(guasto), atteso or "custode.conf, [casa]: ports go from 1024 to 65535. Correct it and run installa.sh again")
+        with unittest.mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(lingue.errore("custode.conf: notte_da manca o non è valido"), "custode.conf: notte_da is missing or not valid")
+            self.assertEqual(lingue.errore("mai vista"), "mai vista")
+        # Negli script ogni messaggio ha le due lingue: dico "italiano" "inglese"
+        for nome in ("installa.sh", "aggiorna.sh", "disinstalla.sh"):
+            for m in re.finditer(r'\bdico ("[^"]*")(.?)', self.sorgente(nome)):
+                self.assertEqual(m[2], " ", f"{nome}: {m[1]}")
+
     @unittest.skipUnless(shutil.which("node"), "serve node")
     def test_plurali_e_frasi_del_server(self):
         def prova(lingua, js):
@@ -1401,6 +1420,9 @@ class Traduzioni(Base):
         self.assertEqual(prova("en", "dalServer('Non salvato: scrivi un numero intero tra 3 e 50')"), "Not saved: enter a whole number between 3 and 50")
         self.assertEqual(prova("en", "dalServer('Non salvato: lo spazio di Custode deve essere un numero intero di GB, maggiore di zero')"),
                          "Not saved: Custode's space must be a whole number of GB, greater than zero")
+        fonte = json.dumps({"nome": "Partite di scacchi, antichess", "titolo": "Un titolo del sito", "descrizione": None})
+        self.assertEqual(json.loads(prova("en", f"JSON.stringify(nomeTradotto({fonte}))")),
+                         {"nome": "Chess games, antichess", "titolo": "Un titolo del sito", "descrizione": None})
         self.assertEqual(prova("en", "dalServer('frase mai vista')"), "frase mai vista")
 
 

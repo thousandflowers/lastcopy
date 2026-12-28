@@ -21,6 +21,7 @@ import stato
 from archivio import Archivio
 from cervello import Cervello, gb
 from config import VERSIONE, ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
+from lingue import dico
 from motore import SOCKET, SenzaVPN, Transmission, annuncio_personale, scarica_torrent
 from web import crea_server
 
@@ -118,9 +119,11 @@ def rapporto():
                  partial(spazio, leggi_casa(f"{CONF}/custode.conf").disco),
                   leggi_conf(f"{CONF}/custode.conf"))
     s = stato.costruisci(cv, time.time())
-    print(f"Letture: {s['letture']}, ultima {s['ultima_lettura']}, VPN {s['vpn']}")
-    for titolo, chiave in (("SCELTI", "prossimi"), ("TROPPO GRANDI, 1 SEEDER", "troppo_grandi"),
-                           ("SENZA SEEDER", "senza_seeder")):
+    if not s["letture"]:
+        return print(dico("Nessuna lettura, per ora: la prima arriva pochi minuti dopo l'avvio, le prime scelte dopo circa un giorno."))
+    print(dico("Letture: {0}, l'ultima {1}", s["letture"], s["ultima_lettura"]))
+    for titolo, chiave in ((dico("Scelti"), "prossimi"), (dico("Una sola copia, ma troppo grandi"), "troppo_grandi"),
+                           (dico("Senza copie complete"), "senza_seeder")):
         print(f"\n{titolo}: {len(s[chiave])}, {gb(sum(v['byte'] for v in s[chiave]))}")
         for v in s[chiave]:
             print(f"- {v['nome']} [{v['raccolta']}] {v.get('perche') or gb(v['byte'])}")
