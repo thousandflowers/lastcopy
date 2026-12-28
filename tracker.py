@@ -1,41 +1,41 @@
-"""Chiede a un tracker UDP quante copie complete ci sono, senza entrare in nessuno sciame (BEP 15)."""
+"""Asks a UDP tracker how many complete copies there are, without joining any swarm (BEP 15)."""
 import random
 import socket
 import struct
 
-PROTOCOLLO = 0x41727101980
-PER_VOLTA = 70
-ATTESA = 6
+PROTOCOL = 0x41727101980
+PER_REQUEST = 70
+TIMEOUT = 6
 
 
-def _parla(s, testa, corpo, azione):
-    codice = random.getrandbits(32)
-    s.send(testa + struct.pack(">II", azione, codice) + corpo)
+def _talk(s, head, body, action):
+    code = random.getrandbits(32)
+    s.send(head + struct.pack(">II", action, code) + body)
     r = s.recv(4096)
-    if len(r) < 8 or struct.unpack(">II", r[:8]) != (azione, codice):
-        raise OSError("risposta inattesa dal tracker")
+    if len(r) < 8 or struct.unpack(">II", r[:8]) != (action, code):
+        raise OSError("unexpected answer from the tracker")
     return r[8:]
 
 
-def copie(host, porta, hashes, attesa=ATTESA):
-    """{hash: (copie complete, persone in attesa)}. OSError se il tracker non risponde."""
-    ultimo = OSError("nessun indirizzo")
-    for famiglia, _, _, _, indirizzo in socket.getaddrinfo(host, porta, type=socket.SOCK_DGRAM):
+def copies(host, port, hashes, timeout=TIMEOUT):
+    """{hash: (complete copies, people waiting)}. OSError if the tracker does not answer."""
+    last = OSError("no address")
+    for family, _, _, _, address in socket.getaddrinfo(host, port, type=socket.SOCK_DGRAM):
         try:
-            with socket.socket(famiglia, socket.SOCK_DGRAM) as s:
-                s.settimeout(attesa)
-                s.connect(indirizzo)
-                trovate = {}
-                for i in range(0, len(hashes), PER_VOLTA):
-                    gruppo = hashes[i:i + PER_VOLTA]
-                    collegamento = _parla(s, struct.pack(">Q", PROTOCOLLO), b"", 0)[:8]
-                    r = _parla(s, collegamento, b"".join(map(bytes.fromhex, gruppo)), 2)
-                    if len(r) < 12 * len(gruppo):
-                        raise OSError("risposta a metà dal tracker")
-                    for n, h in enumerate(gruppo):
-                        complete, _, attesa_ = struct.unpack(">III", r[12 * n:12 * n + 12])
-                        trovate[h] = (complete, attesa_)
-                return trovate
+            with socket.socket(family, socket.SOCK_DGRAM) as s:
+                s.settimeout(timeout)
+                s.connect(address)
+                found = {}
+                for i in range(0, len(hashes), PER_REQUEST):
+                    group = hashes[i:i + PER_REQUEST]
+                    connection = _talk(s, struct.pack(">Q", PROTOCOL), b"", 0)[:8]
+                    r = _talk(s, connection, b"".join(map(bytes.fromhex, group)), 2)
+                    if len(r) < 12 * len(group):
+                        raise OSError("partial answer from the tracker")
+                    for n, h in enumerate(group):
+                        complete, _, waiting = struct.unpack(">III", r[12 * n:12 * n + 12])
+                        found[h] = (complete, waiting)
+                return found
         except OSError as e:
-            ultimo = e
-    raise ultimo
+            last = e
+    raise last

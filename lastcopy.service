@@ -1,0 +1,28 @@
+[Unit]
+Description=Lastcopy: keeps rare torrents: decides and serves the page
+After=network-online.target @MOUNT@ lastcopy-download.service
+Wants=network-online.target
+
+[Service]
+User=lastcopy
+ExecStart=/usr/bin/python3 -B /opt/lastcopy/lastcopy.py
+Restart=always
+RestartSec=30
+StateDirectory=lastcopy
+StateDirectoryMode=0700
+# The USB disk is read-only here: only lastcopy-download writes.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Other programs come first.
+MemoryMax=96M
+CPUWeight=20
+Nice=10
+OOMScoreAdjust=800
+
+[Install]
+WantedBy=multi-user.target

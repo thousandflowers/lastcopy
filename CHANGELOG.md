@@ -1,51 +1,51 @@
-# Cosa cambia
+# Changelog
 
-Le versioni sono i tag della repo. Qui trovi soprattutto ciò che cambia nel comportamento: regole, valori di partenza e cose da fare quando aggiorni.
+Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
+
+## 0.4.0
+
+- **New name: Lastcopy.** It was called Custode. The code, commands, services and settings are now in English. The page stays in English, Italian, Chinese and Russian.
+- The rules and the other starting values do not change.
+- On a new installation, phone alerts start in English instead of Italian.
+- `lastcopy-update` cannot come from Custode 0.3.1 or earlier: the old names are not recognised.
 
 ## 0.3.1
 
-- L'installazione non si ferma più se manca `ufw`.
-- I messaggi nel terminale sono in inglese se il sistema non è in italiano.
-- Le 22 fonti di partenza hanno il nome tradotto nella lingua della pagina. Quelli che hai cambiato tu restano come sono.
-- Traduzioni inglese, cinese e russa riviste.
-- Il README principale è in inglese, quello italiano è `README.it.md`.
+- Installation no longer stops if `ufw` is missing.
+- Terminal messages are in English if the system is not in Italian.
+- The names of the 22 starting sources are translated into the language of the page. The ones you changed stay as they are.
+- English, Chinese and Russian translations revised.
+- The main README is in English, the Italian one is `README.it.md`.
 
 ## 0.3.0
 
-- **Scelta un po' a sorte.** Tanti Custode con le stesse fonti sceglievano tutti gli stessi archivi. Ora ognuno ha il suo sorteggio: con **Più rari** le copie uniche restano sempre davanti, e chi ha più persone in attesa esce più spesso. L'ordine delle proposte può cambiare; gli archivi già presi no.
-- **Uscita in giorni diversi.** Quando un archivio è al sicuro, ogni Custode tira a sorte a ogni lettura se tocca a lui lasciarlo. Con tante copie in più bastano di solito pochi giorni; se sono appena sufficienti, può volerci qualche settimana. Così non lo lasciano tutti insieme, facendolo tornare raro.
-- **Letture sparse.** Ogni lettura ritarda a caso fino a mezz'ora. Se SciOp non risponde, l'attesa raddoppia a ogni tentativo, fino a metà del tempo tra due letture, più altrettanto a caso.
+- **Choices partly by lot.** Many installations with the same sources all chose the same archives. Now each one has its own draw: with **Rarest**, single copies always stay in front, and those with more people waiting come out more often. The order of the proposals can change; archives already taken do not.
+- **Leaving on different days.** When an archive is safe, each installation draws lots at every check to see whether it is its turn to let it go. With many extra copies a few days are usually enough; if there are only just enough, it can take a few weeks. This way they do not all leave together, making it rare again.
+- **Spread-out checks.** Each check is delayed at random by up to half an hour. If SciOp does not answer, the wait doubles at every attempt, up to half the time between two checks, plus as much again at random.
 
 ## 0.2.0
 
-- La pagina è in italiano, inglese, cinese e russo. La prima volta segue la lingua del browser, poi quella che scegli in alto. Anche gli avvisi sul telefono si possono cambiare, da **Lingua degli avvisi**: in partenza sono in italiano.
-- Per aggiornare basta `sudo custode-aggiorna`: installa l'ultima versione, controlla che funzioni e, se non parte, rimette quella di prima. Regole e valori di partenza non cambiano.
-- Per arrivare a questa versione dalla 0.1.0 serve ancora `git pull` e `sudo sh installa.sh`, un'ultima volta.
-- La disinstallazione toglie anche i comandi `custode-chiave` e `custode-aggiorna`.
+- The page is in Italian, English, Chinese and Russian. The first time it follows the browser's language, then the one you choose at the top. Phone alerts can be changed too, from **Language of the alerts**: they start in Italian.
+- One command to update: it installs the latest version, checks that it works and, if it does not start, puts the previous one back. Rules and starting values do not change.
+- Uninstalling also removes the commands for the account and for updating.
 
 ## 0.1.0
 
-La prima versione numerata.
+The first numbered version.
 
-### Cosa fa
+### What it does
 
-- Legge 7 siti, propone i torrent rimasti con poche copie, li scarica e li condivide.
-- Si comanda da una pagina nella rete di casa. Guardare è libero, ogni modifica chiede la password.
-- VPN WireGuard facoltativa: se cade, i torrent si fermano. Con `letture_solo_vpn = si` si fermano anche siti e avvisi.
-- Controlla il disco, rilegge i file custoditi e copia lo storico ogni notte.
-- Dopo uno stacco di corrente rimette da solo i torrent che Transmission ha dimenticato.
+- Reads 7 sites, proposes torrents with few copies left, downloads and shares them.
+- Controlled from a page on the home network. Anyone there can look, every change asks for the password.
+- Optional WireGuard VPN: if it drops, the torrents stop. A setting also stops site readings and alerts.
+- Checks the disk, reads the kept files again and backs up the history every night.
+- After a power cut it adds back by itself the torrents that Transmission has forgotten.
 
-### Valori di partenza
+### Starting values
 
-- Raro: da 1 a 3 copie complete, per almeno 3 letture su circa 24 ore. Una lettura ogni 6 ore.
-- Al sicuro: almeno 14 giorni di custodia e almeno altre 5 copie per 7 giorni, confermate da almeno due tracker, o dall'unico che risponde.
-- Spazio: fino a 200 GB, 50 GB sempre liberi, 80 GB al massimo per archivio.
-- File riletti un giorno dopo il download, poi ogni 30 giorni. Si comincia solo di notte (dalle 3 alle 6), uno alla volta.
-- Controllo della porta: acceso senza VPN, spento con la VPN.
-- Modalità automatica spenta: non scarica niente senza il tuo sì.
-
-### Se usavi il codice prima di questa versione
-
-- Rilancia `sudo sh installa.sh`: aggiunge da solo la sezione `[casa]` a `custode.conf`. Password, storico e archivi restano.
-- Gli archivi già completi vengono riletti tutti una volta, uno alla volta, a partire dalla prima notte.
-- Un archivio può restare più a lungo di prima, perché adesso serve la conferma dei tracker.
+- Rare: 1 to 3 complete copies, for at least 3 checks over about 24 hours. One check every 6 hours.
+- Safe: at least 14 days in care and at least 5 other copies for 7 days, confirmed by at least two trackers, or by the only one that answers.
+- Space: up to 200 GB, 50 GB always free, 80 GB at most per archive.
+- Files read again one day after the download, then every 30 days. It starts only at night (from 3 to 6), one at a time.
+- Port check: on without a VPN, off with a VPN.
+- Automatic mode off: it downloads nothing without your OK.

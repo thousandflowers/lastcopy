@@ -1,0 +1,1843 @@
+"""python3 -m unittest -v   (fake data, no outside network)"""
+import ast
+import html.parser
+import base64
+import http.client
+import json
+import re
+import os
+import shutil
+import socket
+import socketserver
+import sqlite3
+import struct
+import subprocess
+import tempfile
+import time
+import threading
+import unittest
+import unittest.mock
+import urllib.parse
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import academic
+import topics
+import account
+import backup
+import lastcopy
+import disk
+import prepare
+import sciop
+import sites
+import state
+import tracker
+from topics import TOPICS
+from store import Store
+from sources import rank
+import languages
+from languages import LANGUAGES, PHRASES
+from brain import DAY, HOUR, Brain
+from config import GB, ConfigError, read_home, read_conf, read_secrets
+from padding import free_up
+from engine import EngineError, NoVPN, Transmission, personal_announce, fetch_torrent
+from web import create_server
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONF = read_conf(f"{HERE}/lastcopy.conf")
+COLL = "chronicling-america"
+T0 = 1_800_000_000
+
+
+def up(h, seeders, gb=1, waiting=0, collection=COLL, **other):
+    return {"hash": h, "short": h, "collection": collection, "name": "name-" + h, "size": int(gb * GB),
+            "seeders": seeders, "waiting": waiting, "valid": True, **other}
+
+
+def values(total=200, free=50, torrent=80):
+    return {"max_total": str(total), "min_free": str(free), "max_per_torrent": str(torrent)}
+
+
+class FakeEngine:
+    configured = True
+    vpn = True
+
+    def __init__(self):
+        self.up, self.inside, self.removed, self.stopped = True, {}, [], None
+
+    def ready(self):
+        return self.up
+
+    def add(self, s):
+        if not self.up:
+            raise EngineError("down")
+        self.inside[s["hash"]] = {"missing": s["size"], "uploaded": 0}
+
+    def remove(self, h):
+        if not self.up:
+            raise EngineError("down")
+        del self.inside[h]
+        self.removed.append(h)
+
+    def state(self):
+        return self.inside
+
+    def stop(self, download, everything, stopped=()):
+        self.stopped, self.by_hand = (download, everything), list(stopped)
+
+    def limits(self, kbs, peer, download=0):
+        self.limits_set, self.down = (kbs, peer), download
+
+    def sign(self, h):
+        self.signed = getattr(self, "signed", []) + [h]
+        return self.sign_response
+
+    sign_response = None
+    seen = [50, 50]  # complete copies reported by the trackers
+
+    def copies(self, h):
+        return self.seen
+
+    def verify(self, h):
+        self.verified = getattr(self, "verified", []) + [h]
+        self.inside[h]["verifying"] = True
+
+    def reachable(self):
+        self.checks = getattr(self, "checks", 0) + 1
+        return self.from_outside
+
+    from_outside = {"port": 51414, "ipv4": False, "ipv6": True}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.free = 500 * GB
+        self.alerts = []
+        self.m = FakeEngine()
+        self.brain = self.new(self.m)
+
+    def new(self, engine, conf=CONF):
+        a = Store(":memory:")
+        self.addCleanup(a.db.close)
+        brain = Brain(a, engine, lambda t: self.alerts.append(t) or True, lambda: (self.free, 1000 * GB), conf)
+        brain.chance = lambda what: 0  # no chance: order and times are the exact ones. Chance is tested in ByChance
+        return brain
+
+    def readings(self, *rounds, start=T0, brain=None):
+        """One reading every 6 hours. Returns the time of the last one."""
+        for i, uploads in enumerate(rounds):
+            now = start + i * 6 * HOUR
+            (brain or self.brain).reading_done(now, uploads, [])
+        return now
+
+    def chosen(self, *states):
+        return [s["hash"] for s in self.brain.store.choices(*(states or ("proposed",)))]
+
+    def keep(self, h="a", seeders=2):
+        now = self.readings(*[[up(h, seeders)]] * 5)
+        self.brain.command("approve", h, now)
+        self.brain.tick(now)
+        self.assertEqual(self.chosen("kept"), [h])
+        return now
+
+
+class NoSpaceLeft(Base):
+    def test_respects_total_and_single_limits(self):
+        tick = [up("large", 1, 81)] + [up(f"t{i}", 1, 70) for i in range(4)]
+        self.readings(*[tick] * 5)
+        self.assertEqual(self.chosen(), ["t0", "t1"])  # 140 GB, the third would exceed 200
+        self.assertEqual([t["hash"] for t in self.brain.too_large()], ["large"])
+
+    def test_fills_leftover_space_with_small_ones(self):
+        self.readings(*[[up("a", 1, 80, 9), up("b", 1, 80, 8), up("c", 1, 70, 7), up("d", 3, 30, 1)]] * 5)
+        self.assertEqual(self.chosen(), ["a", "b", "d"])
+
+    def test_counts_what_is_still_to_arrive(self):
+        self.free = 60 * GB
+        now = self.readings(*[[up("a", 1, 6), up("b", 2, 6)]] * 5)
+        self.assertEqual(self.chosen(), ["a"])
+        self.brain.command("approve", "a", now)
+        self.brain.tick(now)
+        self.brain.propose(now)
+        self.assertEqual((self.chosen("kept"), self.chosen()), (["a"], []))
+
+    def test_below_the_minimum_stops_only_downloads_and_alerts_once(self):
+        now = self.keep()
+        self.free = 49 * GB
+        self.brain.tick(now + 300)
+        self.brain.tick(now + 600)
+        self.assertEqual(self.m.stopped, (True, False))
+        self.assertEqual(sum("low disk space" in t for t in self.alerts), 1)
+        self.assertEqual(self.m.removed, [])
+        self.free = 52 * GB
+        self.brain.tick(now + 900)
+        self.assertEqual(self.m.stopped, (False, False))
+
+    def test_no_space_after_approval_adds_nothing(self):
+        now = self.readings(*[[up("a", 1, 5)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.free = 54 * GB
+        self.brain.tick(now)
+        self.assertEqual(self.m.inside, {})
+
+    def test_of_too_many_approved_those_that_fit_go_in(self):
+        now = self.readings(*[[up("a", 1, 80), up("b", 1, 80)]] * 5)
+        for h in "ab":
+            self.brain.command("approve", h, now)
+        self.brain.save_settings(values(100), now)
+        self.assertEqual((self.chosen("kept"), self.chosen("approved")), (["a"], ["b"]))
+
+    def test_disk_unplugged(self):
+        def gone():
+            raise OSError
+        self.brain._space = gone
+        self.readings(*[[up("a", 1)]] * 5)
+        self.assertEqual(self.chosen(), [])
+
+
+class DiskHealth(Base):
+    def fake(self, options="rw", number="8:1", present=True, errors=None, where="/srv/storage"):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        def write(name, text):
+            os.makedirs(os.path.dirname(d.name + name), exist_ok=True)
+            with open(d.name + name, "w", encoding="utf-8") as f:
+                f.write(text)
+        write("/proc/self/mountinfo", "20 1 179:2 / / rw - ext4 /dev/mmcblk0p2 rw\n"
+              f"564 530 {number} / {where} ro,nosuid shared:370 master:212 - ext4 /dev/sda1 {options}\n")
+        if present:
+            write("/sys/dev/block/8:1", "")
+        if errors is not None:
+            write("/sys/fs/ext4/sda1/errors_count", f"{errors}\n")
+        return d.name
+
+    def test_fault(self):
+        q = "/srv/storage"
+        self.assertIsNone(disk.fault(q, self.fake()))  # the service sees it read-only: that is normal
+        self.assertIsNone(disk.fault(q, self.fake(number="0:44", present=False)))
+        self.assertIsNone(disk.fault("/srv/a b", self.fake(where="/srv/a\\040b")))
+        self.assertEqual(disk.fault(q, self.fake(where="/srv/other")), "is not mounted")
+        self.assertEqual(disk.fault(q, self.fake(present=False)), "was unplugged")
+        for options in ("ro,errors=remount-ro", "rw,errors=remount-ro,emergency_ro"):
+            self.assertIn("read-only", disk.fault(q, self.fake(options=options)))
+
+    def test_errors(self):
+        self.assertEqual([disk.errors("/srv/storage", self.fake(errors=n)) for n in (None, 0, 3)], [0, 0, 3])
+        self.assertEqual(disk.errors("/srv/other", self.fake(errors=3)), 0)
+
+    def test_stops_everything_and_alerts_with_the_right_sentence(self):
+        now = self.keep()
+        self.brain._space = lambda: (_ for _ in ()).throw(OSError("the disk was unplugged"))
+        self.alerts.clear()
+        for i in (1, 2):
+            self.brain.tick(now + i * 300)
+        self.assertEqual((self.m.stopped, self.alerts), ((True, True), ["Lastcopy: the disk is not responding, everything is stopped"]))
+        self.brain._space = lambda: (500 * GB, 1000 * GB)
+        self.brain.disk_errors = lambda: 2
+        self.brain.tick(now + 900)
+        self.assertEqual((self.m.stopped, self.alerts[1:]), ((False, False), ["Lastcopy: the disk has recorded errors, please check it"]))
+        self.assertEqual(state.build(self.brain, now + 900)["disk_errors"], 2)
+
+
+class ApiDown(Base):
+    def test_clear_error_if_it_does_not_answer(self):
+        with self.assertRaises(sciop.SciopError):
+            sciop.read("http://127.0.0.1:9", delay=0)
+
+    def test_partial_or_broken_reading_is_discarded(self):
+        answers = {"partial": {"items": [], "pages": 1, "total": 50}, "broken": {"whatever": 1}}
+
+        class Api(BaseHTTPRequestHandler):
+            def do_GET(self):
+                data = json.dumps(answers[self.path.split("/")[1]]).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *a):
+                pass
+        s = ThreadingHTTPServer(("127.0.0.1", 0), Api)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        for case in answers:
+            with self.subTest(case), self.assertRaises(sciop.SciopError):
+                sciop.read(f"http://127.0.0.1:{s.server_port}/{case}", delay=0)
+
+    def test_old_data_takes_and_releases_nothing(self):
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.reading_failed(now + 6 * HOUR, "down")
+        self.assertFalse(self.brain.reading_due(now + 6 * HOUR + 60))
+        self.assertTrue(self.brain.reading_due(now + 7 * HOUR))
+        self.brain.tick(now + 25 * HOUR)
+        self.assertEqual(self.m.inside, {})
+        self.assertIn("Lastcopy: SciOp has not responded for a day", self.alerts)
+
+
+class VpnDown(Base):
+    def test_without_vpn_approving_starts_nothing(self):
+        self.brain = self.new(NoVPN(), replace(CONF, automatic=True))
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.assertEqual(self.brain.command("approve", "a", now), "Approved: it starts when downloads are on")
+        for i in range(10):
+            self.brain.tick(now + i * 300)
+        s = state.build(self.brain, now)
+        self.assertEqual((s["kept"], s["waiting"][0]["state"]), ([], "starts when downloading is on"))
+        self.assertEqual(s["waiting"][0]["state"], "starts when downloading is on")
+        with self.assertRaises(EngineError):
+            NoVPN().add({})
+
+    def test_drops_while_keeping(self):
+        now = self.keep()
+        self.m.up = False
+        for i in range(1, 9 * 24 * 12):  # down for 9 days
+            self.brain.tick(now + i * 300)
+        self.assertEqual(self.alerts.count("Lastcopy: the download service is not responding, everything is stopped"), 1)
+        self.assertEqual((self.m.removed, self.chosen("kept")), ([], ["a"]))
+        self.m.up = True
+        self.brain.tick(now + 9 * DAY)  # time without the VPN does not count as a stalled download
+        self.assertEqual(self.chosen("kept"), ["a"])
+
+
+class SwingingSeeders(Base):
+    def probe(self, *seeders):
+        self.readings(*[[up("a", s)] for s in seeders])
+        return self.chosen() == ["a"]
+
+    def test_all_twenty_four_hours_are_needed(self):
+        self.assertFalse(self.probe(1, 1, 1, 1))
+
+    def test_stable(self):
+        self.assertTrue(self.probe(2, 2, 2, 2, 2))
+
+    def test_swings_but_low_three_times_in_24_hours(self):
+        self.assertTrue(self.probe(2, 5, 3, 4, 2))
+
+    def test_low_only_twice(self):
+        self.assertFalse(self.probe(2, 5, 6, 4, 2))
+
+    def test_has_gone_up_again(self):
+        self.assertFalse(self.probe(2, 2, 2, 2, 2, 6))
+
+    def test_zero_and_missing_number(self):
+        self.assertFalse(self.probe(1, 1, 1, 1, 0))
+        self.assertEqual([t["hash"] for t in self.brain.without_seeders()], ["a"])
+
+    def test_missing_number(self):
+        self.assertFalse(self.probe(1, 1, 1, 1, None))
+
+    def test_order(self):
+        tick = [up("e", 2, 1, 1), up("d", 3, 1, 9), up("c", 1, 3, 1), up("b", 1, 2, 1), up("a", 1, 9, 5)]
+        self.readings(*[tick] * 5)
+        self.assertEqual(self.chosen(), ["a", "b", "c", "d", "e"])
+
+    def keep_for(self, seeders_by_reading, conf=CONF):
+        self.brain.defaults = conf
+        now = self.keep()
+        self.m.inside["a"]["missing"] = 0
+        self.brain.tick(now + 300)
+        for i, s in enumerate(seeders_by_reading, 1):
+            self.brain.reading_done(now + i * 6 * HOUR, [up("a", s)], [])
+            self.brain.tick(now + i * 6 * HOUR + 300)
+        return now
+
+    def test_asks_when_safe(self):
+        self.keep_for([6] * 57)
+        self.assertEqual(self.brain.store.choices("kept")[0]["asks_release"], 1)
+        self.assertEqual(self.m.removed, [])
+
+    def test_automatic_releases_but_not_before_14_days(self):
+        auto = replace(CONF, automatic=True)
+        self.keep_for([6] * 55, auto)
+        self.assertEqual(self.m.removed, [])
+        self.brain = self.new(self.m)
+        self.m.inside.clear()
+        self.keep_for([6] * 57, auto)
+        self.assertEqual(self.m.removed, ["a"])
+
+    def test_five_with_mine_are_not_enough_and_a_drop_starts_over(self):
+        auto = replace(CONF, automatic=True)
+        self.keep_for([5] * 60, auto)
+        self.assertEqual(self.m.removed, [])
+        self.brain = self.new(self.m)
+        self.m.inside.clear()
+        self.keep_for([8] * 50 + [4] + [8] * 10, auto)
+        self.assertEqual(self.m.removed, [])
+
+    def test_copies_inflated_by_one_tracker_are_not_enough(self):
+        for automatic in (True, False):
+            for seen, goes in (([0, 1, 90], False), ([], False), ([4], False), ([0, 4, 4, 5, 6, 9], True), ([6], True)):
+                with self.subTest(automatic=automatic, seen=seen):
+                    self.m = FakeEngine()
+                    self.m.seen = seen
+                    self.brain = self.new(self.m)
+                    self.keep_for([8] * 57, replace(CONF, automatic=automatic))
+                    asks = [s["asks_release"] for s in self.brain.store.choices("kept")]
+                    self.assertEqual((self.m.removed, asks), (["a"], []) if goes and automatic else ([], [int(goes)]))
+
+    def test_a_question_already_asked_does_not_come_and_go(self):
+        now = self.keep_for([8] * 57) + 57 * 6 * HOUR
+        self.m.seen = [4, 4]  # the trackers change their mind
+        self.brain.tick(now + 600)
+        self.assertEqual(self.brain.store.choices("kept")[0]["asks_release"], 1)
+        self.brain.defaults = replace(CONF, automatic=True)  # but it does not delete on its own
+        self.brain.tick(now + 900)
+        self.assertEqual(self.m.removed, [])
+
+    def test_live_progress(self):
+        now = self.keep()
+        self.m.inside["a"].update(missing=GB // 4, speed=5)
+        self.assertEqual(state.progress(self.brain)["torrent"], {"a": {"missing": GB // 4, "speed": 5, "peer": 0}})
+        self.assertEqual(state.build(self.brain, now)["kept"][0]["missing"], GB // 4)
+        self.m.state = lambda: (_ for _ in ()).throw(EngineError("down"))
+        self.assertEqual(state.progress(self.brain)["torrent"], {})
+        self.assertEqual(state.build(self.brain, now)["kept"][0]["missing"], GB)
+
+    def test_padding_does_not_distort_the_percentage(self):
+        self.keep()
+        self.m.inside["a"].update(total=2 * GB, missing=GB)
+        self.assertEqual(self.brain.live()["a"]["missing"], GB // 2)
+        self.m.inside["a"].update(missing=1)
+        self.assertEqual(self.brain.live()["a"]["missing"], 1)  # never zero before the end
+
+    def test_last_three_copies_never_on_its_own(self):
+        now = self.keep_for([3])
+        s = self.brain.store.choices("kept")[0]
+        self.assertFalse(self.brain._release(s, now + 6 * HOUR + 300, "released"))
+
+    def test_gives_up_stalled_downloads_one_a_day(self):
+        now = self.readings(*[[up("a", 1), up("b", 1)]] * 5)
+        for h in "ab":
+            self.brain.command("approve", h, now)
+        stopped = []
+        for i in range(8 * 24 * 12 + 12):
+            self.brain.tick(now + i * 300)
+            if len(self.m.removed) > len(stopped):
+                stopped.append(i * 300)
+        self.assertEqual(len(stopped), 2)
+        self.assertGreaterEqual(stopped[0], 7 * DAY)
+        self.assertGreaterEqual(stopped[1] - stopped[0], DAY)
+
+
+class GoneFromSciop(Base):
+    def test_proposal_withdrawn(self):
+        now = self.readings(*[[up("a", 1), up("b", 5)]] * 5)
+        self.assertEqual(self.chosen(), ["a"])
+        self.brain.reading_done(now + 6 * HOUR, [up("b", 5)], [])
+        self.assertEqual(self.chosen(), [])
+
+    def test_removed_by_moderators(self):
+        self.readings(*[[up("a", 1)]] * 4, [up("a", 1, valid=False)])
+        self.assertEqual(self.chosen(), [])
+
+    def test_approved_but_gone_does_not_start(self):
+        now = self.readings(*[[up("a", 1), up("b", 5)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.reading_done(now + 6 * HOUR, [up("b", 5)], [])
+        self.brain.tick(now + 6 * HOUR)
+        self.assertEqual(self.m.inside, {})
+
+    def test_kept_one_stays(self):
+        self.brain.defaults = replace(CONF, automatic=True)
+        now = self.keep()
+        self.m.inside["a"]["missing"] = 0
+        self.brain.tick(now + 300)
+        for i in range(1, 80):
+            self.brain.reading_done(now + i * 6 * HOUR, [up("b", 9)], [])
+            self.brain.tick(now + i * 6 * HOUR + 1)
+        self.assertEqual((self.m.removed, self.chosen("kept")), ([], ["a"]))
+        self.assertIsNone(self.brain.other_keepers(self.brain.store.choices("kept")[0], now + 79 * 6 * HOUR))
+
+
+class Rules(Base):
+    def test_only_approved_collections(self):
+        self.readings(*[[up("x", 1, collection="other"), up("a", 1)]] * 5)
+        self.assertEqual(self.chosen(), ["a"])
+
+    def test_blocked_wins_and_wrong_config(self):
+        with open(f"{HERE}/lastcopy.conf", encoding="utf-8") as f:
+            text = f.read()
+        with tempfile.TemporaryDirectory() as d:
+            for new in (text.replace("blocked =", "blocked = usfs-treesearch"),
+                        text.replace("= propose", "= maybe"), text.replace("= 80", "= lots"), "hello"):
+                with open(d + "/c", "w", encoding="utf-8") as f:
+                    f.write(new)
+                if "blocked = usfs" in new:
+                    self.assertNotIn("usfs-treesearch", read_conf(d + "/c").approved)
+                else:
+                    self.assertRaises(ConfigError, read_conf, d + "/c")
+
+    def test_reject_undo_pause(self):
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("reject", "a", now)
+        self.assertEqual(self.chosen(), [])
+        self.brain.command("undo", "a", now)
+        self.assertEqual(self.chosen(), ["a"])
+        self.brain.command("approve", "a", now)
+        self.brain.command("pause", "", now)
+        self.brain.tick(now)
+        self.assertEqual((self.m.inside, self.m.stopped), ({}, (False, True)))
+
+    def test_alerts_without_names_and_only_once(self):
+        now = self.readings(*[[up("secret", 1)]] * 5)
+        self.brain.tick(now)
+        self.brain.reading_done(now + 6 * HOUR, [up("secret", 1)], [])
+        self.brain.tick(now + 6 * HOUR)
+        self.assertEqual(self.alerts, ["Lastcopy: there is a choice to look at"])
+
+
+@unittest.skipUnless(shutil.which("fallocate"), "Linux only")
+class Padding(unittest.TestCase):
+    def test_frees_only_zeros_inside_pad(self):
+        with tempfile.TemporaryDirectory(dir=os.path.expanduser("~")) as d:
+            os.makedirs(d + "/x/.pad")
+            for name, data in (("x/.pad/1", bytes(1 << 20)), ("x/.pad/2", b"a" * (1 << 20)), ("x/original", bytes(1 << 20))):
+                with open(f"{d}/{name}", "wb") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+            self.assertGreater(free_up(d), 1_000_000)
+            for name, data, full in (("x/.pad/1", bytes(1 << 20), False), ("x/.pad/2", b"a" * (1 << 20), True),
+                                     ("x/original", bytes(1 << 20), True)):
+                with open(f"{d}/{name}", "rb") as f:
+                    self.assertEqual(f.read(), data)
+                self.assertEqual(os.stat(f"{d}/{name}").st_blocks * 512 >= 1 << 20, full)
+
+
+class TorrentFile(unittest.TestCase):
+    def test_v2_address_if_present(self):
+        asked = []
+
+        class G(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                t = {"v1_infohash": "one", "v2_infohash": "two" if "hybrid" in self.path else None, "file_name": "x y.torrent"}
+                self.wfile.write(json.dumps({"torrent": t}).encode() if "/api/" in self.path else b"d8:announce")
+
+            def log_message(self, *a):
+                pass
+        s = ThreadingHTTPServer(("127.0.0.1", 0), G)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        for short, code in (("hybrid", "two"), ("old", "one")):
+            self.assertEqual(fetch_torrent({"short": short}, f"http://127.0.0.1:{s.server_port}"), b"d8:announce")
+            self.assertEqual(asked[-1], f"/torrents/{code}/x%20y.torrent")
+
+
+class RealTransmission(unittest.TestCase):
+    """A fake Transmission behind the socket: it records what it is asked."""
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(d.cleanup)
+        self.asked, self.torrent, self.ports, probe = [], [], {}, self
+
+        class G(BaseHTTPRequestHandler):
+            def do_POST(self):
+                q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                good = self.headers["X-Transmission-Session-Id"] == "s1"
+                self.send_response(200 if good else 409)
+                self.send_header("X-Transmission-Session-Id", "s1")
+                self.end_headers()
+                if good:
+                    probe.asked.append((q["method"], q["arguments"]))
+                    outcome = probe.ports.get(q["arguments"].get("ip_protocol"), "success")
+                    r = {"torrent-get": {"torrents": probe.torrent}, "session-get": {"peer-port": 50000},
+                         "port-test": {"port-is-open": outcome is True},
+                         "torrent-add": {"torrent-added": {"hashString": "a"}}}.get(q["method"], {})
+                    self.wfile.write(json.dumps({"result": outcome if isinstance(outcome, str) else "success", "arguments": r}).encode())
+
+            def address_string(self):
+                return ""
+
+            def log_message(self, *a):
+                pass
+
+        class FakeSocket(socketserver.ThreadingUnixStreamServer):
+            daemon_threads = True
+        s = FakeSocket(d.name + "/x", G)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        self.m = Transmission(d.name + "/x", "/c", lambda s: b"d")
+
+    def test_adds_in_its_own_folder_and_checks_the_torrent(self):
+        self.assertTrue(self.m.ready())
+        self.m.add({"hash": "a", "name": "x"})
+        self.assertEqual(self.asked[-1][1]["download-dir"], "/c/a")
+        self.assertRaises(EngineError, self.m.add, {"hash": "other", "name": "x"})
+        self.assertEqual(self.asked[-1], ("torrent-remove", {"ids": ["a"], "delete-local-data": True}))
+
+    def test_stops_only_what_is_needed(self):
+        t = lambda h, missing, state: {"hashString": h, "leftUntilDone": missing, "uploadedEver": 0, "rateDownload": 7, "status": state,
+                                       "sizeWhenDone": 10, "peersConnected": 3}
+        self.torrent = [t("fetch", 5, 4), t("shares", 0, 6)]
+        self.m.stop(download=True, everything=False)
+        self.assertEqual(self.asked[-1], ("torrent-stop", {"ids": ["fetch"]}))
+        self.m.stop(download=False, everything=True)
+        self.assertEqual(self.asked[-1], ("torrent-stop", {"ids": ["fetch", "shares"]}))
+        self.torrent = [t("fetch", 5, 0), t("shares", 0, 6)]
+        self.m.stop(download=False, everything=False)
+        self.assertEqual(self.asked[-1], ("torrent-start", {"ids": ["fetch"]}))
+
+    def test_signs(self):
+        self.assertIsNone(self.m.sign("a"))
+        base, url = "https://at.example/announce.php", "https://at.example/announce.php?passkey=" + "k" * 32
+        self.torrent = [{"trackerList": f"udp://one/announce\n\n{base}\nudp://two/announce\n"}]
+        self.m.announce = lambda h: url
+        self.assertTrue(self.m.sign("a"))
+        method, data = self.asked[-1]
+        self.assertEqual((method, data["ids"]), ("torrent-set", ["a"]))
+        self.assertEqual(data["trackerList"].split(), ["udp://one/announce", "udp://two/announce", url])
+        self.m.announce = lambda h: None
+        self.assertIs(self.m.sign("a"), False)
+
+    def test_says_how_many_are_connected(self):
+        self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 1, "rateDownload": 0, "status": 6,
+                         "sizeWhenDone": 10, "peersConnected": 4}]
+        self.assertEqual(self.m.state()["a"]["peer"], 4)
+        self.assertIn("peersConnected", self.asked[-1][1]["fields"])
+
+    def test_reachable(self):
+        self.ports = {"ipv4": False, "ipv6": True}
+        self.assertEqual(self.m.reachable(), {"port": 50000, "ipv4": False, "ipv6": True})
+        self.ports = {"ipv4": True, "ipv6": "Couldn't test port: No Response (0)"}  # for example, no IPv6 at home
+        self.assertEqual(self.m.reachable(), {"port": 50000, "ipv4": True, "ipv6": None})
+
+    def test_verify(self):
+        self.m.verify("a")
+        self.assertEqual(self.asked[-1], ("torrent-verify", {"ids": ["a"]}))
+        self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 1, "rateDownload": 0, "status": 2,
+                         "sizeWhenDone": 10, "peersConnected": 4}]
+        self.assertTrue(self.m.state()["a"]["verifying"])
+
+    def test_copies_from_trackers(self):
+        t = lambda host, n: {"host": host, "seederCount": n}
+        self.torrent = [{"trackerStats": [t("one.org:80", 9), t("one.org:443", 8), t("https://two.org:443", 4), t("silent.org:1", -1)]}]
+        self.assertEqual(self.m.copies("a"), [4, 9])  # one.org counts only once
+        self.assertEqual(self.asked[-1][1]["ids"], ["a"])
+        self.torrent = []
+        self.assertEqual(self.m.copies("a"), [])
+
+    def test_magnet(self):
+        self.m.fetch = lambda s: "magnet:?xt=urn:btih:a"
+        self.m.add({"hash": "a", "name": "x"})
+        self.assertEqual(self.asked[-1][1], {"filename": "magnet:?xt=urn:btih:a", "download-dir": "/c/a"})
+        self.torrent = [{"hashString": "a", "leftUntilDone": 0, "uploadedEver": 0, "rateDownload": 0, "status": 4,
+                         "sizeWhenDone": 0, "peersConnected": 0, "metadataPercentComplete": 0}]
+        self.assertIsNone(self.m.state()["a"]["missing"])
+        self.m.stop(download=True, everything=False)  # disk
+        self.assertEqual(self.asked[-1], ("torrent-stop", {"ids": ["a"]}))
+
+    def test_vpn_off(self):
+        self.assertTrue(self.m.ready())
+        self.m.vpn = "wg-missing"
+        self.assertRaises(EngineError, self.m.ready)
+
+    def test_off(self):
+        self.assertRaises(EngineError, Transmission("/tmp/missing", "/c").ready)
+
+
+class AcademicTest(Base):
+    """A fake site that answers like academictorrents.com."""
+    H = "8b89d5825ca251ea355277d1f6e014891aa24875"
+    CSV = ("TYPE,NAME,INFOHASH,SIZEBYTES,MIRRORS,DOWNLOADERS,TIMESCOMPLETED,DATEADDED,DATEMODIFIED\n"
+           f'Dataset,"Mars, mosaic",{H.upper()},45537078919,3,2,304,1,2\n'
+           "Dataset,broken,zzz,10,1,0,0,1,2\nDataset,no number,8b202f57d4bf3304c10fcd11bdee224c3a9ff16f,5,?,0,0,1,2\n")
+
+    def setUp(self):
+        super().setUp()
+        self.pages, probe = {"/collection/nasa.csv": self.CSV, f"/download/{self.H}": "d4:infoe"}, self
+
+        class G(BaseHTTPRequestHandler):
+            def do_GET(self):
+                probe.cookie = self.headers["Cookie"]
+                body = probe.pages.get(self.path)
+                self.send_response(200 if body is not None else 404)
+                self.end_headers()
+                self.wfile.write((body or "").encode())
+
+            def log_message(self, *a):
+                pass
+        s = ThreadingHTTPServer(("127.0.0.1", 0), G)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        self.base = f"http://127.0.0.1:{s.server_port}"
+
+    def read(self, *approved):
+        return academic.read(approved, self.base, 0)
+
+    def test_reads_only_its_own_and_discards_broken_rows(self):
+        entries, collections = self.read("academic/nasa", COLL)
+        self.assertEqual([(v["hash"], v["seeders"], v["waiting"], v["name"]) for v in entries],
+                         [(self.H, 3, 2, "Mars, mosaic"), ("8b202f57d4bf3304c10fcd11bdee224c3a9ff16f", None, 0, "no number")])
+        self.assertEqual([r["slug"] for r in collections], ["academic/nasa"])
+        self.assertEqual(self.read(COLL), ([], []))
+
+    def test_error_if_missing_or_format_changes(self):
+        self.assertEqual(len(self.read("academic/nasa", "academic/absent")[0]), 2)  # deleted: it is skipped
+        self.pages["/collection/nasa.csv"] = "<html>maintenance</html>"
+        self.assertRaises(academic.AcademicError, self.read, "academic/nasa")
+
+    def test_together_with_sciop(self):
+        original = academic.read
+        self.addCleanup(setattr, academic, "read", original)
+        academic.read = lambda _: ([up("a", 9, collection="academic/nasa"), up("b", 1, collection="academic/nasa")], [])
+        uploads, _ = lastcopy.with_academic(self.brain, [up("a", 1)], [])
+        self.assertEqual([(u["hash"], u["seeders"]) for u in uploads], [("a", 1), ("b", 1)])
+
+        def down(_):
+            raise academic.AcademicError("down")
+        academic.read = down
+        self.assertEqual(len(lastcopy.with_academic(self.brain, [up("a", 1)], [])[0]), 1)
+        self.assertIn("down", state.build(self.brain, T0)["error"])
+
+    def test_account(self):
+        good = "uid=7;pass=" + "a1" * 16
+        for written in (good, good.replace(";", "&"), f'"{good}"', f"uid: 7, pass: {'a1' * 16}"):
+            self.assertEqual(account.clean_key(written), good)
+        for written in ("", "a1" * 16, "uid=7;pass=short", "uid=x;pass=" + "a1" * 16):
+            self.assertIsNone(account.clean_key(written))
+        self.pages["/probe"] = "API Key Received\nYour username is probe\n"
+        self.assertEqual(account.username(good, self.base + "/probe"), "probe")
+        self.assertEqual(self.cookie, good)
+        self.pages["/probe"] = "Invalid"
+        self.assertIsNone(account.username(good, self.base + "/probe"))
+        with tempfile.TemporaryDirectory() as d:
+            p = d + "/secrets.conf"
+            with open(p, "w") as f:
+                f.write("[secrets]\nntfy_channel = c\npassword = p%x\n")
+            os.chmod(p, 0o640)
+            self.assertEqual(read_secrets(p)["academic"], "")
+            account.save(good, p)
+            self.assertEqual(read_secrets(p), {"ntfy_channel": "c", "password": "p%x", "academic": good})
+            self.assertEqual(os.stat(p).st_mode & 0o777, 0o640)
+        fetch_torrent({"hash": self.H, "collection": "academic/nasa"}, academic=self.base, cookie=good)
+        self.assertEqual(self.cookie, good)
+
+    def test_personal_announce(self):
+        url = "https://academictorrents.com/announce.php?passkey=" + "0e" * 16
+        self.pages[f"/download/{self.H}"] = f"d8:announce{len(url)}:{url}4:infoe"
+        self.assertEqual(personal_announce(self.H, "uid=1", self.base), url)
+        self.assertIsNone(personal_announce("0" * 40, "uid=1", self.base))
+
+    def test_signs_only_once(self):
+        now = self.keep()
+        self.brain.tick(now + 300)
+        before = len(self.m.signed)
+        self.m.sign_response = True
+        for i in (2, 3, 4):
+            self.brain.tick(now + 300 * i)
+        self.assertEqual(len(self.m.signed), before + 1)
+        self.assertEqual(self.brain.store.note("sign:a"), "yes")
+
+    def test_fetches_the_file_and_shows_the_right_link(self):
+        s = {"hash": self.H, "short": self.H, "collection": "academic/nasa"}
+        self.assertEqual(fetch_torrent(s, academic=self.base), b"d4:infoe")
+        self.brain.defaults = replace(CONF, approved=frozenset({"academic/nasa", COLL}))
+        self.readings(*[[up("a", 1, collection="academic/nasa"), up("b", 1)]] * 5)
+        entries = {v["id"]: (v["source"], v["link"]) for v in state.build(self.brain, T0 + 24 * HOUR)["suggested"]}
+        self.assertEqual(entries, {"a": ("Academic Torrents", "https://academictorrents.com/details/a"),
+                                   "b": ("SciOp", "https://sciop.net/uploads/b")})
+
+
+class SourcesAndModes(Base):
+    OTHER = "noaa-another"
+
+    def ready_with(self, *uploads, conf=CONF):
+        self.brain.defaults = conf
+        for i in range(5):
+            self.brain.reading_done(T0 + i * 6 * HOUR, list(uploads), [{"slug": s, "title": s, "threat": "", "source_online": 1}
+                                                                       for s in (COLL, self.OTHER)])
+        return T0 + 24 * HOUR
+
+    def change(self, action, now=T0 + 24 * HOUR, **d):
+        return self.brain.change_sources(action, d, now)
+
+    def test_choice_modes(self):
+        self.ready_with(up("is_rare", 1, 9), up("sought", 3, 8, 50), up("small", 2, 1))
+        self.assertEqual(self.chosen(), ["is_rare", "sought", "small"][:1] + ["sought", "small"])
+        self.change("preferences", priority="wanted")
+        self.assertEqual(self.chosen()[0], "sought")
+        self.change("preferences", priority="many")
+        self.assertEqual(self.chosen(), ["small", "sought", "is_rare"])
+        self.change("preferences", priority="efficient")
+        self.assertEqual(self.chosen(), ["sought", "small", "is_rare"])  # 0.5 - 2 - 9 GB for each missing copy
+        for wrong in ({"priority": "x"}, {"seed": ""}, {"goal": "0"}, {"goal": "nan"}, {"goal": "101"}, {"automatic": "1"}):
+            self.assertRaises(ConfigError, self.change, "preferences", **wrong)
+
+    def test_efficient_weighs_the_space(self):
+        self.change("preferences", priority="efficient")
+        # Same copies: the size decides. A single copy is worth twice as much as two. Below 1 GB the size no longer counts.
+        self.ready_with(up("heavy", 2, 60), up("light", 2, 5), up("unique", 1, 9), up("crumb", 3, 0.001), up("grain", 2, 0.5))
+        self.assertEqual(self.chosen(), ["grain", "crumb", "unique", "light", "heavy"])
+
+    def test_modes_by_source_take_turns(self):
+        self.ready_with(up("a1", 1, 9), up("a2", 1, 10), up("b1", 3, 1, collection=self.OTHER), up("b2", 1, 5, collection=self.OTHER))
+        self.assertEqual(self.chosen(), ["a1", "a2"])
+        self.assertEqual(self.change("source", id=self.OTHER, enabled="yes"), "Source on")
+        self.change("source_priority", id=self.OTHER, priority="many")
+        self.assertEqual(self.chosen(), ["a1", "b1", "a2", "b2"])
+        self.change("source", id=COLL, enabled="no")
+        self.assertEqual(self.chosen(), ["b1", "b2"])
+        self.assertRaises(ConfigError, self.change, "source", id="invented", enabled="yes")
+        self.assertRaises(ConfigError, self.change, "source_priority", id=COLL, priority="whatever")
+
+    def test_blocked_cannot_be_turned_on(self):
+        self.ready_with(up("b", 1, collection=self.OTHER), conf=replace(CONF, blocked=frozenset({self.OTHER})))
+        self.assertRaises(ConfigError, self.change, "source", id=self.OTHER, enabled="yes")
+
+    def test_sharing(self):
+        now = self.keep(seeders=3)
+        self.m.inside["a"].update(missing=0, uploaded=3 * GB)
+        self.readings(*[[up("a", 3)]] * 1, start=now + 300)
+        self.brain.tick(now + 600)
+        can = lambda: self.brain.can_go(self.brain.store.choices("kept")[0], now + 600)
+        self.assertFalse(can())
+        self.change("preferences", seed="goal", goal="2,5")
+        self.assertFalse(can())  # gave back three times as much, but only 2 other copies are left
+        self.change("preferences", keep_rare="no")
+        self.assertTrue(can())
+        self.change("preferences", goal="4")
+        self.assertFalse(can())
+        self.change("preferences", seed="always", goal="1")
+        self.assertFalse(can())
+
+    def test_on_its_own(self):
+        now = self.ready_with(up("a", 1))
+        self.brain.tick(now)
+        self.assertEqual(self.chosen("kept"), [])
+        self.change("preferences", automatic="yes")
+        self.brain.tick(now + 1)
+        self.assertEqual(self.chosen("kept"), ["a"])
+
+    def test_numbers_from_the_page(self):
+        now = self.ready_with(up("a", 4), up("b", 1))
+        self.assertEqual(self.chosen(), ["b"])
+        self.change("preferences", rare_up_to="4", upload_day="700", upload_night="700", download="2000", max_peers="50")
+        self.assertEqual(self.chosen(), ["b", "a"])
+        self.assertEqual((self.m.limits_set, self.m.down), ((700, 50), 2000))
+        self.change("preferences", reading_hours="3")
+        self.assertTrue(self.brain.reading_due(now + 3 * HOUR))
+        self.assertEqual(state.build(self.brain, now)["preferences"]["upload_day"], 700)
+        for wrong in ({"rare_up_to": "0"}, {"reading_hours": "5"}, {"night_from": "24"}, {"upload_day": "-1"}, {"download": "1e3"}, {"safe_copies": ""}):
+            self.assertRaises(ConfigError, self.change, "preferences", **wrong)
+        self.change("reset_preferences")
+        self.assertEqual(self.chosen(), ["b"])
+        self.assertEqual(self.m.limits_set[1], CONF.max_peers)
+
+    def test_night_across_midnight(self):
+        c = replace(CONF, night_from=23, night_to=6, upload_day=1, upload_night=2)
+        self.assertEqual([c.upload_kbs(h) for h in (22, 23, 0, 5, 6)], [1, 2, 2, 2, 1])
+
+    def test_name_of_a_source(self):
+        self.ready_with(up("a", 1))
+        self.change("source_name", id=COLL, name="  Old   newspapers ")
+        self.assertEqual(state.build(self.brain, T0 + 24 * HOUR)["suggested"][0]["collection"], "Old newspapers")
+        self.change("source_name", id=COLL, name="")
+        self.assertEqual(self.brain.conf.names[COLL], CONF.names[COLL])
+        self.assertRaises(ConfigError, self.change, "source_name", id=COLL, name="x" * 81)
+
+    def test_alerts_off(self):
+        now = self.ready_with(up("a", 1))
+        self.change("preferences", alerts="no")
+        self.alerts.clear()
+        self.brain.tick(now)
+        self.assertEqual(self.alerts, [])
+
+    def test_stop_remove_and_restore_just_one(self):
+        now = self.keep()
+        self.assertEqual(self.brain.command("stop", "a", now), "Stopped")
+        self.assertEqual(self.m.by_hand, ["a"])
+        self.brain.tick(now + 600)
+        self.assertEqual(self.brain.store.choices("kept")[0]["stalled"], 0)
+        self.assertEqual(self.brain.command("start", "a", now), "Resumed")
+        self.assertEqual(self.m.by_hand, [])
+        self.m.up = False
+        self.assertIn("nothing was deleted", self.brain.command("remove", "a", now))
+        self.assertEqual(self.chosen("kept"), ["a"])
+        self.m.up = True
+        self.brain.command("remove", "a", now)
+        self.assertEqual((self.m.removed, self.chosen("released")), (["a"], ["a"]))
+        self.brain.command("reconsider", "a", now)
+        self.assertEqual(self.chosen(), ["a"])
+        for action in ("stop", "remove", "reconsider"):
+            self.assertIn("not found", self.brain.command(action, "a", now))
+
+    def test_link(self):
+        r = self.brain.sources.recognize
+        self.assertEqual(r("https://academictorrents.com/collection/nasa-datasets"), "academic/nasa-datasets")
+        self.assertEqual(r(" academictorrents.com/collection/space-data--image-archives.csv?x=1 "), "academic/space-data--image-archives")
+        self.assertEqual(r("https://sciop.net/datasets/noaa-another/"), "noaa-another")
+        for wrong in ("", "nasa", "https://other.com/collection/x", "https://academictorrents.com.other.com/collection/x",
+                      "https://academictorrents.com/collection/../login.php", "file:///etc/passwd"):
+            self.assertRaises(ConfigError, r, wrong)
+
+    def test_catalog_and_add(self):
+        self.addCleanup(setattr, sites, "SITES", sites.SITES)
+        sites.SITES = ()
+        originals = academic.catalog, academic.fetch_collection
+        self.addCleanup(lambda: (setattr(academic, "catalog", originals[0]), setattr(academic, "fetch_collection", originals[1])))
+        academic.catalog = lambda: [{"slug": "academic/x", "title": "X", "description": "probe", "torrent": 2}]
+        requested = []
+
+        def fetch_collection(slug):
+            requested.append(slug)
+            if slug == "academic/absent":
+                raise academic.Gone("x")
+            return [up("a", 1, 2), up("b", 9, 3)]
+        academic.fetch_collection = fetch_collection
+        self.ready_with(up("c", 2, 4))
+        for i in range(4):
+            self.brain.sources.update_catalog(T0 + i)
+        self.assertEqual(requested, ["academic/x"])
+        self.change("add_source", link="https://academictorrents.com/collection/new_section")
+        self.assertRaises(ConfigError, self.change, "add_source", link="https://academictorrents.com/collection/absent")
+        entries = {f["id"]: (f["rare"], f["rare_gb"], f["enabled"]) for f in self.brain.sources.listing(self.brain.conf)}
+        self.assertEqual(entries, {COLL: (1, 4.0, True), "academic/x": (1, 2.0, False), "academic/new_section": (1, 2.0, True)})
+
+    def test_reads_the_catalog_page(self):
+        row = ('<tr><td><a href="/collection/nasa"><b>Data &amp; NASA</b></a><div class="coll-descr">Mars <b>and</b> Moon</div></td>'
+               "<td>2020-09-04</td><td>13</td><td>215.82GB</td></tr>")
+        original = academic._fetch
+        self.addCleanup(setattr, academic, "_fetch", original)
+        academic._fetch = lambda url: row
+        self.assertEqual(academic.catalog(), [{"slug": "academic/nasa", "title": "Data & NASA", "description": "Mars and Moon", "torrent": 13}])
+        academic._fetch = lambda url: "<html>"
+        self.assertRaises(academic.AcademicError, academic.catalog)
+
+
+class FakeTracker:
+    """A UDP tracker that answers with the copies written in numbers."""
+    def __init__(self, probe, numbers, partial=False):
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.s.bind(("127.0.0.1", 0))
+        self.port, self.numbers, self.partial = self.s.getsockname()[1], numbers, partial
+        threading.Thread(target=self.run, daemon=True).start()
+        probe.addCleanup(self.s.close)
+
+    def run(self):
+        while True:
+            try:
+                d, sender = self.s.recvfrom(4096)
+            except OSError:
+                return
+            _, action, code = struct.unpack(">QII", d[:16])
+            r = struct.pack(">II", action, code)
+            if action == 0:
+                r += struct.pack(">Q", 99)
+            else:
+                hh = [d[i:i + 20].hex() for i in range(16, len(d), 20)]
+                r += b"".join(struct.pack(">III", *self.numbers.get(h, (0, 0, 0))) for h in hh[:1 if self.partial else None])
+            self.s.sendto(r, sender)
+
+
+class FourSites(Base):
+    H = ["%040x" % n for n in range(1, 101)]
+
+    def test_tracker(self):
+        t = FakeTracker(self, {self.H[0]: (2, 9, 5), self.H[99]: (7, 0, 1)})
+        r = tracker.copies("127.0.0.1", t.port, self.H, 2)  # more than 70: two requests
+        self.assertEqual((len(r), r[self.H[0]], r[self.H[99]], r[self.H[1]]), (100, (2, 5), (7, 1), (0, 0)))
+        broken = FakeTracker(self, {}, partial=True)
+        self.assertRaises(OSError, tracker.copies, "127.0.0.1", broken.port, self.H[:3], 2)
+
+    def respond(self, pages):
+        """In place of the network. The keys are pieces of an address."""
+        asked = []
+
+        def read(url, maximum=0):
+            asked.append(url)
+            for k, v in pages.items():
+                if url.endswith(k):
+                    return v if isinstance(v, bytes) else v.encode()
+            raise sites.SiteError("not there")
+        for module, name, new in ((sites, "_read", read), (sites, "DELAY", 0)):
+            self.addCleanup(setattr, module, name, getattr(module, name))
+            setattr(module, name, new)
+        return asked
+
+    def copies(self, numbers):
+        self.addCleanup(setattr, tracker, "copies", tracker.copies)
+        tracker.copies = lambda host, port, hh: {h: numbers.get(h, (0, 0)) for h in hh}
+
+    def test_arch(self):
+        row = (f'<tr><td><a href="magnet:?xt=urn:btih:{self.H[0]}&amp;dn=archlinux-2016.06.01-x86_64.iso"></a></td><td>2016-06-01</td>'
+               '<td><a href="/releng/releases/2016.06.01/">2016.06.01</a></td><td>4.5</td><td>No</td><td>1.5\xa0GB</td></tr>')
+        self.respond({"/releases/": "<table>" + row})
+        self.copies({self.H[0]: (2, 1)})
+        v = sites.of("arch/versions").fetch_collection(self.brain.store, "arch/versions", T0)
+        self.assertEqual([(x["hash"], x["name"], x["size"], x["seeders"], x["waiting"]) for x in v],
+                         [(self.H[0], "archlinux-2016.06.01-x86_64.iso", int(1.5 * 2**30), 2, 1)])
+        self.assertEqual(sites.of("arch/versions").file(v[0]), "https://archlinux.org/releng/releases/2016.06.01/torrent/")
+
+    def test_lichess_opens_each_file_only_once(self):
+        import hashlib
+        info = b"d6:lengthi42e4:name1:xe"
+        asked = self.respond({"lichess.org/": '<a href="atomic/a_1.pgn.zst.torrent"><a href="horde/b.pgn.zst.torrent">',
+                              "a_1.pgn.zst.torrent": b"d8:announce3:udp4:info" + info + b"8:url-list1:ue"})
+        self.copies({})
+        s, r = sites.of("lichess/atomic"), "lichess/atomic"
+        v = s.fetch_collection(self.brain.store, r, T0)
+        self.assertEqual([(x["hash"], x["size"], x["name"]) for x in v], [(hashlib.sha1(info).hexdigest(), 42, "a_1")])
+        self.assertEqual(len(asked), 2)
+        s.fetch_collection(self.brain.store, r, T0 + DAY)
+        self.assertEqual(len(asked), 2)  # list already stored
+        s.fetch_collection(self.brain.store, r, T0 + 8 * DAY)
+        self.assertEqual(len(asked), 3)  # the list was read again, not the file
+        self.assertEqual(len(s.groups()), 2)
+
+    def test_openface_filters(self):
+        good = {"repo_id": "x/y", "repo_type": "model", "license": "mit", "infohash_v1": self.H[0], "infohash_v2": "a" * 64,
+                "total_size_bytes": 5, "tags": [], "security": {"has_pickle_files": False}}
+        bad = [{"license": "other"}, {"repo_id": "x/y-Uncensored"}, {"security": {"has_pickle_files": True}},
+               {"repo_type": "dataset"}, {"infohash_v1": None}, {"infohash_v2": "../x"}]
+        rows = [json.dumps({"manifest": {**good, **c}}).encode() for c in [{}, *bad]]
+
+        class R(list):
+            __enter__, __exit__ = lambda s: s, lambda s, *a: None
+        self.addCleanup(setattr, sites, "_open", sites._open)
+        sites._open = lambda url: R(rows)
+        self.assertEqual(sites.OpenFace().listing("models", {}), [(self.H[0], "a" * 64, "x/y", 5)])
+
+    def test_linuxtracker_pages_and_outside_copies(self):
+        def row(h, copies):
+            return (f'<tr>\n<td><a class="torrent-name" href="/torrents/{h}/">One &amp; two</a></td><td>X</td><td>today</td>'
+                    f"<td>7.5 GB</td><td><strong>{copies}</strong></td><td><strong>1</strong><small>+2 ext</small></td></tr>")
+        asked = self.respond({"category=5&page=1": "<table>" + row(self.H[0], "1</strong><small>+1 ext</small><strong>") + "?category=5&page=2",
+                              "category=5&page=2": "<table>" + row(self.H[1], "0")})
+        v = sites.of("linuxtracker/5").fetch_collection(self.brain.store, "linuxtracker/5", T0)
+        self.assertEqual([(x["hash"], x["seeders"], x["waiting"], x["name"]) for x in v],
+                         [(self.H[0], 2, 3, "One & two"), (self.H[1], 0, 3, "One & two")])
+        self.assertEqual(len(asked), 2)
+        self.assertRaises(sites.SiteError, sites.of("linuxtracker/x").fetch_collection, self.brain.store, "linuxtracker/../x", T0)
+
+    def test_wikimedia_only_hash_and_size(self):
+        import base64
+        b32 = base64.b32encode(bytes.fromhex(self.H[1])).decode()
+        entry = lambda text, link: f'<li>{text} (<a href="{link}">magnet</a>)</li>'
+        self.respond({"Data_dump_torrents":
+                      entry("enwiki-20200401-pages.xml.bz2 (16.72 GiB)", f"magnet:?xt=urn:btih:{self.H[0]}&amp;dn=enwiki-20200401&amp;tr=udp%3a%2f%2f192.168.1.1%3a80")
+                      + entry("frwiki-20250601-pages.xml.bz2 (6.40 Go --&gt; 30 Go)", f"magnet:?xt=urn:btih:{b32}")
+                      + entry("no size", f"magnet:?xt=urn:btih:{self.H[2]}&amp;dn=x")})
+        self.copies({self.H[0]: (1, 0)})
+        s = sites.of("wikimedia/copies")
+        v = s.fetch_collection(self.brain.store, "wikimedia/copies", T0)
+        self.assertEqual({x["hash"]: (x["name"], x["size"], x["seeders"]) for x in v},
+                         {self.H[0]: ("enwiki-20200401", int(16.72 * 2**30), 1),
+                          self.H[1]: ("frwiki-20250601-pages.xml.bz2", int(6.4 * 2**30), 0)})
+        # The trackers written on the page do not get through: anyone can edit it.
+        magnet = fetch_torrent({"hash": self.H[0], "short": self.H[0], "collection": "wikimedia/copies"})
+        self.assertTrue(magnet.startswith("magnet:?xt=urn:btih:" + self.H[0]))
+        self.assertNotIn("192.168", magnet)
+        self.respond({"Data_dump_torrents": "<p>empty</p>"})
+        self.assertRaises(sites.SiteError, s.listing, "copies", {})
+
+    def test_magnet_larger_than_expected(self):
+        self.brain.store.save_reading(T0, [up(h, 1, gb=10, collection=r) for h, r in
+                                           (("a", "wikimedia/copies"), ("b", "wikimedia/copies"), ("c", COLL))], [])
+        for h in "abc":
+            self.brain.store.write("INSERT INTO choices(hash,state,since) VALUES(?,'kept',?)", h, T0)
+        self.m.inside = {"a": {"missing": None, "uploaded": 0, "total": 0},
+                         "b": {"missing": 11 * GB, "uploaded": 0, "total": int(10.7 * GB)},
+                         "c": {"missing": 5 * GB, "uploaded": 0, "total": 20 * GB}}
+        self.brain.tick(T0 + 60)
+        a = next(s for s in self.brain.store.choices("kept") if s["hash"] == "a")
+        self.assertEqual((a["missing"], a["completed"]), (10 * GB, None))  # not known yet: it is not complete
+        self.m.inside["a"] = {"missing": 90 * GB, "uploaded": 0, "total": 90 * GB}
+        self.brain.tick(T0 + 120)
+        self.assertEqual(self.m.removed, ["a"])
+        self.assertEqual([s["hash"] for s in self.brain.store.choices("given_up")], ["a"])
+
+    def test_one_site_down_does_not_stop_the_others(self):
+        self.respond({"category=5&page=1": "<table>"})
+        entries, collections, errors = sites.read(self.brain.store, {"arch/versions", "linuxtracker/5", COLL, "academic/x"}, T0)
+        self.assertEqual((entries, [r["slug"] for r in collections], len(errors)), ([], ["linuxtracker/5"], 1))
+
+    def test_from_catalog_to_proposal(self):
+        self.addCleanup(setattr, sites, "read", sites.read)
+        self.brain.store.write("INSERT INTO catalog(slug,title,description,read_at) VALUES('arch/versions','Arch','',1)")
+        self.assertIn("a day", self.brain.change_sources("source", {"id": "arch/versions", "enabled": "yes"}, T0))
+        sites.read = lambda a, approved, now: ([up(self.H[0], 1, collection="arch/versions")]
+                                               if "arch/versions" in approved else [], [], ["Arch: probe"])
+        for i in range(5):
+            self.brain.reading_done(T0 + i * 6 * HOUR, *lastcopy.with_sites(self.brain, [up("a", 1)], [], T0))
+        s = state.build(self.brain, T0 + 24 * HOUR)
+        self.assertEqual({v["id"]: v["source"] for v in s["suggested"]}, {"a": "SciOp", self.H[0]: "Arch Linux"})
+        self.assertIn("Arch: probe", s["error"])
+        entry = next(f for f in self.brain.sources.listing(self.brain.conf) if f["id"] == "arch/versions")
+        self.assertEqual((entry["site"], entry["enabled"]), ("Arch Linux", True))
+
+
+class TopicsTest(Base):
+    def test_description_as_plain_text(self):
+        self.assertEqual(sciop.plain_text("## Source\n\n**All** the [data](https://x.y/z) of `a_b`\n- one"), "Source All the data of a_b one")
+        self.assertEqual(sciop.plain_text(None), "")
+
+    def test_words(self):
+        self.assertEqual(topics.of("NOAA Weather Data SciOp"), ["climate"])
+        self.assertEqual(topics.of("Natural Language Processing Datasets"), ["ai"])
+        self.assertEqual(topics.of("Presidio Trust", "national-parks"), ["climate"])  # the description only if needed
+        self.assertEqual(topics.of("Misc"), [])
+        ids = [a["id"] for a in topics.TOPICS]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_in_the_list(self):
+        self.brain.store.write("INSERT INTO catalog(slug,title,description,read_at) VALUES('linuxtracker/7','Debian','',1),"
+                               "('academic/a b','Misc','',1)")
+        self.brain.reading_done(T0, [up("a", 1), up("b", 1, collection="x")], [
+            {"slug": COLL, "title": "Chronicling America", "threat": "", "source_online": True, "description": "Newspapers", "tags": "history gov"},
+            {"slug": "x", "title": "X", "threat": "", "source_online": True, "tags": "video sensitive-material"}])
+        f = {x["id"]: x for x in self.brain.sources.listing(self.brain.conf)}
+        self.assertEqual((f[COLL]["topics"], f[COLL]["description"], f[COLL]["link"], f[COLL]["sensitive"]),
+                         (["history"], "Newspapers", "https://sciop.net/datasets/" + COLL, False))
+        self.assertEqual((f["x"]["topics"], f["x"]["sensitive"]), (["media"], True))
+        self.assertEqual((f["linuxtracker/7"]["topics"], f["linuxtracker/7"]["link"]),
+                         (["systems"], "https://linuxtracker.org/torrents/?q=&category=7"))
+        self.assertEqual((f["academic/a b"]["topics"], f["academic/a b"]["link"]),
+                         ([], "https://academictorrents.com/collection/a%20b"))
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_adoption(self):
+        f = lambda id, topic, rare, gb, torrent=10, **k: {"id": id, "name": id, "topics": [topic] if topic else [], "rare": rare, "rare_gb": gb,
+                                                          "torrent": torrent, "enabled": False, "blocked": False, "sensitive": False, **k}
+        sources = [f("little", "climate", 1, 5), f("lots", "climate", 9, 90), f("huge", "climate", 1, 5000, 1), f("art", "history", 5, 20),
+                   f("sad", "history", 10, 1, sensitive=True), f("no", "history", 10, 1, blocked=True), f("whatever", None, 10, 1),
+                   f("unknown", "climate", None, None), f("mine", "climate", 10, 1, enabled=True)]
+        def probe(**r):
+            js = f"console.log(JSON.stringify(require('{HERE}/adopt.js').choose({json.dumps(sources)},{json.dumps(r)}).map(f=>[f.id,f.fit])))"
+            return json.loads(subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout)
+        # One per topic, then the others; the one already on comes last.
+        self.assertEqual(probe(themes=[], space=50, mode="risk"), [["lots", 5], ["art", 5], ["little", 1]])
+        self.assertEqual(probe(themes=["climate"], space=50, mode="whole"), [["little", 1], ["mine", 10]])
+        self.assertEqual(probe(themes=["history"], space=1, mode="whole"), [])
+
+
+class Connections(Base):
+    def test_history_keeps_the_hourly_maximum_and_expires(self):
+        now = self.keep() // HOUR * HOUR + 10 * HOUR
+        for minutes, n in ((0, 0), (5, 3), (10, 1), (60, 2)):
+            self.m.inside["a"]["peer"] = n
+            self.brain.tick(now + minutes * 60)
+        s = state.build(self.brain, now + 61 * 60)["kept"][0]
+        self.assertEqual(s["peer"], 2)
+        self.assertEqual(s["peer_history"][-2:], [[now, 3], [now + HOUR, 2]])
+        self.assertEqual(len(s["network_history"]), 5)
+        self.assertEqual(s["network_history"][0][1:], [2, 0])
+        self.brain.tick(now + 91 * DAY)
+        self.assertEqual(self.brain.store.one("SELECT COUNT(*) n FROM connections")["n"], 1)
+
+    def test_engine_off_does_not_record_zero(self):
+        now = self.keep()
+        before = self.brain.store.one("SELECT COUNT(*) n FROM connections")["n"]
+        self.m.up = False
+        self.brain.tick(now + 300)
+        self.assertEqual(self.brain.store.one("SELECT COUNT(*) n FROM connections")["n"], before)
+
+
+class HistoryBackup(Base):
+    def test_backup_keeps_seven_and_can_be_read_back(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = Store(d + "/lastcopy.db")
+            self.addCleanup(a.db.close)
+            a.save_reading(T0, [up("a", 1)], [])
+            self.assertIsNone(backup.latest(d))
+            for g in range(1, 10):
+                backup.make_backup(d + "/lastcopy.db", d, f"2026-12-{g:02}")
+            self.assertEqual(backup.backups(d), [f"lastcopy-2026-12-{g:02}.db" for g in range(3, 10)])
+            self.assertIsNotNone(backup.latest(d))
+            b = Store(d + "/lastcopy-2026-12-09.db")
+            self.addCleanup(b.db.close)
+            self.assertEqual([t["hash"] for t in b.current()], ["a"])
+
+    def test_damaged_original_does_not_touch_good_backups(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("/lastcopy.db", "/lastcopy-2026-12-01.db"):
+                with open(d + name, "wb") as f:
+                    f.write(b"this is not a database" * 500)
+            self.assertRaises(sqlite3.DatabaseError, backup.make_backup, d + "/lastcopy.db", d, "2026-12-02")
+            self.assertEqual(backup.backups(d), ["lastcopy-2026-12-01.db"])
+
+    def test_alerts_if_missing_for_three_days(self):
+        now = self.readings([up("a", 9)])
+        phrase = "Lastcopy: the history has not been backed up for three days"
+        self.brain.tick(now + 2 * DAY)
+        self.assertNotIn(phrase, self.alerts)
+        self.brain.tick(now + 4 * DAY)
+        self.brain.tick(now + 5 * DAY)
+        self.assertEqual(self.alerts.count(phrase), 1)
+        self.brain.last_backup = lambda: now + 5 * DAY
+        self.assertFalse(self.brain.lacks_backup(now + 6 * DAY))
+
+
+class DamagedFiles(Base):
+    def setUp(self):
+        super().setUp()
+        self.now = self.readings(*[[up("a", 1), up("b", 1)]] * 5)
+        for h in "ab":
+            self.brain.command("approve", h, self.now)
+        self.brain.tick(self.now)
+        for t in self.m.inside.values():
+            t["missing"] = 0
+        self.brain.tick(self.now + 300)
+        self.m.verified = []
+        self.brain.defaults = replace(self.brain.defaults, night_from=0, night_to=24)  # always night, except where needed
+
+    def test_starts_only_at_night(self):
+        self.brain.defaults = replace(self.brain.defaults, night_from=3, night_to=6)
+        day = time.mktime(time.localtime(self.now + 3 * DAY)[:3] + (0, 0, 0, 0, 0, -1))
+        for now in (0, 2.9, 6, 12, 23):
+            self.brain.tick(day + now * HOUR)
+        self.assertEqual(self.m.verified, [])
+        self.brain.tick(day + DAY + 3 * HOUR)
+        self.assertEqual(self.m.verified, ["a"])
+
+    def entry(self, h, now):
+        return next(t for t in state.build(self.brain, now)["kept"] if t["id"] == h)
+
+    def test_the_first_time_is_the_day_after(self):
+        """After a power cut an archive that has just finished can look complete without being so."""
+        self.brain.tick(self.now + DAY)
+        self.assertEqual(self.m.verified, [])
+        self.brain.tick(self.now + 300 + DAY)
+        self.assertEqual(self.m.verified, ["a"])
+
+    def test_one_at_a_time_every_thirty_days(self):
+        self.brain.store.write("UPDATE choices SET verified_at=completed")
+        later = self.now + 300 + 30 * DAY
+        self.brain.tick(later - 600)
+        self.assertEqual(self.m.verified, [])
+        for i in range(3):
+            self.brain.tick(later + i * 300)
+        self.assertEqual(self.m.verified, ["a"])
+        self.assertTrue(self.entry("a", later)["verifying"])
+        self.m.inside["a"]["verifying"] = False
+        self.brain.tick(later + 900)
+        self.assertEqual((bool(self.entry("a", later)["verified_at"]), self.entry("a", later)["damaged"]), (True, None))
+        self.brain.tick(later + 1200)
+        self.assertEqual(self.m.verified, ["a", "b"])
+        self.m.inside["b"]["verifying"] = False
+        self.brain.tick(later + 1500)
+        self.brain.tick(later + 1800)
+        self.assertEqual(self.m.verified, ["a", "b"])
+
+    def test_damage_alerts_and_deletes_nothing(self):
+        later = self.now + 300 + 30 * DAY
+        self.alerts.clear()
+        self.brain.tick(later)
+        self.m.inside["a"].update(missing=GB // 2)
+        self.brain.tick(later + 300)  # it is still verifying: it does not count
+        self.assertEqual(self.brain.store.choices("kept")[0]["missing"], 0)
+        self.m.inside["a"].update(verifying=False)
+        self.brain.tick(later + 600)
+        self.brain.tick(later + 900)
+        phrase = "Lastcopy: I found damaged files, downloading them again"
+        self.assertEqual((self.alerts.count(phrase), bool(self.entry("a", later)["damaged"])), (1, True))
+        for i in range(8 * 24):  # nobody gives them back: it waits, it does not give up
+            self.brain.tick(later + 1200 + i * HOUR)
+        self.assertEqual((self.m.removed, self.chosen("kept")), ([], ["a", "b"]))
+
+    def test_interrupted_by_a_pause_does_not_count(self):
+        later = self.now + 300 + 30 * DAY
+        for stop, start in (("pause", "resume"), ("stop", "start")):
+            self.brain.tick(later)
+            self.assertEqual(self.m.verified[-1], "a")
+            self.brain.command(stop, "a", later + 60)
+            self.m.inside["a"]["verifying"] = False  # when Transmission stops, it stops verifying
+            self.brain.tick(later + 300)
+            self.brain.command(start, "a", later + 400)
+            self.assertIsNone(self.entry("a", later)["verified_at"])
+            self.m.inside["b"]["verifying"] = False
+            self.brain.store.write("UPDATE choices SET verifying=NULL")
+            self.m.inside["a"]["verifying"] = False
+            later += 600
+
+    def test_never_when_paused_or_off(self):
+        self.brain.sources.save_preferences({"verify_days": "0"})
+        self.brain.tick(self.now + 90 * DAY)
+        self.brain.sources.save_preferences({"verify_days": "30"})
+        self.brain.store.set_note("paused", "yes")
+        self.brain.tick(self.now + 91 * DAY)
+        self.assertEqual(self.m.verified, [])
+
+
+class Lost(Base):
+    """After a power cut Transmission can forget a torrent added a short while ago."""
+    def setUp(self):
+        super().setUp()
+        self.now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", self.now)
+        self.brain.tick(self.now)
+        self.m.inside.clear()
+        self.added = []
+        self.m.add = lambda s: (self.added.append(s["hash"]), self.m.inside.update({s["hash"]: {"missing": 0, "uploaded": 0}}))
+
+    def test_adds_it_again_once(self):
+        self.brain.tick(self.now + 300)
+        self.brain.tick(self.now + 600)
+        self.assertEqual(self.added, ["a"])
+        self.assertEqual(self.brain.store.choices("kept")[0]["hash"], "a")
+
+    def test_stopped_is_not_added_again(self):
+        self.brain.store.write("UPDATE choices SET paused=1")
+        self.brain.tick(self.now + 300)
+        self.assertEqual(self.added, [])
+
+    def test_if_the_site_does_not_answer_tries_again_after_an_hour(self):
+        def down(s):
+            self.added.append(s["hash"])
+            raise EngineError("site down")
+        self.m.add = down
+        for minutes in (5, 10, 60, 66):
+            self.brain.tick(self.now + minutes * 60)
+        self.assertEqual(self.added, ["a", "a"])
+
+
+def js_phrases(text):
+    """The keys of every T`...`, nested ones too, and of every pl(n, one, many)."""
+    def read(i):  # i is right after the backtick
+        k, n = "", 0
+        while text[i] != "`":
+            if text.startswith("${", i):
+                k, n, i, depth = k + "{%d}" % n, n + 1, i + 2, 1
+                while depth:
+                    if text[i] == "`":
+                        i = read(i + 1)[1]
+                    depth += (text[i] == "{") - (text[i] == "}")
+                    i += 1
+            else:
+                k, i = k + text[i], i + 1
+        return k, i + 1 if text[i + 1:i + 2] == "`" else i
+    keys = {read(m.end())[0] for m in re.finditer(r"\bT`", text)}
+    return keys | {f"{a}|{b}" for a, b in re.findall(r"pl\([^;]*?, '([^']+)', '([^']+)'\)", text)}
+
+
+class Translations(Base):
+    def source_text(self, name):
+        with open(f"{HERE}/{name}", encoding="utf-8") as f:
+            return f.read()
+
+    def html_phrases(self, name):
+        found = set()
+
+        class Reader(html.parser.HTMLParser):
+            silent = False
+
+            def handle_starttag(self, tag, attrs):
+                self.silent = tag in ("style", "script") or (tag == "option" and dict(attrs).get("value") in LANGUAGES)
+                found.update(v for k, v in attrs if k in ("aria-label", "placeholder"))
+
+            def handle_data(self, d):
+                if not self.silent:
+                    found.add(d.strip())
+        Reader().feed(self.source_text(name))
+        return {f for f in found if re.search("[a-z]", f) and f != "Lastcopy"}
+
+    def server_phrases(self):
+        """Those that reach the page or the phone, read from the code."""
+        def texts(node):
+            if isinstance(node, ast.JoinedStr):
+                n = iter(range(9))
+                return ["".join(p.value if isinstance(p, ast.Constant) else "{%d}" % next(n) for p in node.values)]
+            if isinstance(node, ast.Constant):
+                return [node.value] if isinstance(node.value, str) else []
+            if isinstance(node, ast.IfExp):
+                return texts(node.body) + texts(node.orelse)
+            return []
+        found = set()
+        for name, functions in (("sources.py", None), ("brain.py", None), ("config.py", None), ("prepare.py", None), ("account.py", None), ("lastcopy.py", None)):
+            for f in ast.walk(ast.parse(self.source_text(name))):
+                if not isinstance(f, ast.FunctionDef) or (functions and f.name not in functions):
+                    continue
+                for n in ast.walk(f):
+                    if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) in ("ConfigError", "ValueError", "_once", "_alert", "say"):
+                        found.update(texts(n.args[0 if getattr(n.func, "id", "") == "say" else -1]))
+                    elif isinstance(n, (ast.Return, ast.Assign)) and n.value and f.name in ("command", "change_sources", "save_settings"):
+                        found.update(texts(n.value))
+        # The groups of the sites: (name, title, description). Titles that come from the site are variables, not text.
+        for n in ast.walk(ast.parse(self.source_text("sites.py"))):
+            if isinstance(n, ast.Tuple) and len(n.elts) == 3 and isinstance(n.elts[2], ast.Constant) and " " in str(n.elts[2].value):
+                found.update(texts(n.elts[1]) + texts(n.elts[2]))
+        return {f for f in found if len(f) > 4}
+
+    def test_no_sentence_without_translation(self):
+        used_phrases = {k for f in ("page.js", "adopt.js") for k in js_phrases(self.source_text(f))}
+        used_phrases |= self.html_phrases("page.html") | self.html_phrases("adopt.html") | self.server_phrases()
+        used_phrases |= {a["name"] for a in TOPICS} | set(CONF.names.values())
+        self.assertGreater(len(used_phrases), 300)  # if it finds none, it is the test that is broken
+        self.assertEqual(sorted(used_phrases - set(PHRASES)), [])
+
+    def test_every_translation_keeps_values_and_forms(self):
+        for k, v in PHRASES.items():
+            with self.subTest(k):
+                self.assertEqual(len(v), len(LANGUAGES) - 1)
+                self.assertTrue(all(x.strip() for x in v))
+                if "|" in k:
+                    self.assertEqual([x.count("|") for x in v], [1, 0, 2])
+                for x in v:
+                    self.assertEqual(sorted(re.findall(r"\{\d\}", x)), sorted(re.findall(r"\{\d\}", k)))
+
+    def test_alerts_in_the_chosen_language(self):
+        self.assertEqual(self.brain.sources.preferences()["language"], "en")
+        self.brain.sources.save_preferences({"language": "ru"})
+        self.brain._once("probe", True, "Lastcopy: there is a choice to look at")
+        self.assertEqual(self.alerts[-1], "Lastcopy: нужно ваше решение")
+        self.brain.sources.reset_preferences()
+        self.assertEqual(self.brain.sources.preferences()["language"], "ru")
+        with self.assertRaises(ConfigError):
+            self.brain.sources.save_preferences({"language": "xx"})
+
+    def test_terminal_in_italian_or_english(self):
+        fault = "lastcopy.conf, [home]: ports go from 1024 to 65535. Correct it and run install.sh again"
+        italian = "lastcopy.conf, [home]: le porte vanno da 1024 a 65535. Correggi e rilancia install.sh"
+        for environment, expected in (({"LANG": "it_IT.UTF-8"}, italian), ({"LANG": "it_IT.UTF-8", "LC_ALL": "C"}, fault), ({"LANG": "en_GB.UTF-8"}, fault), ({}, fault)):
+            with self.subTest(environment), unittest.mock.patch.dict(os.environ, environment, clear=True):
+                self.assertEqual(languages.error(fault), expected)
+        with unittest.mock.patch.dict(os.environ, {"LANG": "it_IT.UTF-8"}, clear=True):
+            self.assertEqual(languages.error("lastcopy.conf: night_from is missing or not valid"), "lastcopy.conf: night_from manca o non è valido")
+            self.assertEqual(languages.error("never seen"), "never seen")
+        # In the scripts every message has both languages: say "English" "Italian"
+        for name in ("install.sh", "update.sh", "uninstall.sh"):
+            for m in re.finditer(r'\bsay ("[^"]*")(.?)', self.source_text(name)):
+                self.assertEqual(m[2], " ", f"{name}: {m[1]}")
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_plurals_and_server_sentences(self):
+        def probe(language, js):
+            fake = ("Object.defineProperty(globalThis,'navigator',{value:{languages:['%s-XX']},configurable:true});"
+                    "globalThis.localStorage={getItem:()=>null};" % language)
+            code = fake + "const PHRASES=" + json.dumps(PHRASES) + ";" + self.source_text("language.js").replace("\ntranslatePage();", "") + f";console.log({js})"
+            return subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout.strip()
+        days = "[1,2,5,21].map(n=>pl(n,'day','days')).join()"
+        self.assertEqual(probe("it", days), "1 giorno,2 giorni,5 giorni,21 giorni")
+        self.assertEqual(probe("en", days), "1 day,2 days,5 days,21 days")
+        self.assertEqual(probe("ru", days), "1 день,2 дня,5 дней,21 день")
+        self.assertEqual(probe("zh", days), "1 天,2 天,5 天,21 天")
+        self.assertEqual(probe("de", "language"), "en")
+        self.assertEqual(probe("it", "translateServer('Not saved: enter a whole number between 3 and 50')"), "Non salvato: scrivi un numero intero tra 3 e 50")
+        self.assertEqual(probe("it", "translateServer(\"Not saved: Lastcopy's space must be a whole number of GB, greater than zero\")"),
+                         "Non salvato: lo spazio di Lastcopy deve essere un numero intero di GB, maggiore di zero")
+        source = json.dumps({"name": "Chess games, antichess", "title": "A title from the site", "description": None})
+        self.assertEqual(json.loads(probe("it", f"JSON.stringify(translated({source}))")),
+                         {"name": "Partite di scacchi, antichess", "title": "A title from the site", "description": None})
+        self.assertEqual(probe("it", "translateServer('sentence never seen')"), "sentence never seen")
+
+
+class ByChance(Base):
+    """Many identical Lastcopy installations must not all do the same thing at the same time."""
+
+    def several(self, n, **conf):
+        born = [self.new(FakeEngine(), replace(CONF, **conf)) for _ in range(n)]
+        for brain in born:
+            del brain.chance  # the real one comes back
+        return born
+
+    def test_chance_stays_the_same_but_differs_in_every_installation(self):
+        a, b = self.several(2)
+        self.assertEqual(a.chance("x"), a.chance("x"))
+        self.assertNotEqual(a.chance("x"), b.chance("x"))
+        reborn = Brain(a.store, a.engine, a._alert, a._space, a.defaults)  # after a restart
+        self.assertEqual(a.chance("x"), reborn.chance("x"))
+        self.assertTrue(all(0 <= a.chance(i) < 1 for i in range(1000)))
+
+    def test_they_choose_different_archives_but_single_copies_first(self):
+        tick = [up(f"u{i}", 1, 40, waiting=i % 5) for i in range(20)] + [up(f"d{i}", 2, 1, waiting=90) for i in range(5)]
+        taken = []
+        for brain in self.several(20):
+            self.readings(*[tick] * 5, brain=brain)
+            chosen = [s["hash"] for s in sorted(brain.store.choices("proposed"), key=lambda s: s["position"])]
+            self.assertTrue(all(h[0] == "u" for h in chosen[:5]), chosen)
+            taken += chosen[:5]
+        self.assertGreater(len(set(taken)), 14)  # without chance they would always be the same 5
+
+    def test_the_most_awaited_comes_first_more_often(self):
+        items = [up("lots", 1, waiting=9), up("little", 1, waiting=0)]
+        firsts = [rank(items, "rare", brain.chance)[0]["hash"] for brain in self.several(200)]
+        self.assertTrue(150 < firsts.count("lots") < 200, firsts.count("lots"))  # 182 on average
+
+    def test_they_do_not_all_release_together(self):
+        born = self.several(20, automatic=True)
+        for brain in born:
+            self.readings(*[[up("a", 1)]] * 5, brain=brain)
+            brain.command("approve", "a", T0 + 24 * HOUR)
+            brain.tick(T0 + 24 * HOUR)
+            brain.engine.inside["a"]["missing"] = 0
+        minimum, before, together = 20, 20, 0
+        for i in range(5, 5 + 60 * 4):
+            now, remaining = T0 + i * 6 * HOUR, sum("a" in brain.engine.inside for brain in born)
+            minimum, together, before = min(minimum, remaining), max(together, before - remaining), remaining
+            for brain in born:
+                brain.engine.seen = [remaining, remaining]
+                brain.reading_done(now, [up("a", remaining)], [])
+                brain.tick(now)
+        self.assertLess(minimum, 20)   # some make room
+        self.assertGreaterEqual(minimum, 4)
+        self.assertLess(together, 8)   # without chance all 20 leave at the same tick
+
+    def test_readings_shift_and_failures_wait_longer_and_longer(self):
+        upcoming = {round(brain.next_reading() - T0) for brain in self.several(10) if self.readings([], brain=brain)}
+        self.assertGreater(len(upcoming), 5)
+        self.assertTrue(all(6 * HOUR <= p < 6.5 * HOUR for p in upcoming))
+        expected = []
+        for _ in range(5):
+            self.brain.reading_failed(T0, "down")
+            expected.append((float(self.brain.store.note("retry_after")) - T0) / HOUR)
+        self.assertEqual(expected, [0.5, 1, 2, 3, 3])
+        self.readings([])
+        self.brain.reading_failed(T0, "down")
+        self.assertEqual(float(self.brain.store.note("retry_after")) - T0, 0.5 * HOUR)
+
+
+class FromOutside(Base):
+    def setUp(self):
+        super().setUp()
+        self.m.vpn = ""
+
+    def test_with_vpn_it_starts_off(self):
+        is_on = lambda: state.build(self.brain, T0)["preferences"]["check_port"]
+        self.assertTrue(is_on())
+        self.m.vpn = "wg-vpn"
+        self.assertEqual((is_on(), self.port(T0), getattr(self.m, "checks", 0)), (False, None, 0))
+        self.brain.sources.save_preferences({"check_port": "yes"})
+        self.assertEqual((is_on(), self.port(T0)["ipv6"], self.m.checks), (True, True, 1))
+        self.brain.sources.save_preferences({"check_port": "no"})
+        self.assertIsNone(self.port(T0 + DAY))
+
+    def port(self, now):
+        self.brain.check_port(now)
+        return state.build(self.brain, now)["from_outside"]
+
+    def test_twice_a_day_and_sooner_if_unknown(self):
+        self.assertIsNone(state.build(self.brain, T0)["from_outside"])
+        self.assertEqual({k: v for k, v in self.port(T0).items() if k != "when"}, self.m.from_outside)
+        self.port(T0 + 11 * HOUR)
+        self.assertEqual(self.m.checks, 1)
+        self.m.from_outside = {"port": 51414, "ipv4": None, "ipv6": None}
+        self.port(T0 + 12 * HOUR)
+        self.port(T0 + 13 * HOUR)
+        self.assertEqual(self.m.checks, 3)
+
+    def test_engine_off_or_paused(self):
+        self.m.reachable = lambda: (_ for _ in ()).throw(EngineError("down"))
+        self.assertIsNone(self.port(T0))
+        self.brain.engine = NoVPN()
+        self.assertIsNone(self.port(T0 + DAY))
+
+
+class Names(Base):
+    def test_readable(self):
+        for file, parts, expected in (
+                ("fu_jennings_ver01", ["fu-jennings-ver01"], "Jennings"), ("az_darkruby_ver02-PROPER", [], "Darkruby"),
+                ("ex1906", None, "EX1906"), ("treesearch_pdfs", [], "Treesearch pdfs"), ("x", [None], "X"),
+                ("visibleproofs", ["forensic-views-of-the-body"], "Forensic views of the body")):
+            with self.subTest(file):
+                self.assertEqual(sciop.label(file, parts), expected)
+
+    def test_on_the_page(self):
+        now = self.readings([up("a", 1, label="Jennings"), up("b", 1)])
+        entries = {v["id"]: (v["name"], v["file"], v["collection"]) for v in state.build(self.brain, now)["candidates"]}
+        self.assertEqual(entries, {"a": ("Jennings", "name-a", "Historic newspapers"),
+                                   "b": ("name-b", "name-b", "Historic newspapers")})
+
+    def test_old_store(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = Store(d + "/x.db")
+            a.save_reading(T0, [up("a", 1)], [])
+            a.write("ALTER TABLE torrent DROP COLUMN label")
+            a.db.close()
+            b = Store(d + "/x.db")
+            self.assertEqual((b.last_reading()["ts"], b.current()[0]["label"]), (T0, None))
+            b.save_reading(T0 + 1, [up("a", 1, label="A")], [])
+            self.assertEqual(b.current()[0]["label"], "A")
+            b.db.close()
+
+
+class Settings(Base):
+    def test_defaults(self):
+        self.assertEqual((CONF.max_total, CONF.min_free, CONF.max_per_torrent),
+                         (200 * GB, 50 * GB, 80 * GB))
+
+    def test_impossible_values(self):
+        bad = [values(0), values(-5), values("1e3"), values("nan"), values("12.5"), values(""), values("٢٠٠"),
+               values("9" * 50), values(951), values(free=9), values(free=900), values(50, torrent=51), {}]
+        for v in bad:
+            with self.subTest(v):
+                self.assertRaises(ConfigError, self.brain.save_settings, v, T0)
+        self.assertEqual((self.brain.conf, self.brain.store.note("settings")), (CONF, None))
+
+    def test_they_survive_a_restart_and_can_be_reset(self):
+        with tempfile.TemporaryDirectory() as d:
+            def start():
+                a = Store(d + "/x.db")
+                self.addCleanup(a.db.close)
+                return Brain(a, self.m, lambda t: True, lambda: (self.free, 1000 * GB), CONF)
+            start().save_settings(values(120, 60, 40), T0)
+            brain = start()
+            brain.defaults = CONF  # reading lastcopy.conf again does not delete the user's choices
+            self.assertEqual((brain.conf.max_total, brain.conf.min_free, brain.conf.max_per_torrent),
+                             (120 * GB, 60 * GB, 40 * GB))
+            brain.save_settings(None, T0)
+            self.assertEqual(start().conf, CONF)
+
+    def test_old_store_keeps_the_readings(self):
+        with tempfile.TemporaryDirectory() as d:
+            a = Store(d + "/x.db")
+            a.save_reading(T0, [up("a", 1)], [])
+            a.write("ALTER TABLE choices DROP COLUMN release_ok")
+            a.db.close()
+            b = Store(d + "/x.db")
+            self.assertEqual(b.last_reading()["ts"], T0)
+            b.write("UPDATE choices SET release_ok=1")
+            b.db.close()
+
+    def test_they_apply_at_once_even_with_old_data(self):
+        for later in (0, 3 * DAY):
+            with self.subTest(later):
+                self.brain = self.new(self.m)
+                now = self.readings(*[[up("a", 1, 70), up("b", 1, 30)]] * 5)
+                self.assertEqual(self.chosen(), ["b", "a"])
+                self.brain.save_settings(values(torrent=40), now + later)
+                self.assertEqual(self.chosen(), ["b"])
+
+    def test_before_24_hours_the_page_has_provisional_ones(self):
+        now = self.readings([up("a", 1, 70), up("b", 1, 30), up("large", 1, 300), up("several", 4), up("zero", 0)])
+        s = state.build(self.brain, now)
+        self.assertEqual(([c["id"] for c in s["candidates"]], s["provisional"], s["suggested"], s["watched"]),
+                         (["b", "a", "large"], True, [], 5))
+        self.assertEqual(self.chosen(), [])
+        now = self.readings(*[[up("a", 1, 70)]] * 5)
+        self.assertFalse(state.build(self.brain, now)["provisional"])
+
+    def keep_three(self):
+        tick = [up("a", 1, 50), up("b", 2, 50), up("c", 3, 50)]
+        now = self.readings(*[tick] * 5)
+        for h in "abc":
+            self.brain.command("approve", h, now)
+        self.brain.tick(now)
+        self.assertEqual(sorted(self.m.inside), ["a", "b", "c"])
+        return now
+
+    def test_lowering_deletes_nothing_and_waits_for_the_ok(self):
+        for auto in (False, True):
+            with self.subTest(automatic=auto):
+                self.m = FakeEngine()
+                self.brain = self.new(self.m, replace(CONF, automatic=auto))
+                now, less = self.keep_three(), values(60, torrent=50)
+                self.assertEqual([s["hash"] for s in self.brain.to_release(now, replace(self.brain.conf, max_total=60 * GB))], ["c", "b"])
+                self.assertIn("waiting for your OK", self.brain.save_settings(less, now))
+                for i in range(1, 600):
+                    self.brain.tick(now + i * 300)
+                self.assertEqual(self.m.removed, [])
+                now += 600 * 300
+                self.assertEqual(self.brain.command("release", "a", now), "choice not found or already changed")
+                self.assertEqual(self.brain.command("release", "c", now), "It was let go")
+                self.assertIn("one a day", self.brain.command("release", "b", now))
+                self.brain.tick(now + 300)
+                self.assertEqual(self.m.removed, ["c"])
+                self.brain.tick(now + DAY + 300)
+                self.assertEqual((self.m.removed, self.chosen("kept")), (["c", "b"], ["a"]))
+
+    def test_does_not_propose_releasing_more_than_needed(self):
+        now = self.readings(*[[up("small", 3, 5), up("large", 2, 70), up("a", 1, 60)]] * 5)
+        for h in ("small", "large", "a"):
+            self.brain.command("approve", h, now)
+        self.brain.tick(now)
+        self.assertEqual([s["hash"] for s in self.brain.to_release(now, replace(self.brain.conf, max_total=80 * GB))], ["large"])
+
+    def test_raising_withdraws_the_ok(self):
+        now = self.keep_three()
+        self.m.up = False
+        self.brain.save_settings(values(110), now)
+        self.assertIn("Noted", self.brain.command("release", "c", now))
+        self.brain.save_settings(None, now)
+        self.m.up = True
+        self.brain.tick(now + 300)
+        self.assertEqual((self.m.removed, [s["release_ok"] for s in self.brain.store.choices("kept")]), ([], [0, 0, 0]))
+
+
+class Page(Base):
+    def setUp(self):
+        super().setUp()
+        self.brain = self.new(NoVPN())
+        self.readings(*[[up("a", 1, name="<script>x</script>")]] * 5)
+        self.s = create_server(("127.0.0.1", 0), self.brain, "right", ["127.0.0.0/8"])
+        threading.Thread(target=self.s.serve_forever, daemon=True).start()
+        self.addCleanup(self.s.server_close)
+        self.addCleanup(self.s.shutdown)
+        self.host = f"127.0.0.1:{self.s.server_port}"
+
+    def request(self, method, path, body=None, **headers):
+        c = http.client.HTTPConnection("127.0.0.1", self.s.server_port, timeout=5)
+        c.request(method, path, body, headers)
+        r = c.getresponse()
+        text = r.read().decode()
+        c.close()
+        return r.status, text
+
+    def command(self, password="right", origin=None, **d):
+        return self.request("POST", "/command", urllib.parse.urlencode(d), Origin=origin or "http://" + self.host,
+                            Authorization="Basic " + base64.b64encode(b"x:" + password.encode()).decode())
+
+    def test_page_files(self):
+        for path in ("/", "/command", "/page.js", "/state.json"):
+            self.assertEqual(self.request("GET", path)[0], 200, path)
+        self.assertNotIn("<script>", self.request("GET", "/")[1])  # the CSP forbids scripts written in the page
+        self.assertEqual(json.loads(self.request("GET", "/state.json")[1])["vpn"], "not chosen yet")
+        for path in ("/../lastcopy.db", "/web.py", "/page.html", "/lastcopy.conf", "/%2e%2e/secrets.conf"):
+            self.assertEqual(self.request("GET", path)[0], 404, path)
+        c = http.client.HTTPConnection("127.0.0.1", self.s.server_port, timeout=5)
+        c.request("GET", "/font.woff2")
+        response = c.getresponse()
+        self.assertEqual((response.status, response.read(4)), (200, b"wOF2"))
+        c.close()
+
+    def test_several_choices_together(self):
+        self.readings(*[[up("a", 1), up("b", 1), up("c", 1)]] * 5, start=T0 + 2 * DAY)
+        self.assertTrue(json.loads(self.command(action="approve", id="a b")[1])["ok"])
+        self.assertEqual((sorted(self.chosen("approved")), self.chosen()), (["a", "b"], ["c"]))
+        self.command(action="undo", id="a b")
+        self.assertEqual((self.chosen("approved"), sorted(self.chosen())), ([], ["a", "b", "c"]))
+        self.assertFalse(json.loads(self.command(action="approve", id="mai-visto")[1])["ok"])
+
+    def test_protected_commands(self):
+        self.assertEqual(self.command("wrong", action="approve", id="a")[0], 401)
+        self.assertEqual(self.command(origin="http://bad", action="approve", id="a")[0], 403)
+        self.assertEqual(self.request("GET", "/", Host="bad")[0], 403)
+        self.assertEqual(self.chosen(), ["a"])
+
+    def test_approve_shows_it_queued(self):
+        code, text = self.command(action="approve", id="a")
+        self.assertEqual(code, 200)
+        r = json.loads(text)
+        self.assertEqual((r["ok"], r["message"]), (True, "Approved: it starts when downloads are on"))
+        self.assertEqual(r["state"]["waiting"][0]["state"], "starts when downloading is on")
+        self.assertEqual(self.chosen("approved"), ["a"])
+
+    def test_save_from_the_page(self):
+        v = {**values(150, 60, 70), "action": "save"}
+        self.assertEqual(self.command("wrong", **v)[0], 401)
+        self.assertEqual(self.command(origin="http://bad", **v)[0], 403)
+        self.assertEqual(self.brain.conf, CONF)
+        code, text = self.command(**v)
+        self.assertEqual((code, self.brain.conf.max_total), (200, 150 * GB))
+        self.assertTrue(json.loads(text)["state"]["settings"]["changed"])
+        code, text = self.command(action="save", **values(99999))
+        self.assertEqual((code, self.brain.conf.max_total), (400, 150 * GB))
+        self.assertIn("Not saved", text)
+        self.assertEqual((self.command(action="reset")[0], self.brain.conf), (200, CONF))
+
+    def test_the_vpn_cannot_be_changed_from_here(self):
+        self.command(action="save", vpn="active", configured="1", automatic="1", mode="automatic", **values())
+        s = json.loads(self.request("GET", "/state.json")[1])
+        self.assertEqual((s["vpn"], s["mode"], type(self.brain.engine)), ("not chosen yet", "propose", NoVPN))
+        self.command(action="approve", id="a")
+        self.assertEqual((self.chosen("approved"), self.chosen("kept")), (["a"], []))
+
+    def test_outside_home(self):
+        s = create_server(("127.0.0.1", 0), self.brain, "x", ["192.168.1.0/24"])
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        c = http.client.HTTPConnection("127.0.0.1", s.server_port, timeout=5)
+        c.request("GET", "/")
+        self.assertEqual(c.getresponse().status, 403)
+        c.close()
+
+
+
+class Installation(unittest.TestCase):
+    """What install.sh derives from [home]."""
+    NEARBY = {"address": "10.0.0.7", "network": "10.0.0.0/24"}
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.d = d.name
+        self.conf = self.d + "/lastcopy.conf"
+        shutil.copy(f"{HERE}/lastcopy.conf", self.conf)
+
+    def write(self, text):
+        with open(self.conf, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def read(self, name):
+        with open(f"{self.d}/{name}", encoding="utf-8") as f:
+            return f.read()
+
+    def home(self, **changes):
+        v = {"port": 8100, "disk": "/srv/storage", "torrent_port": 51414, **self.NEARBY, **changes}
+        self.write("[home]\n" + "".join(f"{k} = {x}\n" for k, x in v.items()))
+        return read_home(self.conf)
+
+    def test_fills_only_the_empty_ones(self):
+        self.assertRaises(ConfigError, read_home, self.conf)  # just downloaded: nobody's addresses
+        prepare.complete(self.conf, lambda: self.NEARBY)
+        c = read_home(self.conf)
+        self.assertEqual((c.address, c.network, c.port, c.folder), ("10.0.0.7", "10.0.0.0/24", 8100, "/srv/storage/lastcopy"))
+        before = self.read("lastcopy.conf")
+        prepare.complete(self.conf, lambda: self.fail("it is already complete"))
+        self.assertEqual(self.read("lastcopy.conf"), before)
+        self.assertEqual(read_conf(self.conf), CONF)
+
+    def test_an_old_config_receives_home_and_keeps_the_rest(self):
+        oldest = "# mine\n[collections]\napprovate =\n    one\n    # note\n[space]\nmax_total = 7\n"
+        self.write(oldest)
+        os.chmod(self.conf, 0o640)
+        prepare.complete(self.conf, lambda: self.NEARBY)
+        self.assertEqual(read_home(self.conf).address, "10.0.0.7")
+        self.assertTrue(self.read("lastcopy.conf").endswith(oldest))
+        self.assertEqual(os.stat(self.conf).st_mode & 0o777, 0o640)
+
+    def test_impossible_values(self):
+        for wrong in ({"address": "192.168.1.5"}, {"address": "home"}, {"network": "10.0.0.7/24"}, {"port": 80}, {"port": "8100;reboot"},
+                      {"disk": "/"}, {"disk": "srv"}, {"disk": "/srv/$(reboot)"}, {"disk": "/srv/../etc"}, {"disk": "/srv/mio disk"},
+                      {"disk": "/home/pi/disk"}, {"torrent_port": 70000}, {"vpn": "wg-vpn"}, {"vpn": "lo", "vpn_dns": "10.1.1.1"},
+                      {"vpn": "wg vpn", "vpn_dns": "10.1.1.1"}, {"vpn": "wg-vpn", "vpn_dns": "home"},
+                      {"readings_vpn_only": "yes"}, {"vpn": "wg-vpn", "vpn_dns": "10.1.1.1", "readings_vpn_only": "maybe"}):
+            with self.subTest(wrong):
+                self.assertRaises(ConfigError, self.home, **wrong)
+
+    def test_generates_the_services(self):
+        home = self.home(disk="/mnt/usb-1", torrent_port=50000)
+        prepare.generate(home, self.d)
+        everything = {n: self.read(n) for n in prepare.TEMPLATES}
+        for name, text in everything.items():
+            self.assertNotIn("@", text, name)
+            self.assertNotIn("/srv/storage", text, name)
+        self.assertIn("ReadWritePaths=/mnt/usb-1/lastcopy\n", everything["lastcopy-download.service"])
+        self.assertIn("mnt-usb\\x2d1.mount", everything["lastcopy.service"])
+        s = json.loads(everything["transmission.json"])
+        self.assertEqual((s["peer-port"], s["download-dir"]), (50000, "/mnt/usb-1/lastcopy"))
+
+    def test_vpn(self):
+        self.assertEqual(self.home().vpn, "")  # optional, even in a file that does not mention it
+        prepare.generate_vpn(self.home(vpn="wg-vpn", vpn_dns="10.1.1.1"), self.d, 997)
+        self.assertEqual(self.read("resolv.conf"), "nameserver 10.1.1.1\n")
+        text = self.read("vpn.conf")
+        self.assertIn("RestrictNetworkInterfaces=wg-vpn\n", text)
+        self.assertIn("After=wg-quick@wg-vpn.service\n", text)
+        self.assertEqual(text.count("uidrange 997-997 "), 4)
+        self.assertNotIn("readings.conf", os.listdir(self.d))
+        prepare.generate_vpn(self.home(vpn="wg-vpn", vpn_dns="10.1.1.1", readings_vpn_only="yes"), self.d, 997)
+        self.assertEqual(self.read("readings.conf").count("uidrange 997-997 unreachable"), 2)
+
+    def test_transmission_already_installed_changes_only_if_needed(self):
+        home = self.home()
+        for port, folder in (("peer-port", "download-dir"), ("peer_port", "download_dir")):  # 4.1 changes the names
+            s = {port: 51414, folder: "/srv/storage/lastcopy", "mine": 1}
+            self.assertIsNone(prepare.update_transmission(s, home))
+            self.assertEqual(prepare.update_transmission({**s, port: 1}, home), s)
+
+    def test_no_home_address_in_the_code(self):
+        for name in os.listdir(HERE):
+            if name.endswith((".py", ".sh", ".service", ".json", ".conf")) and name != "test_lastcopy.py":
+                with open(f"{HERE}/{name}", encoding="utf-8") as f:
+                    self.assertNotIn("192.168.", f.read(), name)
+
+
+if __name__ == "__main__":
+    unittest.main()

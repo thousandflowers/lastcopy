@@ -1,0 +1,238 @@
+"""The sources turned on from the page, the catalog to search them in, and the choice and sharing modes."""
+import json
+import logging
+import math
+import re
+import urllib.parse
+
+import academic
+import topics
+import sites
+from academic import PREFIX
+from config import GB, ConfigError
+from languages import LANGUAGES
+
+PRIORITIES = ("rare", "wanted", "many", "efficient")
+SEED = ("needed", "always", "goal")
+# Whole numbers: starting value (None = the one in lastcopy.conf), minimum, maximum.
+NUMBERS = {"upload_day": (None, 10, 100_000), "upload_night": (None, 10, 100_000), "night_from": (None, 0, 23),
+           "night_to": (None, 0, 24), "download": (0, 0, 100_000), "max_peers": (None, 5, 500),
+           "rare_up_to": (3, 1, 10), "safe_copies": (5, 3, 50), "safe_days": (7, 1, 30),
+           "min_keep_days": (14, 0, 365), "max_stall_days": (7, 1, 90), "reading_hours": (6, 3, 12),
+           "verify_days": (30, 0, 365)}
+FROM_CONF = ("upload_day", "upload_night", "night_from", "night_to", "max_peers")
+DEFAULTS = {"priority": "rare", "seed": "needed", "goal": 2.0, "keep_rare": True, "automatic": None, "check_port": None,
+            "alerts": True, "language": "en", **{k: v[0] for k, v in NUMBERS.items()}}
+MAX_GOAL = 100
+CATALOG_EVERY = 7 * 86400
+LINK = re.compile(r"(?:https?://)?(?:www\.)?(academictorrents\.com/collection|sciop\.net/datasets)/([\w.&-]{1,150}?)"
+                  r"(?:\.(?:csv|xml))?/?(?:[?#].*)?", re.ASCII)
+log = logging.getLogger("lastcopy")
+
+
+def _cost(t):
+    """How much space it costs to save it compared with how much it is needed: fewer copies and more people waiting lower it.
+    Below 1 GB the size does not count: otherwise tiny files would always come first."""
+    return max(t["size"], GB) * t["seeders"] / (1 + t["waiting"])
+
+
+def rank(torrent, priority, chance=lambda hash_: 0):
+    """Ranks the candidates of one mode. They are already only the rare ones.
+    It is a weighted draw: the most useful come first more often, but each Lastcopy has its own chance (from 0 to 1),
+    so that many of them do not all take the same archive. With chance 0 the exact order remains."""
+    def weighted(t, cost):
+        return -math.log(1 - chance(t["hash"])) * cost
+    keys = {"rare": lambda t: (t["seeders"] != 1, weighted(t, 1 / (1 + t["waiting"])), -t["waiting"], t["seeders"], t["size"], t["hash"]),
+            "wanted": lambda t: (weighted(t, 1 / (1 + t["waiting"])), -t["waiting"], t["seeders"], t["size"], t["hash"]),
+            "many": lambda t: (weighted(t, t["size"]), t["size"], t["seeders"], t["hash"]),
+            "efficient": lambda t: (weighted(t, _cost(t)), _cost(t), t["seeders"], t["hash"])}
+    return sorted(torrent, key=keys[priority])
+
+
+class Sources:
+    def __init__(self, store):
+        self.store = store
+
+    # ---------- modes ----------
+    def preferences(self):
+        return {**DEFAULTS, **json.loads(self.store.note("preferences") or "{}")}
+
+    def save_preferences(self, d):
+        """d comes from the page, all text. Only the entries present are changed."""
+        new_entries = {}
+        for k, allowed_values in (("priority", PRIORITIES), ("seed", SEED), ("language", LANGUAGES)):
+            if k in d:
+                if d[k] not in allowed_values:
+                    raise ConfigError("unknown mode")
+                new_entries[k] = d[k]
+        for k in ("keep_rare", "automatic", "alerts", "check_port"):
+            if k in d:
+                if d[k] not in ("yes", "no"):
+                    raise ConfigError("unknown value")
+                new_entries[k] = d[k] == "yes"
+        if "goal" in d:
+            text = d["goal"].strip().replace(",", ".")
+            if not re.fullmatch(r"\d{1,3}(\.\d{1,2})?", text) or not 0 < float(text) <= MAX_GOAL:
+                raise ConfigError(f"the target must be a number between 0.1 and {MAX_GOAL}")
+            new_entries["goal"] = float(text)
+        for k, (_, minimum, maximum) in NUMBERS.items():
+            if k in d:
+                text = d[k].strip()
+                if not (text.isascii() and text.isdigit() and len(text) <= 6 and minimum <= int(text) <= maximum):
+                    raise ConfigError(f"enter a whole number between {minimum} and {maximum}")
+                new_entries[k] = int(text)
+        if new_entries.get("reading_hours", 6) not in (3, 6, 12):
+            raise ConfigError("checks can run every 3, 6 or 12 hours")
+        before = self.preferences()
+        self.store.set_note("preferences", json.dumps({**before, **new_entries}))
+        self._recount_if_needed(before)
+
+    def _recount_if_needed(self, before):
+        """If the meaning of rare changes, the catalog is counted again a little at a time."""
+        if before["rare_up_to"] != self.preferences()["rare_up_to"]:
+            self.store.write("UPDATE catalog SET read_at=0")
+
+    def reset_preferences(self):
+        before = self.preferences()
+        self.store.set_note("preferences", json.dumps({"language": before["language"]}))
+        self._recount_if_needed(before)
+
+    # ---------- sources turned on ----------
+    def _yours(self):
+        return {f["slug"]: f for f in self.store.rows("SELECT * FROM sources")}
+
+    def approved(self, defaults, blocked):
+        yours = self._yours()
+        turned_on = {s for s, f in yours.items() if f["enabled"]}
+        turned_off = {s for s, f in yours.items() if f["enabled"] == 0}
+        return frozenset((defaults | turned_on) - turned_off - blocked)
+
+    def priority_by_source(self):
+        return {s: f["priority"] for s, f in self._yours().items() if f["priority"]}
+
+    def names(self):
+        return {s: f["name"] for s, f in self._yours().items() if f["name"]}
+
+    def rename(self, slug, name):
+        name = re.sub(r"\s+", " ", name).strip()
+        if not self.exists(slug) or len(name) > 80:
+            raise ConfigError("the name can have at most 80 characters")
+        self._change(slug, "name", name or None)  # empty: the previous one comes back
+
+    def _change(self, slug, field, value):
+        self.store.write("INSERT OR IGNORE INTO sources(slug) VALUES(?)", slug)
+        self.store.write(f"UPDATE sources SET {field}=? WHERE slug=?", value, slug)
+
+    def exists(self, slug):
+        table = "catalog" if slug.startswith(PREFIX) or sites.of(slug) else "collections"
+        return bool(self.store.one(f"SELECT slug FROM {table} WHERE slug=?", slug))
+
+    def enable(self, slug, enabled, blocked):
+        if not self.exists(slug):
+            raise ConfigError("unknown source")
+        if enabled and slug in blocked:
+            raise ConfigError("this source is forbidden in lastcopy.conf")
+        self._change(slug, "enabled", int(enabled))
+
+    def set_priority(self, slug, priority):
+        if not self.exists(slug) or priority not in ("", *PRIORITIES):
+            raise ConfigError("unknown source or mode")
+        self._change(slug, "priority", priority or None)
+
+    @staticmethod
+    def _site(slug):
+        site = sites.of(slug)
+        return site.name if site else "Academic Torrents" if slug.startswith(PREFIX) else "SciOp"
+
+    @staticmethod
+    def _address(slug):
+        site = sites.of(slug)
+        if site:
+            return site.address(slug.removeprefix(site.prefix))
+        name = urllib.parse.quote(slug.removeprefix(PREFIX), safe="")
+        return f"https://academictorrents.com/collection/{name}" if slug.startswith(PREFIX) else f"https://sciop.net/datasets/{name}"
+
+    def recognize(self, link):
+        """A pasted link -> slug. Accepts only the two sites that can be read this way."""
+        m = LINK.fullmatch(link.strip())
+        if not m:
+            raise ConfigError("paste the link of an Academic Torrents collection or a SciOp dataset")
+        return (PREFIX if m[1].startswith("academic") else "") + m[2]
+
+    def discover(self, slug, now):
+        """Reads from the site a collection that is not in the catalog yet. Call it without holding the lock."""
+        if self.exists(slug):
+            return
+        if not slug.startswith(PREFIX):
+            raise ConfigError("SciOp does not have this dataset, or it is new: try again after the next check")
+        try:
+            entries = academic.fetch_collection(slug)
+        except academic.AcademicError as e:
+            raise ConfigError("Academic Torrents does not have this collection or is not responding") from e
+        self._record(slug, academic.title(slug), "", entries, now)
+
+    # ---------- catalog ----------
+    def _record(self, slug, title, description, entries, now):
+        up_to = self.preferences()["rare_up_to"]
+        rare = [v["size"] for v in entries if v["seeders"] and v["seeders"] <= up_to]
+        self.store.write("INSERT INTO catalog VALUES(?,?,?,?,?,?,?) ON CONFLICT(slug) DO UPDATE SET "
+                         "torrent=excluded.torrent, rare=excluded.rare, rare_size=excluded.rare_size, read_at=excluded.read_at",
+                         slug, title, description, len(entries), len(rare), sum(rare), now)
+
+    def update_catalog(self, now):
+        """One request per tick: the list every week, then the numbers of one collection at a time."""
+        try:
+            if now - float(self.store.note("catalog_read_at", 0)) > CATALOG_EVERY:
+                for c in academic.catalog():
+                    self.store.write("INSERT INTO catalog(slug,title,description,torrent,read_at) VALUES(?,?,?,?,0) "
+                                     "ON CONFLICT(slug) DO UPDATE SET title=excluded.title, description=excluded.description",
+                                     c["slug"], c["title"], c["description"], c["torrent"])
+                self.store.set_note("catalog_read_at", now)
+                return
+            for site in sites.SITES:
+                key = "catalog_read_at:" + site.prefix
+                if now - float(self.store.note(key, 0)) > CATALOG_EVERY:
+                    self.store.set_note(key, now - CATALOG_EVERY + 3600)  # if it does not answer, try again in an hour
+                    for group, title, description in site.groups():
+                        self.store.write("INSERT INTO catalog(slug,title,description,read_at) VALUES(?,?,?,0) "
+                                         "ON CONFLICT(slug) DO UPDATE SET title=excluded.title, description=excluded.description",
+                                         site.prefix + group, title, description)
+                    self.store.set_note(key, now)
+                    return
+            oldest = self.store.one("SELECT * FROM catalog WHERE read_at<? ORDER BY read_at LIMIT 1", now - CATALOG_EVERY)
+            if oldest:
+                # Marked before trying: if one cannot be read, it does not block the others until the following week.
+                self.store.write("UPDATE catalog SET read_at=? WHERE slug=?", now, oldest["slug"])
+                self._record(oldest["slug"], oldest["title"], oldest["description"],
+                             self._fetch_collection(oldest["slug"], now), now)
+        except academic.AcademicError as e:
+            log.warning("catalog: %s", e)
+            if str(e).startswith("catalog"):
+                self.store.set_note("catalog_read_at", max(float(self.store.note("catalog_read_at", 0)), now - CATALOG_EVERY + 3600))
+
+    def _fetch_collection(self, slug, now):
+        site = sites.of(slug)
+        return site.fetch_collection(self.store, slug, now) if site else academic.fetch_collection(slug)
+
+    def listing(self, conf):
+        """Everything that can be turned on, all sites together."""
+        by_source, sciop, up_to = self.priority_by_source(), {}, self.preferences()["rare_up_to"]
+        for t in self.store.current():
+            if not t["collection"].startswith(PREFIX) and not sites.of(t["collection"]):
+                f = sciop.setdefault(t["collection"], {"torrent": 0, "rare": 0, "rare_size": 0, "title": t["title"]})
+                is_rare = bool(t["seeders"]) and t["seeders"] <= up_to
+                f["torrent"] += 1
+                f["rare"] += is_rare
+                f["rare_size"] += t["size"] if is_rare else 0
+        notes = {r["slug"]: r for r in self.store.rows("SELECT slug, description, tags FROM collections")}
+        rows = [{"slug": s, **notes.get(s, {"description": "", "tags": ""}), **f} for s, f in sciop.items()] + self.store.rows("SELECT * FROM catalog")
+        def topics_of(f):
+            title = f["title"] or f["slug"]
+            return topics.of(f"{title} {self._site(f['slug'])} {f.get('tags') or ''}", f["description"] or "")
+        return [{"id": f["slug"], "topics": topics_of(f), "link": self._address(f["slug"]),
+                 "sensitive": "sensitive-material" in (f.get("tags") or "").split(), "name": conf.names.get(f["slug"]) or f["title"] or f["slug"],
+                 "title": f["title"] or f["slug"], "description": f["description"] or "",
+                 "site": self._site(f["slug"]), "torrent": f["torrent"],
+                 "rare": f["rare"], "rare_gb": None if f["rare_size"] is None else round(f["rare_size"] / GB, 1),
+                 "enabled": f["slug"] in conf.approved, "blocked": f["slug"] in conf.blocked,
+                 "priority": by_source.get(f["slug"], "")} for f in rows]

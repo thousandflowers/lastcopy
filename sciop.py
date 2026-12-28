@@ -1,87 +1,87 @@
-"""Legge l'API pubblica di SciOp. O una lettura completa, o un errore: mai dati a metà."""
+"""Reads SciOp's public API. Either a complete reading or an error, never half the data."""
 import http.client
 import json
 import re
 import time
 import urllib.request
-from config import VERSIONE
+from config import VERSION
 
-PER_PAGINA = 100
-PAGINE_MASSIME = 200
-BYTE_MASSIMI = 30_000_000
+PER_PAGE = 100
+MAX_PAGES = 200
+MAX_BYTES = 30_000_000
 
 
-class SciopErrore(Exception):
+class SciopError(Exception):
     pass
 
 
-def _pagina(base, cosa, n):
-    r = urllib.request.Request(f"{base}/api/v1/{cosa}/?page={n}&size={PER_PAGINA}",
-                               headers={"User-Agent": f"custode/{VERSIONE}", "Accept": "application/json"})
-    with urllib.request.urlopen(r, timeout=60) as risposta:
-        return json.loads(risposta.read(BYTE_MASSIMI))
+def _page(base, what, n):
+    r = urllib.request.Request(f"{base}/api/v1/{what}/?page={n}&size={PER_PAGE}",
+                               headers={"User-Agent": f"lastcopy/{VERSION}", "Accept": "application/json"})
+    with urllib.request.urlopen(r, timeout=60) as response:
+        return json.loads(response.read(MAX_BYTES))
 
 
-def _tutte(base, cosa, pausa):
-    voci, n, pagine = [], 1, 1
-    while n <= pagine:
-        d = _pagina(base, cosa, n)
-        voci += d["items"]
-        pagine, totale = min(int(d["pages"]), PAGINE_MASSIME), int(d["total"])
+def _all(base, what, delay):
+    entries, n, pages = [], 1, 1
+    while n <= pages:
+        d = _page(base, what, n)
+        entries += d["items"]
+        pages, total = min(int(d["pages"]), MAX_PAGES), int(d["total"])
         n += 1
-        time.sleep(pausa)
-    # Un upload aggiunto durante la lettura sposta le pagine: tollero il 2%.
-    if not totale or len(voci) < totale * 0.98:
-        raise SciopErrore(f"{cosa}: lette {len(voci)} voci su {totale}")
-    return voci
+        time.sleep(delay)
+    # An upload added during the reading shifts the pages: 2% is tolerated.
+    if not total or len(entries) < total * 0.98:
+        raise SciopError(f"{what}: read {len(entries)} entries of {total}")
+    return entries
 
 
-def senza_segni(testo):
-    """Le descrizioni sono scritte in Markdown: tengo solo le parole."""
-    testo = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", str(testo or ""))
-    return " ".join(re.sub(r"(?m)^\s*(?:#+|>|[-*])\s+|\*\*|`|<[^>]+>", "", testo).split())
+def plain_text(text):
+    """Descriptions are written in Markdown: only the words are kept."""
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", str(text or ""))
+    return " ".join(re.sub(r"(?m)^\s*(?:#+|>|[-*])\s+|\*\*|`|<[^>]+>", "", text).split())
 
 
-def _intero(v):
+def _int(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
-def leggibile(file, parti):
-    """fu_jennings_ver01 -> Jennings. Se SciOp ha un titolo più lungo del nome del file, vince quello."""
-    parte = parti[0] if isinstance(parti, list) and parti and isinstance(parti[0], str) else ""
-    nudo = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
-    if parte.count("-") >= 2 and nudo(parte) != nudo(file):
-        return parte.replace("-", " ").capitalize()
+def label(file, parts):
+    """fu_jennings_ver01 -> Jennings. If SciOp has a title longer than the file name, that one wins."""
+    part = parts[0] if isinstance(parts, list) and parts and isinstance(parts[0], str) else ""
+    bare = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    if part.count("-") >= 2 and bare(part) != bare(file):
+        return part.replace("-", " ").capitalize()
     base = re.sub(r"[-_]ver\d+.*$", "", file)
     if re.match(r"ex\d+", base):
         return base.upper()
-    pezzi = re.split(r"[-_]", base)
-    return (pezzi[-1] if len(pezzi) == 2 and base != file else base.replace("_", " ")).capitalize()
+    pieces = re.split(r"[-_]", base)
+    return (pieces[-1] if len(pieces) == 2 and base != file else base.replace("_", " ")).capitalize()
 
 
-def normalizza(u):
-    """Un upload dell'API -> dizionario pulito, oppure None se inservibile."""
+def normalize(u):
+    """An upload from the API -> clean dictionary, or None if unusable."""
     t = u.get("torrent") or {}
     h = t.get("v1_infohash") or t.get("v2_infohash")
-    if not isinstance(h, str) or not _intero(t.get("total_size")) or not isinstance(u.get("dataset"), str):
+    if not isinstance(h, str) or not _int(t.get("total_size")) or not isinstance(u.get("dataset"), str):
         return None
-    nome = str(t.get("file_name") or h).removesuffix(".torrent")
-    return {"hash": h, "corto": str(t.get("short_hash") or ""), "raccolta": u["dataset"],
-            "nome": nome, "leggibile": leggibile(nome, u.get("dataset_parts")), "byte": t["total_size"],
-            "seeder": _intero(t.get("seeders")), "attesa": _intero(t.get("leechers")) or 0,
-            "valido": bool(u.get("is_approved")) and not u.get("is_removed")}
+    name = str(t.get("file_name") or h).removesuffix(".torrent")
+    return {"hash": h, "short": str(t.get("short_hash") or ""), "collection": u["dataset"],
+            "name": name, "label": label(name, u.get("dataset_parts")), "size": t["total_size"],
+            "seeders": _int(t.get("seeders")), "waiting": _int(t.get("leechers")) or 0,
+            "valid": bool(u.get("is_approved")) and not u.get("is_removed")}
 
 
-def leggi(base="https://sciop.net", pausa=2):
+def read(base="https://sciop.net", delay=2):
     try:
-        uploads = [v for v in map(normalizza, _tutte(base, "uploads", pausa)) if v]
-        raccolte = [{"slug": d["slug"], "titolo": str(d.get("title") or d["slug"]),
-                     "minaccia": str(d.get("threat") or ""), "fonte_online": d.get("source_available"),
-                     "descrizione": senza_segni(d.get("description"))[:300],
-                     "etichette": " ".join(str(t) for t in d.get("tags") or [])}
-                    for d in _tutte(base, "datasets", pausa)]
+        uploads = [v for v in map(normalize, _all(base, "uploads", delay)) if v]
+        collections = [{"slug": d["slug"], "title": str(d.get("title") or d["slug"]),
+                        "threat": str(d.get("threat") or ""), "source_online": d.get("source_available"),
+                        "description": plain_text(d.get("description"))[:300],
+                        "tags": " ".join(str(t) for t in d.get("tags") or [])}
+                       for d in _all(base, "datasets", delay)]
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError) as e:
-        raise SciopErrore(f"{type(e).__name__}: {e}") from e
+        raise SciopError(f"{type(e).__name__}: {e}") from e
     if not uploads:
-        raise SciopErrore("nessun upload utilizzabile")
-    return uploads, raccolte
+        raise SciopError("no usable upload")
+    return uploads, collections

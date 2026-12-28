@@ -1,0 +1,40 @@
+[Unit]
+Description=Lastcopy: downloads and shares (its own Transmission)
+After=network-online.target
+Wants=network-online.target
+# Does not start without the USB disk: it must not fill the SD card.
+RequiresMountsFor=@DISK@
+ConditionPathIsMountPoint=@DISK@
+
+[Service]
+User=lastcopy
+# If the power goes out, a .torrent just added can be left empty, and Transmission would never write it again.
+ExecStartPre=-/usr/bin/find /var/lib/lastcopy-download/torrents -name "*.torrent" -size 0 -delete
+ExecStart=/usr/bin/transmission-daemon -f -g /var/lib/lastcopy-download
+Restart=always
+RestartSec=30
+TimeoutStopSec=60
+StateDirectory=lastcopy-download
+StateDirectoryMode=0700
+RuntimeDirectory=lastcopy-download
+RuntimeDirectoryMode=0700
+# It can write only in Lastcopy's folder: films and everything else are read-only.
+ProtectSystem=strict
+ReadWritePaths=@DISK@/lastcopy
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# Other programs come first.
+MemoryHigh=180M
+MemoryMax=240M
+CPUWeight=20
+Nice=10
+IOSchedulingClass=idle
+OOMScoreAdjust=900
+
+[Install]
+# From the disk too: if you unplug it and plug it back in, it restarts by itself.
+WantedBy=multi-user.target @MOUNT@

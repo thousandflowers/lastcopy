@@ -1,0 +1,23 @@
+{
+  "rpc-enabled": true,
+  "rpc-bind-address": "unix:/run/lastcopy-download/rpc.sock",
+  "rpc-socket-mode": "0600",
+  "rpc-authentication-required": false,
+  "download-dir": "@DISK@/lastcopy",
+  "incomplete-dir-enabled": false,
+  "preallocation": 0,
+  "peer-port": 0,
+  "port-forwarding-enabled": false,
+  "peer-limit-global": 100,
+  "peer-limit-per-torrent": 50,
+  "speed-limit-up": 500,
+  "speed-limit-up-enabled": true,
+  "download-queue-enabled": false,
+  "seed-queue-enabled": false,
+  "ratio-limit-enabled": false,
+  "idle-seeding-limit-enabled": false,
+  "lpd-enabled": false,
+  "cache-size-mb": 4,
+  "message-level": 2,
+  "umask": "022"
+}

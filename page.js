@@ -1,0 +1,685 @@
+/* Lastcopy's page. The server decides; here we draw and try the effect of values not saved yet. */
+const D = document, $ = q => D.querySelector(q), GB = 1e9, EASE = 'cubic-bezier(.22,1,.36,1)';
+const FIELDS = { tot: 'max_total', free: 'min_free', max: 'max_per_torrent' }, MIN_FREE = 10;
+const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)');
+// Everything that comes from the sites goes through here before becoming HTML.
+const esc = x => String(x).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const G = b => (b / GB).toLocaleString(LOCALE, { maximumFractionDigits: 1 }) + ' GB', wholeGB = b => Math.round(b / GB);
+const sum = (v, f = t => t.size) => v.reduce((s, t) => s + f(t), 0);
+
+let S = null;                                   // the last state sent by the server
+const st = { tot: 0, free: 0, max: 0, saved: [0, 0, 0], sel: null, conf: null, hov: null, fromBar: false, rejectedList: false, hints: {}, wave: false };
+let live = false, dragging = false, toast = null, timer;
+
+/* ---------- sums ---------- */
+const maximum = () => Math.min(st.max, st.tot);  // a torrent cannot exceed the whole space
+const values = () => [st.tot, st.free, maximum()];
+const isChanged = () => values().some((x, i) => x !== st.saved[i]);
+const isOn = () => S.is_on, halted = () => S.paused || !isOn();
+const freeSpace = () => S.space.free_on_disk;
+const toDownload = () => sum(S.waiting) + sum(S.kept, t => t.missing);
+/* the disk as drawn: what is free now plus what Lastcopy has already filled */
+const diskSize = () => (freeSpace() === null ? (st.tot + st.free) * GB : freeSpace() + sum(S.kept, t => t.size - t.missing)) || GB;
+const percent = t => t.completed ? 100 : Math.min(99, Math.floor(100 * (1 - t.missing / t.size)));
+const share = t => t.completed ? 1 : 1 - t.missing / t.size;
+const speedText = v => v < 1e6 ? `${Math.round(v / 1e3)} KB/s` : `${(v / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB/s`;
+
+/* Preview: the same sums as _fill in brain.py. After Save the server's answer counts. */
+function fill() {
+  if (freeSpace() === null) return [];
+  let used = sum(S.waiting) + sum(S.kept), missing = toDownload();
+  return S.candidates.filter(t => {
+    const fits = t.size <= maximum() * GB && used + t.size <= st.tot * GB && freeSpace() - missing - t.size >= st.free * GB;
+    if (fits) { used += t.size; missing += t.size; }
+    return fits;
+  });
+}
+/* Preview: the same sums as to_release in brain.py. */
+function toRelease() {
+  let excess = sum(S.kept) - st.tot * GB;
+  const others = t => t.seeders - (t.completed ? 1 : 0), list = [];
+  for (const t of [...S.kept].sort((a, b) => b.said_yes - a.said_yes || others(b) - others(a))) {
+    if (excess <= 0) break;
+    list.push(t); excess -= t.size;
+  }
+  return list.filter(t => t.said_yes || excess + t.size > 0 || !(excess += t.size, true)).map(t => t.id);
+}
+function entries() {
+  const trying = isChanged(), gone = new Set(trying ? toRelease() : S.to_release_for_space.map(t => t.id));
+  const real = new Set(S.suggested.map(t => t.id));
+  const fresh = t => S.provisional ? 'maybe' : real.has(t.id) ? 'fresh' : 'later';
+  const minePart = S.kept.map(t => ({ ...t, mine: true, percent: percent(t), share: share(t), copies: Math.max(0, t.seeders - (t.completed ? 1 : 0)),
+    state: t.said_yes ? 'leaving' : gone.has(t.id) ? 'over' : t.asks_to_release ? 'safe' : t.completed ? 'mine' : 'arriving' }));
+  const more = [...S.waiting.map(t => ({ ...t, state: 'approved' })),
+    ...(trying || S.provisional ? fill() : S.suggested).map(t => ({ ...t, state: fresh(t) }))];
+  return [...minePart.sort((a, b) => b.size - a.size), ...more.map(t => ({ ...t, mine: false, percent: 0, share: 0, copies: t.seeders }))];
+}
+
+/* ---------- words ---------- */
+const clock = iso => iso ? `${+iso.slice(11, 13)}:${iso.slice(14, 16)}` : '';
+/* How many complete archives were verified and found good: [value, explanation]. */
+function verifiedFiles(completed) {
+  const broken = completed.filter(t => t.damaged && t.missing), checking = completed.find(t => t.verifying), every = S.preferences.verify_days;
+  return [T`${completed.filter(t => t.verified_at && !t.missing).length} of ${completed.length}`,
+    broken.length ? T`Damaged files in ${broken.map(t => t.name).join(', ')}: downloading them again` : checking ? T`Checking ${checking.name} now`
+      : every ? T`At night: one day after the download, then every ${pl(every, 'day', 'days')}` : T`Off, turn it on under Rules`];
+}
+/* Whether this can be reached from the internet: [value, explanation]. */
+function reachability(f) {
+  if (!S.preferences.check_port) return [T`Unknown`, T`The check is off`];
+  if (!f || (f.ipv4 === null && f.ipv6 === null)) return [T`Unknown`, T`The check did not respond, I will try again`];
+  if (f.ipv4 && f.ipv6 !== false) return [T`Yes`, T`Others can connect to you`];
+  if (f.ipv4 || f.ipv6) return [f.ipv4 ? T`IPv4 only` : T`IPv6 only`, T`People on ${f.ipv4 ? 'IPv6' : 'IPv4'} cannot connect to you first. The port is ${f.port}`];
+  return [T`No`, T`You only share with people you contact. Open port ${f.port} on the router and the firewall`];
+}
+function firstChoices() {
+  const when = new Date(S.first_choices_from), today = new Date(S.updated);
+  if (!S.first_choices_from) return T`Waiting for the first check`;
+  if (when <= today) return T`First choices after the next check`;
+  return T`First choices ${when.toDateString() === today.toDateString() ? T`today` : T`tomorrow`} after ${clock(S.first_choices_from)}`;
+}
+const CHANCE = ' ' + T`Partly by chance, so each Lastcopy saves different ones.`;
+const FIRST = { rare: T`Archives with a single copy come first, then the most wanted, as long as they fit.`, wanted: T`Archives with the most people waiting come first, as long as they fit.`, many: T`The smallest archives come first, so more of them fit.`, efficient: T`Archives that help most for each GB used come first.` };
+const goalTimes = () => S.preferences.goal.toLocaleString(LOCALE);
+const until = t => ({ needed: T`It stays until there are ${S.preferences.safe_copies} other complete copies online for ${pl(S.preferences.safe_days, 'day', 'days')} in a row, confirmed by the trackers.` + ' ' + T`Then it waits a little longer, so as not to leave together with other Lastcopys.`, always: T`It stays forever.`,
+  goal: `${T`You have given back ${G(t.uploaded)} of ${G(t.size * S.preferences.goal)}.`}${S.preferences.keep_rare ? ' ' + T`If it is still rare, it stays anyway.` : ''}` })[S.preferences.seed];
+function title(v) {
+  const inState = s => v.filter(t => t.state === s), newOnes = inState('fresh').length + inState('later').length, over = inState('over').length;
+  const safe = inState('safe')[0], arrivals = inState('arriving'), arriving = arrivals[0], queue = inState('approved').length;
+  if (S.paused) return [T`Paused`, T`Checks continue. Downloading and sharing are stopped.`];
+  if (S.vpn === 'inactive') return [T`Downloads off`, T`Downloads and sharing are stopped. They restart by themselves as soon as the service responds.`];
+  if (over && !isChanged()) return [pl(over, 'archive does not fit', 'archives do not fit'), T`Choose whether to let them go or give Lastcopy more space. Meanwhile everything stays on the disk.`];
+  if (newOnes) return [pl(newOnes, 'archive to approve', 'archives to approve'), FIRST[S.preferences.priority] + CHANCE];
+  if (safe) return [S.preferences.seed === 'needed' ? T`${safe.name} has enough copies` : T`${safe.name} has reached the target`, T`You can let it go and make room for a rarer one.`];
+  if (S.provisional && !queue && !S.kept.length) return [firstChoices(), T`These choices are provisional: five checks over 24 hours are needed.`];
+  if (arriving) {
+    const done = sum(arrivals, t => t.size - t.missing), v = sum(arrivals, t => t.speed);
+    return [arrivals.length === 1 ? T`${arriving.name} at ${arriving.percent}%` : T`Downloading ${arrivals.length} archives`,
+      T`${G(done)} of ${G(sum(arrivals))}, ${v ? speedText(v) : T`looking for people who have the files`}.`];
+  }
+  if (queue) return [T`Everything approved`, isOn() ? T`Downloads start within 5 minutes, if there is room.` : T`Downloads start as soon as the service is on.`];
+  if (S.kept.length) return [T`Looking after ${pl(S.kept.length, 'archive', 'archives')}`, T`All complete and shared.`];
+  return [T`No archives to approve`, T`With this space and the current numbers, none is suitable.`];
+}
+const sinceDays = t => t.days ? T`On the disk for ${pl(t.days, 'day', 'days')}.` : T`On the disk since today.`;
+const reasonText = t => st.conf === t.id
+  ? [T`The files of ${esc(t.name)} are deleted from the disk right away.`, t.copies === 1 ? T`1 complete copy remains online.` : T`${t.copies} complete copies remain online.`, t.copies < 3 ? T`It is among the last copies left.` : ''].join(' ')
+  : ({
+    fresh: () => t.copies > 1 ? T`It has only ${t.copies} complete copies and fits in the space left after the rarest ones.`
+      : t.waiting ? T`Only one complete copy is left, and ${pl(t.waiting, 'person is', 'people are')} trying to download it.` : T`Only one complete copy is left.`,
+    later: () => T`It joins the choices if you save these values.`,
+    maybe: () => T`Provisional choice, based on current numbers. Checks done: ${S.readings} of 5.`,
+    approved: () => isOn() ? T`Approved. The download starts within 5 minutes, if there is room.` : T`Approved. The download starts as soon as the service is on.`,
+    mine: () => `${sinceDays(t)} ${until(t)}`,
+    arriving: () => `${T`Downloaded ${G(t.size - t.missing)} of ${G(t.size)}.`}${stop(t) ? ' ' + T`It resumes from here.` : ''}`,
+    safe: () => S.preferences.seed === 'goal' ? `${sinceDays(t)} ${T`You have given back ${G(t.uploaded)}: target reached. If you do nothing, it stays.`}` : `${sinceDays(t)} ${T`It has ${t.copies} other complete copies, so you can make room for a rarer one. If you do nothing, it stays.`}`,
+    over: () => [T`They do not all fit in the chosen space, and this is among the safest.`, t.copies < 3 ? T`Careful: it is still among the last copies left.` : '', T`Nothing is deleted without your OK.`].filter(Boolean).join(' '),
+    leaving: () => T`You said yes. I will let it go as soon as I can, at most one a day.`,
+  })[t.state]();
+
+/* ---------- history ---------- */
+const STEPS = [1, 3, 6, 12, 24].map(o => o * 3600), BARS = 48;
+const whenText = (ts, step) => new Date(ts * 1000).toLocaleString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', ...(step < 86400 ? { hour: 'numeric', minute: '2-digit' } : {}) });
+/* Groups the points [ts, n] keeping the highest. null = nothing was measured then, which is not the same as zero. */
+function groups(points, minimum, current) {
+  const good = points.filter(p => p[1] !== null);
+  if (!good.length) return { step: minimum, bars: [] };
+  const from = good[0][0], step = STEPS.find(p => p >= minimum && (current - from) / p < BARS - 1) ?? 86400;
+  const first = Math.floor(from / step), count = Math.max(12, Math.floor(current / step) - first + 1), start = Math.floor(current / step) - count + 1;
+  const max = new Map;
+  for (const [ts, n] of good) { const k = Math.floor(ts / step); max.set(k, Math.max(n, max.get(k) ?? 0)); }
+  return { step, bars: Array.from({ length: count }, (_, i) => [(start + i) * step, max.get(start + i) ?? null]) };
+}
+function chart(name, current, points, minimum, cls, empty) {
+  const { step, bars } = groups(points, minimum, Date.parse(S.updated) / 1000), top = Math.max(0, ...bars.map(b => b[1] ?? 0));
+  const idle = bars.length ? T`Highest ${top}, since ${whenText(bars.find(b => b[1] !== null)[0], 86400)}` : empty;
+  return `<div class="gr ${cls}"><p>${name}</p><p class="clock">${current ?? '?'}</p><div class="bars" role="img" aria-label="${T`${name}: now ${current ?? T`unknown`}. ${idle}`}">${bars.map(([ts, n]) => `<i data-q="${n === null ? T`No measurement` : n}, ${whenText(ts, step)}"><b class="${n === null ? 'missing' : n ? '' : 'zero'}" style="height:${n ? Math.max(8, n / top * 100) : 0}%"></b></i>`).join('')}</div><p class="m" data-idle="${idle}">${idle}</p></div>`;
+}
+const historyCharts = t => chart(T`Connected to you now`, t.peer, t.peer_history, 3600, 'yours', T`Counting starts now`)
+  + chart(T`Complete copies online`, t.seeders, t.network_history.map(r => [r[0], r[1]]), 21600, '', T`No checks yet`)
+  + chart(T`People waiting online`, t.waiting, t.network_history.map(r => [r[0], r[2]]), 21600, '', T`No checks yet`);
+const peersText = n => n ? pl(n, 'connected', 'connected') : T`nobody connected`;
+
+const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5"/></svg>';
+const ARROW = '<svg class="fr" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
+const makeButton = (what, t, setText, cls = 'b') => `<button class="${cls}" data-${what}="${esc(t.id)}" aria-label="${setText}, ${esc(t.name)}">${setText}</button>`;
+const stop = t => halted() || t.stopped;
+const release = (t, why) => `<span style="margin-right:12px">${why}</span>` + makeButton('conf', t, T`Let go`);
+const actions = t => t.mine && st.conf === t.id ? makeButton('noconf', t, T`Cancel`, 'bq') + makeButton('gone', t, T`Delete ${G(t.size - t.missing)}`, 'b d') : ({
+  fresh: () => makeButton('no', t, T`Reject`, 'bq') + makeButton('yes', t, T`Approve`),
+  later: () => `<span>${T`After saving`}</span>`,
+  maybe: () => `<span>${T`Provisional`}</span>`,
+  approved: () => `<span class="done">${CHECK}${isOn() ? T`Queued` : T`Waiting`}</span>` + makeButton('restore', t, T`Cancel`, 'bq'),
+  mine: () => `<span>${stop(t) ? T`Stopped` : T`Shared, ${peersText(t.peer)}`}</span>`,
+  arriving: () => '<span class="downloading"><span></span><i><i></i></i></span>',  // updateRow() fills in numbers and bar
+  safe: () => release(t, T`Safe`),
+  over: () => isChanged() ? `<span>${T`Does not fit`}</span>` : release(t, T`Does not fit`),
+  leaving: () => `<span>${T`Letting go soon`}</span>`,
+})[t.state]();
+
+/* ---------- pieces that stay the same, so they move instead of being redrawn ---------- */
+const canAnimate = () => live && !dragging && !reducedMotion.matches;  // while dragging it answers at once, no fades
+function setText(e, x, animated) {
+  if (e._text === x) return;
+  e._text = x; e.innerHTML = x;
+  if (animated && canAnimate()) e.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
+}
+function countTo(e, x, f) {
+  const from = e._v ?? x;
+  e._v = x; cancelAnimationFrame(e._r);
+  if (!canAnimate() || from === x) { e.innerHTML = f(x); return; }
+  const t0 = performance.now();
+  (function frame() {
+    const p = Math.min(1, (performance.now() - t0) / 260), q = 1 - (1 - p) ** 3;
+    e.innerHTML = f(from + (x - from) * q);
+    if (p < 1) e._r = requestAnimationFrame(frame);
+  })();
+}
+const rowsById = new Map, segments = new Map, list = $('#list'), segs = $('.segs'), bar = $('.bar');
+function createRow(t) {
+  const e = D.createElement('div');
+  e.dataset.r = t.id;
+  e.innerHTML = `${ARROW}<button class="name" data-go="${esc(t.id)}"><span></span><small></small></button><span class="copies"><span class="ticks" aria-hidden="true">${'<i></i>'.repeat(5)}<i class="you"></i></span><span></span></span><span class="wait"></span><span class="gb"></span><span class="acts"></span><div class="detail" hidden><div></div><div class="history"></div><div class="cmd"></div></div>`;
+  return e;
+}
+function updateRow(e, t, i) {
+  const q = x => e.querySelector(x), isOpen = st.sel === t.id || st.conf === t.id;
+  e.className = `row item ${t.state} ${isOpen ? 'open' : ''} ${st.conf === t.id ? 'conf' : ''} ${st.fromBar && st.hov === t.id ? 'lit' : ''}`;
+  e.style.setProperty('--i', st.wave ? Math.min(i, 8) : 0);
+  q('.name span').textContent = t.name;
+  setText(q('.name small'), `${esc(tr(t.collection))}<em>, ${pl(t.waiting, 'person waiting', 'people waiting')}</em>`);
+  q('.name').setAttribute('aria-expanded', isOpen);
+  e.querySelectorAll('.ticks i:not(.you)').forEach((x, n) => { x.className = n < t.copies ? 'yes' : ''; });
+  const you = q('.you');
+  you.className = 'you' + (t.mine || t.state === 'approved' ? ' c' : '');
+  you.style.setProperty('--p', t.share);
+  q('.copies>span:last-child').textContent = pl(t.copies, 'copy', 'copies') + (t.percent === 100 ? ' ' + T`+ yours` : '');
+  q('.wait').textContent = t.waiting;
+  q('.gb').textContent = G(t.size);
+  const acts = q('.acts'), h = actions(t);
+  if (acts._text !== h) {
+    const focused = acts.contains(D.activeElement);
+    acts._text = h; acts.innerHTML = h;
+    if (focused) acts.querySelector('button')?.focus();
+  }
+  const downloading = q('.downloading');
+  if (downloading) {
+    downloading.firstChild.textContent = stop(t) ? T`Stopped at ${t.percent}%` : t.speed ? `${t.percent}%, ${speedText(t.speed)}` : T`${t.percent}%, waiting`;
+    downloading.style.setProperty('--p', t.share);
+  }
+  const d = q('.detail');
+  d.hidden = !isOpen;
+  if (isOpen && t.mine) {
+    setText(d.querySelector('.history'), historyCharts(t));
+    setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, T`Remove from disk`, 'bq'));
+  }
+  if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.link)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
+}
+function animateMoves(change) {
+  const who = [...list.children, ...D.querySelectorAll('.below')].filter(e => !e._gone);
+  const before = new Map(who.map(e => [e, e.getBoundingClientRect().top]));
+  who.forEach(e => e._a?.cancel());
+  change();
+  if (!canAnimate()) return;
+  for (const [e, y] of before) {
+    if (!e.isConnected || e._gone) continue;
+    const dy = y - e.getBoundingClientRect().top;
+    if (Math.abs(dy) > .5) e._a = e.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 260, easing: EASE });
+  }
+}
+function remove(e) {
+  if (!canAnimate()) return e.remove();
+  const y = e.offsetTop, w = e.offsetWidth;
+  e._gone = true; e.inert = true;
+  Object.assign(e.style, { position: 'absolute', top: y + 'px', left: 0, width: w + 'px', zIndex: -1 });
+  e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: EASE, fill: 'forwards' }).onfinish = () => e.remove();
+}
+
+/* ---------- drawing ---------- */
+function drawDisk(v, alive) {
+  const total = diskSize(), L = bar.clientWidth, max = Math.floor(total / GB);
+  let x = 0;
+  for (const t of v) {
+    let e = segments.get(t.id);
+    const isNew = !e;
+    if (isNew) {
+      e = D.createElement('button');
+      e.dataset.s = t.id; e.tabIndex = -1;
+      e.innerHTML = '<i class="tr"></i><i class="ti"></i><i class="pi"></i><span></span>';
+      segs.append(e); segments.set(t.id, e);
+    }
+    e.className = `seg ${t.mine || t.state === 'approved' ? 'taken' : ''} ${t.state === 'over' || t.state === 'leaving' ? 'over' : ''} ${t.state === 'arriving' ? 'arriving' : ''} ${st.hov === t.id || st.sel === t.id ? 'lit' : ''}`;
+    e.style.cssText = `left:${x / total * 100}%;width:${t.size / total * 100}%;--p:${t.share}`;
+    e.setAttribute('aria-label', `${t.name}, ${G(t.size)}`);
+    const name = t.state === 'arriving' ? `${t.name} ${t.percent}%` : t.name;
+    e.lastChild.textContent = name;
+    e.lastChild.className = t.size / total * L < name.length * 7.4 + 32 ? 'no' : '';
+    x += t.size;
+    if (isNew && canAnimate()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE });
+  }
+  for (const [id, e] of segments) {
+    if (alive.has(id)) continue;
+    segments.delete(id); e.lastChild.className = 'no'; e.disabled = true;
+    if (canAnimate()) e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }).onfinish = () => e.remove();
+    else e.remove();
+  }
+  const clamp = f => Math.max(0, Math.min(1, f)), xt = clamp(st.tot * GB / total), xl = clamp(1 - st.free * GB / total);
+  $('#mTot').style.left = xt * 100 + '%'; $('#mFree').style.left = xl * 100 + '%';
+  $('.reserve').style.width = (1 - xl) * 100 + '%';
+  const hT = $('#hTot'), hL = $('#hFree');
+  hT.max = hL.max = max;
+  if (!dragging) { hT.value = st.tot; hL.value = max - st.free; }
+  hT.setAttribute('aria-valuetext', st.tot + ' GB'); hL.setAttribute('aria-valuetext', st.free + ' GB');
+  const et = $('#eTot'), el = $('#eFree');
+  et.innerHTML = T`<span class="long">Lastcopy up to </span><b>${st.tot} GB</b>`;
+  el.innerHTML = T`<b>${st.free} GB</b> <span class="long">always </span>free`;
+  const start = Math.min(L - el.offsetWidth, xl * L);
+  el.style.left = start + 'px';
+  et.style.left = Math.max(0, Math.min(xt * L, start - 12) - et.offsetWidth) + 'px';
+}
+function drawList(v, alive) {
+  animateMoves(() => {
+    for (const [id, e] of rowsById) if (!alive.has(id)) { rowsById.delete(id); remove(e); }
+    let before = null;
+    v.forEach((t, i) => {
+      let e = rowsById.get(t.id);
+      const isNew = !e;
+      if (isNew) rowsById.set(t.id, e = createRow(t));
+      const place = before ? before.nextElementSibling : list.firstElementChild;
+      if (place !== e) list.insertBefore(e, place);
+      updateRow(e, t, i);
+      before = e;
+      if (isNew && canAnimate()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, delay: 60, easing: EASE, fill: 'backwards' });
+    });
+    const empty = list.querySelector('.empty');
+    if (!v.length && !empty) list.insertAdjacentHTML('beforeend', '<p class="empty">' + T`No archive fits in this space` + '</p>');
+    else if (v.length) empty?.remove();
+    const rf = S.rejected;
+    setText($('#rejectedList'), rf.length ? `<button class="bq" data-rejected aria-expanded="${st.rejectedList}">${pl(rf.length, 'rejected', 'rejected')}</button>${st.rejectedList ? `<ul>${rf.map(t => `<li>${esc(t.name)}${makeButton('restore', t, T`Put back among the choices`, 'bq')}</li>`).join('')}</ul>` : ''}` : '');
+  });
+}
+function drawBelow() {
+  const excluded = S.candidates.filter(t => t.seeders === 1 && t.size > maximum() * GB).length;
+  const explain = { tot: T`The most it can use`, free: T`Below this, downloads stop`,
+    max: excluded ? pl(excluded, 'archive with only one copy is left out', 'archives with only one copy are left out') : T`None with a single copy is left out` };
+  Object.keys(FIELDS).forEach((k, n) => {
+    const i = $(`[data-k=${k}]`), p = $('#p' + k);
+    i.disabled = freeSpace() === null;
+    if (i !== D.activeElement || i._leave) i.value = values()[n];
+    i._leave = false;
+    p.textContent = st.hints[k] || explain[k];
+    p.classList.toggle('warn', !!st.hints[k]);
+  });
+  $('#part').hidden = freeSpace() === null || defaults().every((x, i) => x === values()[i]);
+  $('#watched').textContent = S.watched;
+  $('#copies').textContent = S.last_backup ? new Date(S.last_backup).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long' }) : T`None`;
+  [$('#verifiedCount').textContent, $('#verifiedNote').textContent] = verifiedFiles(S.kept.filter(t => t.completed));
+  [$('#outsideValue').textContent, $('#outsideNote').textContent] = reachability(S.from_outside);
+  $('#let').textContent = S.next_reading ? T`One every ${S.preferences.reading_hours} hours, the next after ${clock(S.next_reading)}` : T`One every ${S.preferences.reading_hours} hours`;
+  $('#letn').textContent = S.provisional ? T`${S.readings} of ${5}` : S.readings;
+  const groups = [[T`No complete copies`, T`They cannot be downloaded`, S.without_seeders], [T`Too big`, T`A single copy, but over the limit you chose`, S.too_large],
+    [T`Released`, T`Safe by now`, S.released], [T`Given up`, T`Download stuck for ${pl(S.preferences.max_stall_days, 'day', 'days')} or bigger than expected`, S.given_up]];
+  setText($('#lists'), groups.filter(g => g[2].length).map(([name, below, l]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="val">${l.length}</span>${ARROW}</summary><ul>${l.map(t => `<li><a href="${esc(t.link)}" target="_blank" rel="noreferrer">${esc(t.name)}</a><span>${G(t.size)}${l === S.released || l === S.given_up ? makeButton('reconsider', t, T`Put back`, 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
+    + (S.uploaded_total ? `<div class="field"><div><h2>${T`Uploaded`}</h2><p class="m">${T`Data given to others so far`}</p></div><span class="val">${G(S.uploaded_total)}</span></div>` : ''));
+}
+/* ---------- sources and modes ---------- */
+let F = null, A = [];                            // the catalog and the topics sent by the server
+const OTHER = 'other';
+const filterState = { search: '', all: false, count: 12, topic: '', site: '', rare: false };
+const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Most archives`, efficient: T`Most useful per GB` };
+const LINK = /(academictorrents\.com\/collection|sciop\.net\/datasets)\/./i;
+const fold = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const rarityText = f => f.rare === null ? T`Not counted yet` : f.rare ? (f.rare_gb ? `${pl(f.rare, 'rare', 'rare')}, ${f.rare_gb.toLocaleString(LOCALE)} GB` : T`${pl(f.rare, 'rare', 'rare')}, less than 0.1 GB`) : T`None rare`;
+const topicName = id => tr(A.find(a => a.id === id)?.name ?? 'Other') ?? T`Other`;
+const topicsOf = f => f.topics.length ? f.topics : [OTHER];
+/* Once per catalog: the text to search in, without accents and with the topic names. */
+const prepare = l => l.map(f => ({ ...f, _name: fold(`${f.name} ${f.title}`), _text: fold([f.name, f.title, f.description, f.site, ...topicsOf(f).map(topicName)].join(' ')) }));
+function source(f) {
+  const id = esc(f.id), name = esc(f.name);
+  return `<div class="source"><div>${f.enabled ? `<input class="namef" data-fname="${id}" value="${name}" maxlength="80" aria-label="${T`Name of ${name}`}">` : `<p><b style="font-weight:500">${name}</b></p>`}<p class="m"><a href="${esc(f.link)}" target="_blank" rel="noreferrer">${esc(f.site)}</a>, ${topicsOf(f).map(a => esc(topicName(a))).join(', ')}</p>${f.description || f.title !== f.name ? `<p class="m" title="${esc(f.description || f.title)}">${esc(f.description || f.title)}</p>` : ''}</div><span class="r">${rarityText(f)}</span>`
+    + (f.enabled ? `<select data-fpriority="${id}" aria-label="${T`What to take first from ${name}`}">${Object.entries(MODES).map(([k, v]) => `<option value="${k}"${k === f.priority ? ' selected' : ''}>${v}</option>`).join('')}</select>` : '<span></span>')
+    + `<button class="sw" role="switch" data-source="${id}" aria-checked="${f.enabled}" aria-label="${name}"${f.blocked ? ' disabled' : ''}></button></div>`;
+}
+/* All the filters except the topic: so next to each topic is how many you would find. */
+function filtered(words) {
+  return F.filter(f => (filterState.all || f.enabled) && (!filterState.site || f.site === filterState.site) && (!filterState.rare || f.rare > 0) && words.every(p => f._text.includes(p)));
+}
+function drawTopics(base) {
+  const count = new Map;
+  for (const f of base) for (const a of topicsOf(f)) count.set(a, (count.get(a) ?? 0) + 1);
+  const chip = (id, name, n) => `<button data-topicbar="${id}" aria-pressed="${filterState.topic === id}"${n || filterState.topic === id ? '' : ' disabled'}>${esc(name)}<span>${n}</span></button>`;
+  const e = $('#topicbar'), focused = e.contains(D.activeElement) ? D.activeElement.dataset.topicbar : null;
+  setText(e, chip('', T`All topics`, base.length) + [...A, { id: OTHER, name: T`Other` }].map(a => chip(a.id, tr(a.name), count.get(a.id) ?? 0)).join(''));
+  if (focused !== null) e.querySelector(`[data-topicbar="${focused}"]`)?.focus();
+}
+function drawSources() {
+  if (!F) return;
+  const link = LINK.test(filterState.search), words = link ? [] : fold(filterState.search).split(/\s+/).filter(Boolean);
+  const base = filtered(words), inName = f => words.length && words.every(p => f._name.includes(p));
+  const found = base.filter(f => !filterState.topic || topicsOf(f).includes(filterState.topic))
+    .sort((a, b) => inName(b) - inName(a) || (b.rare ?? -1) - (a.rare ?? -1) || a.name.localeCompare(b.name));
+  const filters = words.length || filterState.topic || filterState.site || filterState.rare;
+  $('#fn').textContent = T`${F.filter(f => f.enabled).length} of ${F.length} on`;
+  $('[data-add]').hidden = $('#rights').hidden = !link;
+  $('#topicbar').hidden = $('.filters').hidden = link;
+  drawTopics(base);
+  D.querySelectorAll('[data-fall]').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.fall === filterState.all));
+  $('#fsite').value = filterState.site; $('#frare').checked = filterState.rare;
+  setText($('#found'), link || !filters ? '' : `${pl(found.length, 'source found', 'sources found')}<button class="bq" data-fclear>${T`Clear filters`}</button>`);
+  $('#found').hidden = link || !filters;
+  const focused = D.activeElement?.closest?.('#flista') && D.activeElement.dataset;
+  setText($('#flista'), link ? `<p class="empty">${T`Press Add to turn on this source`}</p>` : found.length ? found.slice(0, filterState.count).map(source).join('')
+    : `<p class="empty">${filterState.all ? T`No sources with these filters` : T`No sources that are on match these filters. Press All to search the others too`}</p>`);
+  if (focused) [...D.querySelectorAll('#flista [data-source],#flista [data-fpriority]')].find(e => (focused.source && e.dataset.source === focused.source) || (focused.fpriority && e.dataset.fpriority === focused.fpriority))?.focus();
+  const more = $('[data-fmore]');
+  more.hidden = link || found.length <= filterState.count;
+  more.textContent = T`Show ${Math.min(24, found.length - filterState.count)} more`;
+}
+/* Whoever searches or picks a filter wants to see the whole catalog. "On" remains a deliberate choice. */
+function applyFilter(changes) {
+  const clean = !filterState.search && !filterState.topic && !filterState.site && !filterState.rare;
+  Object.assign(filterState, { count: 12 }, clean ? { all: true } : {}, changes);
+  drawSources();
+}
+async function loadSources() {
+  try {
+    const [f, a] = await Promise.all(['/sources.json', '/topics.json'].map(x => fetch(x)));
+    if (!f.ok || !a.ok) return;
+    A = await a.json(); F = prepare((await f.json()).map(translated));
+    setText($('#fsite'), `<option value="">${T`All sites`}</option>` + [...new Set(F.map(x => x.site))].sort().map(x => `<option>${esc(x)}</option>`).join(''));
+    drawSources();
+  } catch { /* refresh() reports it if Lastcopy is off */ }
+}
+const RULES = [
+  [T`Speed and hours`, T`How much bandwidth it can use`, [['upload_day', T`Upload by day`, T`How much it can send`, 'KB/s'], ['upload_night', T`Upload at night`, T`How much it can send`, 'KB/s'],
+    ['night_from', T`Night starts at`, T`From 0 to 23`, T`h`], ['night_to', T`Night ends at`, T`From 0 to 24`, T`h`],
+    ['download', T`Download`, T`0 means no limit`, 'KB/s'], ['max_peers', T`Connected people`, T`At most, in total`, '']]],
+  [T`Rules`, T`What is rare and when it is safe`, [['rare_up_to', T`Rare up to`, T`Complete copies online`, T`copies`], ['safe_copies', T`Safe with`, T`Other complete copies, besides yours`, T`copies`],
+    ['safe_days', T`For how long`, T`Days in a row with those copies`, T`days`], ['min_keep_days', T`Keep it at least`, T`Before proposing to let it go`, T`days`],
+    ['max_stall_days', T`Give up after`, T`If a download makes no progress`, T`days`], ['reading_hours', T`Check the sources every`, T`More often, fresher data`, T`h`, [3, 6, 12]],
+    ['verify_days', T`Check the files every`, T`0 means never`, T`days`]]]];
+$('#rules').innerHTML = RULES.map(([name, below, entries]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div>${ARROW}</summary>${entries.map(([k, n, s, u, choices]) =>
+  `<div class="field"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${choices ? `<select data-p="${k}" aria-labelledby="r-${k}">${choices.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
+function drawPreferences() {
+  const p = S.preferences;
+  $('#psc').textContent = { rare: T`The ones with a single copy`, wanted: T`The ones with the most people waiting`, many: T`The smallest, to have many`, efficient: T`Few copies, many waiting and small size` }[p.priority];
+  $('#pse').textContent = { needed: T`Until there are ${p.safe_copies} other copies for ${pl(p.safe_days, 'day', 'days')}`, always: T`It never proposes letting them go`, goal: T`Up to ${goalTimes()} times its size` }[p.seed];
+  for (const e of D.querySelectorAll('[data-p]')) if (e !== D.activeElement || e.tagName === 'SELECT') e.value = e.dataset.p === 'goal' ? goalTimes() : p[e.dataset.p];
+  for (const e of D.querySelectorAll('[data-psw]')) e.setAttribute('aria-checked', p[e.dataset.psw]);
+  for (const e of D.querySelectorAll('[data-ob]')) e.hidden = p.seed !== 'goal';
+}
+function setPreference(changes, revert) {
+  const before = S.preferences;
+  S = { ...S, preferences: { ...before, ...changes } };
+  const asText = c => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v === true ? 'yes' : v === false ? 'no' : v]));
+  send({ action: 'preferences', ...asText(changes) }, x => say(revert ?? x, revert ? () => setPreference(Object.fromEntries(Object.keys(changes).map(k => [k, before[k]]))) : null));
+  draw();
+}
+function changeSource(id, changes, data) {
+  F = prepare(F.map(f => f.id === id ? { ...f, ...changes } : f));
+  send({ id, ...data }, say);
+  drawSources();
+}
+D.addEventListener('input', e => {
+  if (e.target.id === 'fq') applyFilter({ search: e.target.value });
+});
+D.addEventListener('change', e => {
+  const { p, fpriority, fname } = e.target.dataset, v = e.target.value;
+  if (e.target.id === 'fsite') { applyFilter({ site: v }); return; }
+  if (e.target.id === 'frare') { applyFilter({ rare: e.target.checked }); return; }
+  if (fname) { changeSource(fname, { name: v.trim() || F.find(f => f.id === fname).title }, { action: 'source_name', name: v }); return; }
+  if (fpriority) changeSource(fpriority, { priority: v }, { action: 'source_priority', priority: v });
+  else if (p === 'goal') {
+    const n = +v.trim().replace(',', '.');
+    if (n > 0 && n <= 100) setPreference({ goal: Math.round(n * 100) / 100 }); else { say(T`Enter a number between 0.1 and 100`); e.target.value = goalTimes(); }
+  } else if (p === 'priority' || p === 'seed' || p === 'language') setPreference({ [p]: v });
+  else if (p) {  // all the others are whole numbers: the server checks the limits
+    if (/^\d{1,6}$/.test(v.trim())) setPreference({ [p]: +v }); else { say(T`Enter a whole number`); e.target.value = S.preferences[p]; }
+  }
+});
+D.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'fq' && LINK.test(filterState.search)) addSource(); });
+function addSource() {
+  say(T`Checking the source`);
+  send({ action: 'add_source', link: filterState.search }, x => { $('#fq').value = ''; Object.assign(filterState, { search: '', topic: '', site: '', rare: false, all: false }); drawSources(); say(x); });
+}
+function sourceClick(d) {
+  if ('add' in d) addSource();
+  else if ('fall' in d) Object.assign(filterState, { all: !!d.fall, count: 12 });
+  else if ('topicbar' in d) applyFilter({ topic: filterState.topic === d.topicbar ? '' : d.topicbar });
+  else if ('fclear' in d) { $('#fq').value = ''; Object.assign(filterState, { search: '', topic: '', site: '', rare: false, count: 12 }); $('#fq').focus(); }
+  else if ('fmore' in d) filterState.count += 24;
+  else if ('prefreset' in d) send({ action: 'reset_preferences' }, say);
+  else if (d.source) { const enabled = !F.find(f => f.id === d.source).enabled; changeSource(d.source, { enabled }, { action: 'source', enabled: enabled ? 'yes' : 'no' }); }
+  else if (d.psw) setPreference({ [d.psw]: !S.preferences[d.psw] }, d.psw === 'automatic' && !S.preferences.automatic ? T`Now it downloads and lets go by itself` : undefined);
+  else return false;
+  drawSources();
+  return true;
+}
+function drawSaveBar(v) {
+  const e = $('#save'), c = isChanged();
+  if (c) {
+    const gone = v.filter(t => t.state === 'over').map(t => t.name), newOnes = v.filter(t => !t.mine);
+    e.querySelector('p').textContent = gone.length
+      ? T`These do not fit: ${gone.join(', ')}. Nothing is deleted without your OK`
+      : newOnes.length ? T`With these values: ${pl(newOnes.length, 'archive', 'archives')}, ${wholeGB(sum(newOnes))} GB`
+        : S.kept.length ? T`The archives stay where they are` : T`No archive fits`;
+  }
+  e.classList.toggle('up', c); e.inert = !c;
+}
+function draw() {
+  if (!S) return;
+  const v = entries(), alive = new Set(v.map(t => t.id)), [h, hs] = title(v), dead = freeSpace() === null;
+  $('#P').hidden = false;
+  D.body.classList.toggle('live', live && !dragging);
+  bar.parentElement.classList.toggle('moved', live && !dragging);
+  const [sx, sc] = S.paused ? [T`Paused`, ''] : { active: [T`VPN on`, 'ok'], 'no VPN': [T`On, without VPN`, 'ok'], inactive: [T`Downloads off`, 'no'] }[S.vpn] || [T`No VPN chosen`, ''];
+  $('#state').textContent = sx; $('#state').className = 'state ' + sc;
+  $('#paused').textContent = S.paused ? T`Resume` : T`Pause`;
+  setText($('#h'), esc(h), true); setText($('#hs'), esc(hs), !v.some(t => t.state === 'arriving'));
+  $('#all').classList.toggle('gone', S.paused || isChanged() || v.filter(t => t.state === 'fresh').length < 2);
+  const trouble = !S.responding ? T`Lastcopy is not responding: this data may be old`
+    : dead ? T`The disk is not responding: downloads and sharing are stopped, and the space cannot be changed`
+    : S.disk_errors ? T`The disk has recorded errors: it may be failing. Check it and keep a copy of what you need` : S.error ? T`Problem: ${S.error}` : '';
+  $('#trouble').textContent = trouble; $('#trouble').hidden = !trouble;
+  $('#disk').hidden = dead;
+  if (!dead) { legend(v); drawDisk(v, alive); }
+  drawList(v, alive);
+  drawBelow();
+  drawPreferences();
+  drawSaveBar(v);
+  st.wave = false;
+}
+function legend(v = entries()) {
+  if (freeSpace() === null) return;
+  const t = st.fromBar && v.find(x => x.id === st.hov), a = $('#l1'), o = sum(v), downloads = v.some(x => !x.mine || x.missing);
+  const label = v.some(x => x.mine) ? T`used by Lastcopy` : S.provisional ? T`provisional` : T`chosen`;
+  if (t) { cancelAnimationFrame(a._r); a.innerHTML = `<b>${esc(t.name)}</b>, ${G(t.size)}`; }
+  else countTo(a, o, x => `<b>${wholeGB(x)} GB</b> ${label}`);
+  countTo($('#l2'), diskSize() - o, x => `<b>${wholeGB(x)} GB</b> ${downloads ? T`would stay free` : T`free on the disk`}`);
+}
+
+/* ---------- messages at the bottom ---------- */
+function say(x, revert) {
+  const e = $('#toast');
+  clearTimeout(timer); toast = revert;
+  e.querySelector('p').textContent = x;
+  e.querySelector('button').hidden = !revert;
+  e.classList.add('up'); e.inert = false;
+  const close = () => { if (e.matches(':hover,:focus-within')) timer = setTimeout(close, 1500); else hush(); };
+  timer = setTimeout(close, revert ? 6000 : 3500);
+}
+function hush() {
+  clearTimeout(timer); toast = null;
+  $('#toast').classList.remove('up'); $('#toast').inert = true;
+}
+
+/* ---------- server ---------- */
+const fieldsInGB = c => Object.values(FIELDS).map(n => Math.round(c[n] / GB)), defaults = () => fieldsInGB(S.settings.defaults);
+function setFields(v) { [st.tot, st.free, st.max] = v; st.hints = {}; }
+// Transmission counts a few bytes more than SciOp: without this it would start from -1%.
+const clampMissing = l => l.map(t => ({ ...t, missing: Math.min(t.missing, t.size) }));
+function accept(s, force) {
+  const keep = S && isChanged() && !force;  // do not throw away the changes being tried
+  S = { ...s, kept: clampMissing(s.kept), responding: true };
+  st.saved = fieldsInGB(s.settings.values);
+  if (!keep) setFields(st.saved);
+}
+let queue = Promise.resolve(), inFlight = 0, frame = 0;
+async function refresh() {
+  const ticket = ++frame;
+  try {
+    const r = await fetch('/state.json');
+    if (!r.ok) throw Error(r.status);
+    const s = await r.json();
+    if (ticket !== frame || inFlight || dragging) return;
+    accept(s);
+  } catch {
+    if (ticket !== frame) return;
+    if (!S) { $('#P').hidden = false; $('#h').textContent = T`Lastcopy is not responding`; $('#hs').textContent = T`I will try again in a minute.`; return; }
+    S = { ...S, responding: false };
+  }
+  draw();
+}
+/* One command at a time. In the end the state the server answers with always counts. */
+function send(data, done) {
+  inFlight++; frame++;
+  queue = queue.then(async () => {
+    let r = null, problem = T`Lastcopy is not responding, nothing was changed`;
+    try {
+      const x = await fetch('/command', { method: 'POST', body: new URLSearchParams(data) });
+      if (x.status === 401) problem = T`The password is needed, nothing was changed`;
+      else r = await x.json();
+    } catch { /* problem is already set */ }
+    inFlight--;
+    if (/source|preferences/.test(data.action)) loadSources();
+    if (r) r.message = translateServer(r.message);
+    if (!r) { say(problem); if (!inFlight) await refresh(); return; }
+    if (!r.ok) say(r.message[0].toUpperCase() + r.message.slice(1));
+    else done?.(r.message);
+    if (!inFlight) { accept(r.state, r.ok && (data.action === 'save' || data.action === 'reset')); draw(); }
+  });
+}
+/* Moves the rows at once, without waiting for the answer. */
+function moveRows(ids, to) {
+  const piles = ['suggested', 'waiting', 'rejected'], who = piles.flatMap(p => S[p]).filter(t => ids.includes(t.id));
+  S = { ...S, ...Object.fromEntries(piles.map(p => [p, [...S[p].filter(t => !ids.includes(t.id)), ...(p === to ? who : [])]])) };
+}
+const PILE = { approve: 'waiting', reject: 'rejected', undo: 'suggested' };
+function decide(action, ids) { moveRows(ids, PILE[action]); send({ action, id: ids.join(' ') }); }
+
+/* ---------- hands ---------- */
+const nameOf = id => entries().find(t => t.id === id)?.name ?? '';
+D.addEventListener('click', e => {
+  if (e.detail > 1 || !S) return;
+  const b = e.target.closest('button'), r = e.target.closest('[data-r]');
+  if (e.target.closest('a') || (!b && (!r || e.target.closest('.detail')))) return;
+  const d = b ? b.dataset : { go: r.dataset.r };
+  if (sourceClick(d)) return;
+  if (d.yes) { hush(); decide('approve', [d.yes]); }
+  else if ('all' in d) {
+    const ids = S.suggested.map(t => t.id);
+    st.wave = true;
+    say(T`${ids.length} archives approved`, () => decide('undo', ids));
+    decide('approve', ids);
+  } else if (d.no) {
+    if (st.sel === d.no) st.sel = null;
+    say(T`${nameOf(d.no)} rejected`, () => decide('undo', [d.no]));
+    decide('reject', [d.no]);
+  } else if (d.restore) { hush(); decide('undo', [d.restore]); if (!S.rejected.length) st.rejectedList = false; }
+  else if (d.stop || d.start) { send({ action: d.stop ? 'stop' : 'start', id: d.stop || d.start }, say); return; }
+  else if (d.reconsider) { send({ action: 'reconsider', id: d.reconsider }, say); return; }
+  else if (d.conf) st.conf = d.conf;
+  else if (d.noconf) st.conf = null;
+  else if (d.gone) { st.conf = st.sel = null; send({ action: 'remove', id: d.gone }, say); }
+  else if ('revert' in d) { const f = toast; hush(); f?.(); }
+  else if ('rejected' in d) st.rejectedList = !st.rejectedList;
+  else if ('pause' in d) { const action = S.paused ? 'resume' : 'pause'; S = { ...S, paused: !S.paused }; send({ action }); }
+  else if ('save' in d) {
+    const v = values(), same = defaults().every((x, i) => x === v[i]);
+    send(same ? { action: 'reset' } : { action: 'save', ...Object.fromEntries(Object.values(FIELDS).map((n, i) => [n, v[i]])) }, say);
+    return;
+  } else if ('undo' in d) setFields(st.saved);
+  else if ('defaults' in d) setFields(defaults());
+  else if (d.go || d.s) {
+    const id = d.go || d.s;
+    st.conf = null; st.sel = st.sel === id && !d.s ? null : id;
+    draw();
+    if (d.s) rowsById.get(id)?.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    return;
+  } else return;
+  draw();
+});
+D.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && st.conf !== null) { st.conf = null; draw(); }
+  const i = e.target, k = i.dataset?.k;
+  if (!k) return;
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    adjust(k, (k === 'max' ? maximum() : st[k]) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+    i._leave = true; draw();
+  } else if (e.key === 'Enter') i.blur();
+});
+/* hovering a row lights up its piece of disk, and the other way round */
+D.addEventListener('pointerover', e => {
+  if (e.pointerType === 'touch' || !S) return;
+  const s = e.target.closest?.('[data-s]'), r = e.target.closest?.('[data-r]'), id = s?.dataset.s ?? r?.dataset.r ?? null;
+  if (id === st.hov && !!s === st.fromBar) return;
+  st.hov = id; st.fromBar = !!s;
+  for (const [k, x] of segments) x.classList.toggle('lit', k === id || k === st.sel);
+  for (const [k, x] of rowsById) x.classList.toggle('lit', !!s && k === id);
+  legend();
+});
+/* over a bar its number is shown; outside, the highest comes back */
+D.addEventListener('pointerover', e => {
+  const q = e.target.closest?.('[data-q]'), g = q?.closest('.gr');
+  for (const p of D.querySelectorAll('[data-idle]')) p.textContent = g?.contains(p) ? q.dataset.q : p.dataset.idle;
+});
+const limits = k => {
+  const total = diskSize() / GB;
+  return { tot: [1, Math.floor(total - st.free)], free: [MIN_FREE, Math.floor(total - st.tot)], max: [1, st.tot] }[k];
+};
+function adjust(k, x) {
+  const [a, b] = limits(k), y = Math.max(a, Math.min(b, Math.round(x) || 0));
+  const suffix = { tot: T`, with ${st.free} always free`, free: T`, with ${st.tot} for Lastcopy`, max: T`, the same as the space for Lastcopy` }[k];
+  st.hints[k] = y === Math.round(x) ? '' : x > b ? T`At most ${b} GB${suffix}` : T`At least ${a} GB`;
+  st[k] = y;
+}
+D.addEventListener('input', e => {
+  const h = e.target.id, k = e.target.dataset.k;
+  if (k) {
+    const x = e.target.value.trim(), [a, b] = limits(k);
+    if (!/^\d+$/.test(x)) st.hints[k] = x ? T`Whole numbers only` : '';
+    else if (+x >= a && +x <= b) adjust(k, +x);
+  } else if (h === 'hTot' || h === 'hFree') {
+    adjust(h === 'hTot' ? 'tot' : 'free', h === 'hTot' ? +e.target.value : e.target.max - e.target.value);
+    st.hints = {}; dragging = true;
+  } else return;
+  draw();
+});
+D.addEventListener('change', e => {
+  const k = e.target.dataset.k;
+  if (k) {
+    const x = e.target.value.trim();
+    if (/^\d+$/.test(x)) adjust(k, +x); else st.hints[k] = '';
+    e.target._leave = true;
+  }
+  dragging = false; draw();
+});
+const withoutMotion = f => { const x = live; live = false; f(); live = x; D.body.classList.toggle('live', x); };
+new ResizeObserver(() => withoutMotion(draw)).observe(bar);
+D.addEventListener('visibilitychange', () => { if (!D.hidden) refresh(); });
+setInterval(() => { if (!D.hidden && !inFlight && !dragging && st.conf === null) refresh(); }, 60000);
+/* During downloads it asks only for the numbers that change. */
+setInterval(async () => {
+  if (D.hidden || inFlight || dragging || !S?.kept.some(t => !t.completed)) return;
+  const ticket = frame;
+  try {
+    const a = await (await fetch('/progress.json')).json();
+    if (ticket !== frame || inFlight || dragging) return;
+    S = { ...S, space: { ...S.space, free_on_disk: a.free }, kept: clampMissing(S.kept.map(t => ({ ...t, ...a.torrent[t.id] }))) };
+    draw();
+  } catch { /* refresh() reports it if Lastcopy is off */ }
+}, 3000);
+hush();
+loadSources();
+Promise.all([refresh(), D.fonts.ready]).then(() => { withoutMotion(draw); requestAnimationFrame(() => { live = true; D.body.classList.add('live'); }); });

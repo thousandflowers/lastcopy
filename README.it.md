@@ -1,14 +1,14 @@
-# Custode
+# Lastcopy
 
 [English](README.md)
 
-Custode tiene in vita archivi pubblici che rischiano di sparire. Cerca i torrent rimasti con pochissime copie complete, li scarica su un disco di casa e li condivide finché servono.
+Lastcopy tiene in vita archivi pubblici che rischiano di sparire. Cerca i torrent rimasti con pochissime copie complete, li scarica su un disco di casa e li condivide finché servono.
 
-Gira su un Raspberry Pi 3B, in Python, senza librerie da installare. Si comanda da una pagina web visibile solo nella rete di casa.
+Gira su un Raspberry Pi 3B, in Python, senza librerie da installare. Si comanda da una pagina web visibile solo nella rete di casa. Il codice e i nomi nel file di configurazione sono in inglese.
 
 Non scarica niente senza il tuo sì. Mentre condivide, chi partecipa vede il tuo indirizzo IP, come con ogni torrent, a meno di [usare una VPN](#usare-una-vpn).
 
-![La pagina di Custode: spazio usato, archivi custoditi e copie complete di ognuno](immagini/pagina.png)
+![La pagina di Lastcopy: spazio usato, archivi custoditi e copie complete di ognuno](images/it/page.png)
 
 ## Come funziona
 
@@ -16,7 +16,7 @@ Non scarica niente senza il tuo sì. Mentre condivide, chi partecipa vede il tuo
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
 3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. In modalità automatica fa da solo.
 4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno. Un giorno dopo il download, e poi ogni 30, rilegge i file di ogni archivio, uno alla volta e di notte: se qualcuno è rovinato ti avvisa e lo riscarica.
-5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta. Poi tira a sorte a ogni lettura se tocca a lui uscire, per non farlo insieme agli altri Custode: di solito servono pochi giorni, o qualche settimana se le copie sono appena sufficienti.
+5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta. Poi tira a sorte a ogni lettura se tocca a lui uscire, per non farlo insieme agli altri Lastcopy: di solito servono pochi giorni, o qualche settimana se le copie sono appena sufficienti.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
@@ -29,7 +29,7 @@ Si sceglie dalla pagina, anche fonte per fonte:
 - **Più numerosi:** prima i più piccoli.
 - **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.
 
-Ogni Custode ha il suo sorteggio, così tanti Custode salvano archivi diversi.
+Ogni Lastcopy ha il suo sorteggio, così tanti Lastcopy salvano archivi diversi.
 
 ### Quanto condivide
 
@@ -48,7 +48,7 @@ La pagina mostra sempre lo stato. Sul telefono arriva un avviso se:
 
 ### Cosa non fa
 
-- Non prende niente da fonti spente o vietate.
+- Non prende niente da fonti spente o blocked.
 - Non scende sotto lo spazio da lasciare libero (50 GB in partenza): se manca posto, ferma i download.
 - Non lavora su un disco che non sta bene: se è staccato o in sola lettura ferma tutto, se il sistema ha segnato errori ti avvisa.
 - Non scarica se i dati sulle copie sono vecchi.
@@ -70,194 +70,194 @@ I torrent con zero copie complete li mostra, ma non li prende: non c'è nessuno 
 
 A dicembre 2026 sono 820 fonti. Si cercano per parola, argomento o sito, e si accendono una per una. Per SciOp e Academic Torrents si può anche incollare il link di una raccolta.
 
-**Aggiungi solo contenuti che hai il diritto di condividere.** Custode non può controllarlo, e chi condivide un torrent ne risponde.
+**Aggiungi solo contenuti che hai il diritto di condividere.** Lastcopy non può controllarlo, e chi condivide un torrent ne risponde.
 
-![La ricerca "clima" tra le fonti, con i filtri per argomento](immagini/fonti.png)
+![La ricerca "clima" tra le fonti, con i filtri per argomento](images/it/sources.png)
 
 ### Lingue
 
-La pagina è in italiano, inglese, cinese e russo. La lingua si sceglie in alto, e ogni browser ricorda la sua. Gli avvisi sul telefono hanno una scelta a parte, **Lingua degli avvisi**. I messaggi nel terminale sono in italiano se il sistema è in italiano, altrimenti in inglese. I nomi degli archivi non sono tradotti.
+La pagina è in italiano, inglese, cinese e russo. La lingua si sceglie in alto, e ogni browser ricorda la sua. Gli avvisi sul telefono hanno una scelta a parte, **Lingua degli avvisi**, e partono in inglese. I messaggi nel terminale sono in italiano se il sistema è in italiano, altrimenti in inglese. I nomi degli archivi non sono tradotti.
 
-Le traduzioni inglese, cinese e russa sono fatte con l'aiuto dell'intelligenza artificiale: se una frase suona male, correggila in `lingue.json`. Per aggiungere una lingua serve una colonna in più in quel file, e una voce in `lingua.js`, in `lingue.py` e nella scelta degli avvisi in `pagina.html`.
+Le traduzioni inglese, cinese e russa sono fatte con l'aiuto dell'intelligenza artificiale: se una frase suona male, correggila in `languages.json`. Per aggiungere una lingua serve una colonna in più in quel file, e una voce in `language.js`, in `languages.py` e nella scelta degli avvisi in `page.html`.
 
 ### Adotta un archivio
 
-La pagina `/adotta` fa tre domande (cosa ti interessa, quanto spazio hai, come vuoi aiutare) e propone fino a tre archivi. Chi non ha Custode può aprire il sito originale e condividere il torrent con un programma qualsiasi.
+La pagina `/adopt` fa tre domande (cosa ti interessa, quanto spazio hai, come vuoi aiutare) e propone fino a tre archivi. Chi non ha Lastcopy può aprire il sito originale e condividere il torrent con un programma qualsiasi.
 
-![Il risultato del test: tre archivi proposti](immagini/adotta.png)
+![Il risultato del test: tre archivi proposti](images/it/adopt.png)
 
 ## Installazione
 
 Servono:
 
 - un Linux con systemd e `apt`, per esempio Raspberry Pi OS o Debian, con `git` e Python 3;
-- un disco sempre montato sotto `/srv`, `/mnt` o `/media`. Custode lo cerca in `/srv/storage`, ma si può cambiare. `findmnt /srv/storage` dice se c'è.
+- un disco sempre montato sotto `/srv`, `/mnt` o `/media`. Lastcopy lo cerca in `/srv/storage`, ma si può cambiare. `findmnt /srv/storage` dice se c'è.
 
 `ufw` non è necessario. Se c'è, lo script aggiunge la regola che fa aprire la pagina dalla rete di casa. Non accende il firewall.
 
-Provato su un solo Raspberry Pi 3B, acceso dal 26 dicembre 2026, e su macchine virtuali con Debian 13. Non è ancora stato provato su altri computer: se lo provi, [raccontami com'è andata](https://github.com/thousandflowers/custode/issues).
+Provato su un solo Raspberry Pi 3B, acceso dal 26 dicembre 2026, e su macchine virtuali con Debian 13. Non è ancora stato provato su altri computer: se lo provi, [raccontami com'è andata](https://github.com/thousandflowers/lastcopy/issues).
 
 ### Quanto consuma
 
 Misurato su un Raspberry Pi 3B (1 GB di RAM) con 5 archivi, di cui uno in download a 2,5 MB/s:
 
-- **Custode:** 15 MB di RAM, meno dell'1% di un core.
+- **Lastcopy:** 15 MB di RAM, meno dell'1% di un core.
 - **Transmission:** circa 110 MB di RAM, in media il 14% di un core su quattro, il 20% mentre scarica.
 
 Con 20 archivi che condividono, provati in una macchina virtuale, la RAM di Transmission è salita di circa 20 MB rispetto a zero archivi. Contano di più la velocità e le persone collegate che il numero di archivi.
 
-Più di così non può prendere: 240 MB per Transmission e 96 MB per Custode. Servono quindi circa 350 MB di RAM liberi. Tutti e due lasciano la precedenza agli altri programmi.
+Più di così non può prendere: 240 MB per Transmission e 96 MB per Lastcopy. Servono quindi circa 350 MB di RAM liberi. Tutti e due lasciano la precedenza agli altri programmi.
 
 ### Come si installa
 
 Sul Raspberry:
 
 ```sh
-git clone https://github.com/thousandflowers/custode.git
-cd custode
-sudo sh installa.sh
+git clone https://github.com/thousandflowers/lastcopy.git
+cd lastcopy
+sudo sh install.sh
 ```
 
-Lo script trova da solo l'indirizzo del computer e la sua rete, e li scrive in `/etc/custode/custode.conf`. Se il disco è altrove o vuoi cambiare qualcosa, modifica la sezione `[casa]` con `sudo nano /etc/custode/custode.conf` e rilancialo:
+Lo script trova da solo l'indirizzo del computer e la sua rete, e li scrive in `/etc/lastcopy/lastcopy.conf`. Se il disco è altrove o vuoi cambiare qualcosa, modifica la sezione `[home]` con `sudo nano /etc/lastcopy/lastcopy.conf` e rilancialo:
 
 | Voce | Cosa decide |
 |---|---|
-| `indirizzo`, `porta` | Dove si apre la pagina |
-| `rete` | Chi può aprirla. Vale anche per la regola del firewall |
-| `disco` | Dove è montato il disco |
-| `porta_torrent` | La porta su cui arrivano gli altri |
-| `vpn`, `vpn_dns`, `letture_solo_vpn` | Facoltativi, vedi [Usare una VPN](#usare-una-vpn) |
+| `address`, `port` | Dove si apre la pagina |
+| `network` | Chi può aprirla. Vale anche per la regola del firewall |
+| `disk` | Dove è montato il disco |
+| `torrent_port` | La porta su cui arrivano gli altri |
+| `vpn`, `vpn_dns`, `readings_vpn_only` | Facoltativi, vedi [Usare una VPN](#usare-una-vpn) |
 
-Lo script crea l'utente `custode`, installa Transmission se manca, genera la password e avvia i servizi.
+Lo script crea l'utente `lastcopy`, installa Transmission se manca, genera la password e avvia i servizi.
 
-**Se usi già Transmission:** lo script blocca il servizio di sistema `transmission-daemon`, perché Custode ne usa uno suo. Il tuo continua fino al prossimo riavvio, poi non riparte. Per riaverlo: `sudo systemctl unmask transmission-daemon`. Le versioni in Docker non vengono toccate.
+**Se usi già Transmission:** lo script blocca il servizio di sistema `transmission-daemon`, perché Lastcopy ne usa uno suo. Il tuo continua fino al prossimo riavvio, poi non riparte. Per riaverlo: `sudo systemctl unmask transmission-daemon`. Le versioni in Docker non vengono toccate.
 
 Per leggere la password della pagina:
 
 ```sh
-sudo grep password /etc/custode/segreti.conf
+sudo grep password /etc/lastcopy/secrets.conf
 ```
 
 Infine apri l'indirizzo che lo script stampa alla fine. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
 
 ### Le prime cose da guardare
 
-1. **Spazio**, in fondo alla pagina. In partenza Custode usa fino a 200 GB, ne lascia sempre liberi 50 e prende archivi fino a 80 GB l'uno. Con un disco da 100 GB puoi mettere 40, 20 e 20.
+1. **Spazio**, in fondo alla pagina. In partenza Lastcopy usa fino a 200 GB, ne lascia sempre liberi 50 e prende archivi fino a 80 GB l'uno. Con un disco da 100 GB puoi mettere 40, 20 e 20.
 2. **Fonti.** Ce ne sono 22 già accese, scelte tra clima, scienza, storia e dati pubblici. Spegni quelle che non vuoi condividere e accendine altre: sono tutte nello stesso elenco.
 
 ### Aggiornare
 
 ```sh
-sudo custode-aggiorna
+sudo lastcopy-update
 ```
 
 Scarica l'ultima versione, la installa e controlla che funzioni. Se non parte, rimette da solo quella di prima. Configurazione, password e archivi restano. Cosa cambia è scritto in [CHANGELOG.md](CHANGELOG.md).
 
 ### Facoltativo
 
-- **Account Academic Torrents:** `sudo custode-chiave` chiede la chiave API, la prova e la salva. I torrent custoditi risultano così ospitati dal tuo account.
-- **Avvisi sul telefono:** in `/etc/custode/segreti.conf`, `canale_ntfy` è il canale da seguire nell'app [ntfy](https://ntfy.sh). Gli avvisi sono frasi fisse, senza nomi di archivi.
+- **Account Academic Torrents:** `sudo lastcopy-key` chiede la chiave API, la prova e la salva. I torrent custoditi risultano così ospitati dal tuo account.
+- **Avvisi sul telefono:** in `/etc/lastcopy/secrets.conf`, `ntfy_channel` è il canale da seguire nell'app [ntfy](https://ntfy.sh). Gli avvisi sono frasi fisse, senza nomi di archivi.
 - **Connessioni in arrivo:** vedi [Farsi raggiungere da fuori](#farsi-raggiungere-da-fuori).
 
 ### Farsi raggiungere da fuori
 
-Con la porta chiusa Custode condivide solo con chi contatta lui. Con la porta aperta possono collegarsi tutti, e un archivio raro si copia più in fretta. Lo script non apre niente da solo. Per farlo:
+Con la porta chiusa Lastcopy condivide solo con chi contatta lui. Con la porta aperta possono collegarsi tutti, e un archivio raro si copia più in fretta. Lo script non apre niente da solo. Per farlo:
 
-1. Sul Raspberry: `sudo ufw allow 51414 comment 'custode torrent'`
+1. Sul Raspberry: `sudo ufw allow 51414 comment 'lastcopy torrent'`
 2. Sul router: inoltra la porta 51414, TCP e UDP, verso il Raspberry. Per IPv6 di solito c'è una voce a parte, "apertura porte IPv6".
-3. Riavvia il controllo: `sudo systemctl restart custode`
+3. Riavvia il controllo: `sudo systemctl restart lastcopy`
 
-Se hai cambiato `porta_torrent`, usa quel numero.
+Se hai cambiato `torrent_port`, usa quel numero.
 
 La pagina dice com'è andata, alla voce **Raggiungibile da fuori**. Il controllo parte due volte al giorno e lo fa il servizio del progetto Transmission, che per provare la porta vede il tuo indirizzo IP, o quello della VPN se la usi. Si accende e si spegne dalla pagina: in partenza è acceso senza VPN e spento con la VPN. Se IPv4 resta chiusa anche con la porta aperta, è probabile che il tuo operatore usi un indirizzo condiviso (CGNAT): in quel caso conta su IPv6.
 
 ### Usare una VPN
 
-In partenza Custode esce dalla rete di casa. Con una VPN WireGuard i torrent passano solo da lì, e **se la VPN cade non esce più niente**. Per continuare a farti raggiungere scegli un servizio che dà una porta in entrata.
+In partenza Lastcopy esce dalla rete di casa. Con una VPN WireGuard i torrent passano solo da lì, e **se la VPN cade non esce più niente**. Per continuare a farti raggiungere scegli un servizio che dà una porta in entrata.
 
 1. Metti il file del tuo servizio in `/etc/wireguard/wg-vpn.conf`. Nella parte `[Interface]` togli la riga `DNS`, segnati l'indirizzo, e aggiungi:
 
    ```ini
    Table = 7100
-   PostUp = systemctl --no-block try-restart custode-scarica
+   PostUp = systemctl --no-block try-restart lastcopy-download
    ```
 
    La prima riga lascia il resto del Raspberry fuori dalla VPN. La seconda fa ripartire i torrent quando la VPN torna.
 2. Accendila: `sudo systemctl enable --now wg-quick@wg-vpn`
-3. In `/etc/custode/custode.conf`, sezione `[casa]`: `vpn = wg-vpn`, `vpn_dns =` l'indirizzo segnato prima, `porta_torrent =` la porta che ti ha dato il servizio.
+3. In `/etc/lastcopy/lastcopy.conf`, sezione `[home]`: `vpn = wg-vpn`, `vpn_dns =` l'indirizzo segnato prima, `torrent_port =` la porta che ti ha dato il servizio.
 4. Apri quella porta solo sulla VPN: `sudo ufw allow in on wg-vpn to any port PORTA`
-5. Rilancia `sudo sh installa.sh`. Se il blocco non funziona sul tuo sistema, lo script si ferma e lo dice.
+5. Rilancia `sudo sh install.sh`. Se il blocco non funziona sul tuo sistema, lo script si ferma e lo dice.
 
 Quando la VPN torna, i torrent ripartono da soli in una ventina di secondi.
 
-Il blocco riguarda i torrent. Le letture dei siti e gli avvisi passano dalla VPN quando è accesa, dalla rete di casa quando è spenta. Per farli passare **solo** dalla VPN metti `letture_solo_vpn = si`: se la VPN cade si fermano anche loro, quindi non ti arriva nemmeno l'avviso sul telefono. La pagina resta raggiungibile da casa. Il comando `custode-chiave` esce sempre dalla rete di casa.
+Il blocco riguarda i torrent. Le letture dei siti e gli avvisi passano dalla VPN quando è accesa, dalla rete di casa quando è spenta. Per farli passare **solo** dalla VPN metti `readings_vpn_only = yes`: se la VPN cade si fermano anche loro, quindi non ti arriva nemmeno l'avviso sul telefono. La pagina resta raggiungibile da casa. Il comando `lastcopy-key` esce sempre dalla rete di casa.
 
-Per tornare indietro svuota `vpn`, rimetti `letture_solo_vpn = no` e rilancia `installa.sh`.
+Per tornare indietro svuota `vpn`, rimetti `readings_vpn_only = no` e rilancia `install.sh`.
 
 ## Configurazione
 
-Quasi tutto si cambia dalla pagina: spazio, velocità, orari, regole, nomi e fonti. I valori salvati lì hanno la precedenza su `/etc/custode/custode.conf`, che contiene quelli di partenza e viene riletto ogni 5 minuti. Fa eccezione `[casa]`: dopo una modifica rilancia `installa.sh`.
+Quasi tutto si cambia dalla pagina: spazio, velocità, orari, regole, nomi e fonti. I valori salvati lì hanno la precedenza su `/etc/lastcopy/lastcopy.conf`, che contiene quelli di partenza e viene riletto ogni 5 minuti. Fa eccezione `[home]`: dopo una modifica rilancia `install.sh`.
 
-Le fonti in `vietate` restano spente comunque: si cambiano solo dal file.
+Le fonti in `blocked` restano spente comunque: si cambiano solo dal file.
 
 ## Copie dello storico
 
-Ogni notte alle 4:30 lo storico e le scelte vengono copiati nella cartella `custode-copie` del disco. Restano le ultime 7 copie. Per rimetterne una:
+Ogni notte alle 4:30 lo storico e le scelte vengono copiati nella cartella `lastcopy-backups` del disco. Restano le ultime 7 copie. Per rimetterne una:
 
 ```sh
-sudo systemctl stop custode
-sudo install -m 600 -o custode -g custode /srv/storage/custode-copie/custode-AAAA-MM-GG.db /var/lib/custode/custode.db
-sudo systemctl start custode
+sudo systemctl stop lastcopy
+sudo install -m 600 -o lastcopy -g lastcopy /srv/storage/lastcopy-backups/lastcopy-AAAA-MM-GG.db /var/lib/lastcopy/lastcopy.db
+sudo systemctl start lastcopy
 ```
 
-Se il disco è montato altrove, cambia il percorso. Le copie non contengono password né chiavi: quelle stanno in `segreti.conf`, da salvare a parte.
+Se il disco è montato altrove, cambia il percorso. Le copie non contengono password né chiavi: quelle stanno in `secrets.conf`, da salvare a parte.
 
 ## Se qualcosa non va
 
-- **La pagina non si apre:** `systemctl status custode`, poi `journalctl -u custode -n 30`.
-- **"Download spento":** `systemctl status custode-scarica`. Se usi la VPN, controlla anche `systemctl status wg-quick@wg-vpn`.
-- **"Il disco non risponde":** `journalctl -u custode -n 30` dice perché: staccato, non montato o in sola lettura. Riattaccato e montato il disco, Custode riparte da solo.
+- **La pagina non si apre:** `systemctl status lastcopy`, poi `journalctl -u lastcopy -n 30`.
+- **"Download spento":** `systemctl status lastcopy-download`. Se usi la VPN, controlla anche `systemctl status wg-quick@wg-vpn`.
+- **"Il disco non risponde":** `journalctl -u lastcopy -n 30` dice perché: staccato, non montato o in sola lettura. Riattaccato e montato il disco, Lastcopy riparte da solo.
 - **"Il disco ha segnato degli errori":** salva ciò che ti serve, poi controlla il disco da smontato con `fsck`.
 - **È andata via la corrente:** non devi fare niente. Lo storico resta integro, un torrent che Transmission ha dimenticato viene rimesso, e gli ultimi pezzi scaricati vengono riletti il giorno dopo la fine del download.
-- **Avvisi appena installato:** `systemctl status custode-scarica` può dire che manca `queue.json`. Al primo avvio è normale.
+- **Avvisi appena installato:** `systemctl status lastcopy-download` può dire che manca `queue.json`. Al primo avvio è normale.
 - **Nessuna proposta:** è normale nel primo giorno. Dopo, guarda se le fonti accese hanno archivi rari e se c'è spazio.
 
-Se segnali un problema, scrivi la versione: `journalctl -u custode | grep "Custode [0-9]" | tail -1`.
+Se segnali un problema, scrivi la versione: `journalctl -u lastcopy | grep "Lastcopy [0-9]" | tail -1`.
 
 ## Sicurezza
 
 - **Senza VPN, in partenza.** Come con ogni torrent, chi partecipa vede il tuo indirizzo IP. Si può [usare una VPN](#usare-una-vpn).
 - La pagina risponde solo alla rete di casa. Guardare è libero, ogni modifica chiede la password.
 - La pagina usa HTTP, non HTTPS: non esporla su internet.
-- Il servizio che decide può solo leggere il disco. Quello che scarica scrive solo nella cartella `custode` del disco.
-- Password e chiavi stanno solo in `/etc/custode/segreti.conf`, fuori dalla repo.
+- Il servizio che decide può solo leggere il disco. Quello che scarica scrive solo nella cartella `lastcopy` del disco.
+- Password e chiavi stanno solo in `/etc/lastcopy/secrets.conf`, fuori dalla repo.
 
 ## Com'è fatto
 
-Due servizi separati: `custode` decide e mostra la pagina, `custode-scarica` è un Transmission dedicato che scarica e condivide.
+Due servizi separati: `lastcopy` decide e mostra la pagina, `lastcopy-download` è un Transmission dedicato che scarica e condivide.
 
 | File | Compito |
 |---|---|
-| `custode.py` | Avvio e giro ogni 5 minuti |
-| `cervello.py` | Tutte le decisioni: cosa prendere, tenere e lasciare |
-| `motore.py` | Parla con Transmission |
-| `sciop.py`, `academic.py`, `siti.py` | Leggono i siti |
+| `lastcopy.py` | Avvio e giro ogni 5 minuti |
+| `brain.py` | Tutte le decisioni: cosa prendere, tenere e lasciare |
+| `engine.py` | Parla con Transmission |
+| `sciop.py`, `academic.py`, `sites.py` | Leggono i siti |
 | `tracker.py` | Chiede ai tracker quante copie ci sono |
-| `fonti.py`, `argomenti.py`, `argomenti.json` | Catalogo, preferenze e argomenti |
-| `archivio.py` | Storico e scelte, in SQLite |
-| `web.py`, `stato.py` | Server della pagina e dati che mostra |
-| `pagina.*`, `adotta.*` | Le due pagine |
-| `lingue.json`, `lingua.js`, `lingue.py` | Le traduzioni della pagina e degli avvisi |
-| `disco.py` | Controlla che il disco stia bene |
-| `copia.py` | La copia notturna dello storico |
-| `config.py` | Legge e controlla `custode.conf` e `segreti.conf` |
-| `chiave.py` | Il comando `custode-chiave`, per l'account Academic Torrents |
-| `custode-vpn.conf`, `custode-letture.conf` | Il blocco della VPN, usato solo se la imposti |
-| `aggiorna.sh` | Il comando `custode-aggiorna` |
-| `prepara.py` | Per `installa.sh`: legge `[casa]` e prepara servizi e firewall |
-| `riempitivi.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
+| `sources.py`, `topics.py`, `topics.json` | Catalogo, preferenze e argomenti |
+| `store.py` | Storico e scelte, in SQLite |
+| `web.py`, `state.py` | Server della pagina e dati che mostra |
+| `page.*`, `adopt.*` | Le due pagine |
+| `languages.json`, `language.js`, `languages.py` | Le traduzioni della pagina e degli avvisi |
+| `disk.py` | Controlla che il disco stia bene |
+| `backup.py` | La copia notturna dello storico |
+| `config.py` | Legge e controlla `lastcopy.conf` e `secrets.conf` |
+| `account.py` | Il comando `lastcopy-key`, per l'account Academic Torrents |
+| `lastcopy-vpn.conf`, `lastcopy-readings.conf` | Il blocco della VPN, usato solo se la imposti |
+| `update.sh` | Il comando `lastcopy-update` |
+| `prepare.py` | Per `install.sh`: legge `[home]` e prepara servizi e firewall |
+| `padding.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
 
-Per aggiungere un sito si scrive una nuova classe in `siti.py` e la si mette nell'elenco `SITI`. Per cambiare gli argomenti basta modificare `argomenti.json`.
+Per aggiungere un sito si scrive una nuova classe in `sites.py` e la si mette nell'elenco `SITES`. Per cambiare gli argomenti basta modificare `topics.json`.
 
 ### Prove
 
@@ -270,17 +270,17 @@ Usano dati finti, senza rete esterna.
 Per vedere cosa sceglierebbe adesso, senza scaricare niente:
 
 ```sh
-sudo -u custode python3 -B /opt/custode/custode.py rapporto
+sudo -u lastcopy python3 -B /opt/lastcopy/lastcopy.py report
 ```
 
 ## Disinstallazione
 
 ```sh
-sudo sh /opt/custode/disinstalla.sh
+sudo sh /opt/lastcopy/disinstall.sh
 ```
 
-Toglie programma, configurazione e storico. I file scaricati restano nella cartella `custode` del disco, le copie dello storico in `custode-copie`. Il pacchetto `transmission-daemon` resta installato e bloccato: se lo usi tu, `sudo systemctl unmask transmission-daemon`.
+Toglie programma, configurazione e storico. I file scaricati restano nella cartella `lastcopy` del disco, le copie dello storico in `lastcopy-backups`. Il pacchetto `transmission-daemon` resta installato e bloccato: se lo usi tu, `sudo systemctl unmask transmission-daemon`.
 
 ## Licenza
 
-[GPL-3.0](LICENSE): puoi usarlo, modificarlo e ridistribuirlo. Se distribuisci una versione modificata, devi darne il codice con la stessa licenza. Il carattere della pagina è [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), con licenza [OFL 1.1](carattere-licenza.txt).
+[GPL-3.0](LICENSE): puoi usarlo, modificarlo e ridistribuirlo. Se distribuisci una versione modificata, devi darne il codice con la stessa licenza. Il carattere della pagina è [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), con licenza [OFL 1.1](font-license.txt).
