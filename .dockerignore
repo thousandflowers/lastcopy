@@ -1,0 +1,12 @@
+*
+!*.py
+!*.json
+!*.html
+!*.js
+!*.woff2
+!*.service
+!lastcopy.conf
+!font-license.txt
+!LICENSE
+!docker/start.sh
+test_lastcopy.py

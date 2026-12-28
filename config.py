@@ -4,7 +4,7 @@ import ipaddress
 import re
 from dataclasses import dataclass
 
-VERSION = "0.4.0"  # the same as the tag and CHANGELOG.md
+VERSION = "0.5.0"  # the same as the tag and CHANGELOG.md
 GB = 10**9
 MIN_FREE_GB = 10  # GB: below this, the disk risks filling up
 
@@ -148,7 +148,7 @@ def read_home(path):
                     disk=_disk(v["disk"]), torrent_port=_port(v["torrent_port"]),
                     **_vpn(*(c["home"].get(k, "").strip() for k in ("vpn", "vpn_dns", "readings_vpn_only"))))
     except (OSError, KeyError, ValueError, configparser.Error) as e:
-        raise ConfigError(f"lastcopy.conf, [home]: {e}. Correct it and run install.sh again") from e
+        raise ConfigError(f"lastcopy.conf, [home]: {e}. Correct it, then run install.sh again or restart the container") from e
 
 
 def read_secrets(path):

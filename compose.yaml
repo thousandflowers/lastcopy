@@ -1,0 +1,26 @@
+# Lastcopy on a NAS or any Linux with Docker. First change the disk and the user below, then: docker compose up -d
+services:
+  lastcopy:
+    image: ghcr.io/thousandflowers/lastcopy:latest
+    container_name: lastcopy
+    # The network of the host: the page can tell who is at home, and IPv6 works. Linux only, not Docker Desktop.
+    network_mode: host
+    environment:
+      PUID: 1000  # the user that owns the files: the command "id" shows yours
+      PGID: 1000
+      TZ: Etc/UTC  # for the night hours, for example Europe/Rome
+    volumes:
+      - ./config:/config  # settings, password and history
+      - type: bind
+        source: /path/to/your/disk  # CHANGE THIS. Lastcopy writes only in lastcopy and lastcopy-backups, inside it
+        target: /srv/storage
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+    stop_grace_period: 1m
+    mem_limit: 400m
+    read_only: true
+    tmpfs: [/run, /tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL]

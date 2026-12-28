@@ -4,6 +4,7 @@ prepare.py complete CONF               fills in address and network if missing
 prepare.py values CONF                 prints the values for the script
 prepare.py generate CONF FOLDER        writes services and transmission.json
 prepare.py is_blocked CONF             succeeds only if nothing can reach the network from here
+prepare.py secrets                     prints a new secrets.conf
 prepare.py transmission CONF FILE      exits with 3 if Transmission's settings must be changed
 prepare.py transmission CONF FILE yes  changes them (with Transmission stopped: it rewrites the file when it quits)"""
 import ipaddress
@@ -11,6 +12,7 @@ import json
 import os
 import pwd
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -115,7 +117,13 @@ def update_transmission(settings, home):
     return None if new_entries == settings else new_entries
 
 
-def main(what, conf, *rest):
+def new_secrets():
+    return f"[secrets]\nntfy_channel = lastcopy-{secrets.token_hex(24)}\npassword = {secrets.token_urlsafe(12)}"
+
+
+def main(what, conf=None, *rest):
+    if what == "secrets":
+        return print(new_secrets())
     if what == "complete":
         return complete(conf)
     home = read_home(conf)

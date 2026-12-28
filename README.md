@@ -1,16 +1,30 @@
 # Lastcopy
 
-[Italiano](README.it.md)
+[![tests](https://github.com/thousandflowers/lastcopy/actions/workflows/tests.yml/badge.svg)](https://github.com/thousandflowers/lastcopy/actions/workflows/tests.yml) [Italiano](README.it.md)
 
 Lastcopy keeps public archives alive when they are at risk of disappearing. It looks for torrents with very few complete copies left, downloads them to a disk at home, and shares them for as long as they are needed.
 
-It runs on a Raspberry Pi 3B, in Python, with no libraries to install. You control it from a web page that is only visible on your home network.
+It runs on a Raspberry Pi 3B or [in Docker](#with-docker), in Python, with no libraries to install. You control it from a web page that is only visible on your home network.
 
-The web page is in English, Italian, Chinese and Russian. Terminal messages are in English or Italian. Issues and pull requests in English are welcome.
+The web page is in English, Italian, Chinese and Russian. Terminal messages are in English or Italian. Issues and pull requests in English are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-It does not download anything without your OK. While it shares, the other people taking part see your IP address, as with any torrent, unless you [use a VPN](#using-a-vpn).
+It does not download anything without your OK.
+
+> **Young project.** It has been running on one Raspberry Pi 3B since 26 December 2026, plus tests in virtual machines and in Docker. Do not make it the only place where you keep something.
+
+> **Before you start.** Whoever shares a torrent is responsible for it. Lastcopy cannot check licences: turn on only sources with content you have the right to share. The other people taking part see your IP address, as with any torrent, unless you [use a VPN](#using-a-vpn).
 
 ![The Lastcopy page: used space, archives in care, and complete copies of each one](images/page.png)
+
+## Why not just seed SciOp?
+
+You can, and it helps: open [SciOp](https://sciop.net), take a torrent and leave it running. Lastcopy does three more things:
+
+1. **It picks what is rare.** It watches the number of complete copies over time and goes where few are left, not where everybody already is.
+2. **It leaves when it is no longer needed.** Once an archive is safe, it proposes to let it go, and the space goes to another one.
+3. **Many Lastcopys split the work, with no server in the middle.** Each one draws lots by itself, both to choose and to leave: so they do not all take the same archive, and do not all drop it on the same day.
+
+If you want to choose every torrent yourself, a normal torrent program is enough.
 
 ## How it works
 
@@ -28,7 +42,7 @@ You choose this on the page, even source by source:
 
 - **Rarest** (the default): torrents with a single copy first. Among these it draws lots, and those with more people waiting come out more often.
 - **Most wanted**: more often those with more people waiting, even if they have two or three copies.
-- **Most archives**: smallest first.
+- **Smallest first**: to keep as many archives as possible in the space you have.
 - **Most useful per GB**: weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
 
 Each Lastcopy has its own draw, so many Lastcopys save different archives.
@@ -60,6 +74,8 @@ It shows torrents with zero complete copies but does not take them: there is nob
 
 ## Sources
 
+Lastcopy reads 7 sites. Each site is divided into **sources**: a source is one collection of torrents, for example "NASA data" or "Chess games, atomic". You turn sources on and off, not whole sites.
+
 | Site | Content |
 |---|---|
 | [SciOp](https://sciop.net) | Public and scientific data at risk |
@@ -70,7 +86,7 @@ It shows torrents with zero complete copies but does not take them: there is nob
 | [OpenFace](https://openface.co) | Artificial intelligence models |
 | [Wikimedia](https://meta.wikimedia.org/wiki/Data_dump_torrents) | Old copies of Wikipedia |
 
-As of December 2026 there are 820 sources. You can search them by word, topic or site, and turn them on one by one. For SciOp and Academic Torrents you can also paste the link to a collection.
+As of December 2026 the 7 sites have 820 sources in all. You can search them by word, topic or site, and turn them on one by one. For SciOp and Academic Torrents you can also paste the link to a collection.
 
 **Only add content you have the right to share.** Lastcopy cannot check this, and whoever shares a torrent is responsible for it.
 
@@ -97,7 +113,7 @@ You need:
 
 `ufw` is not required. If it is installed, the script adds the rule that lets your home network open the page. It does not turn the firewall on.
 
-Tested on one Raspberry Pi 3B, running since 26 December 2026, and on virtual machines with Debian 13. It has not been tried on other hardware yet: if you try it, [tell me how it went](https://github.com/thousandflowers/lastcopy/issues).
+It has not been tried on real hardware other than a Raspberry Pi 3B yet: if you try it, [tell me how it went](https://github.com/thousandflowers/lastcopy/issues).
 
 ### What it uses
 
@@ -132,7 +148,7 @@ The script finds the computer's address and network by itself and writes them to
 
 The script creates the `lastcopy` user, installs Transmission if it is missing, generates the password and starts the services.
 
-**If you already use Transmission:** the script blocks the system's `transmission-daemon` service, because Lastcopy uses its own. Yours keeps running until the next reboot, then does not start again. To get it back: `sudo systemctl unmask transmission-daemon`. Docker versions are not touched.
+**If you already use Transmission:** yours is not touched. Lastcopy starts its own, separate, with its own settings and port. If you do not have it, the script installs the package and blocks its `transmission-daemon` service, which would otherwise start on its own.
 
 To read the page password:
 
@@ -141,6 +157,25 @@ sudo grep password /etc/lastcopy/secrets.conf
 ```
 
 Then open the address the script prints at the end. The first proposals arrive after about a day of checks, and each one waits for your OK.
+
+### With Docker
+
+For a NAS, or any Linux with Docker. It does not work on Docker Desktop for Mac and Windows, because it needs the network of the host.
+
+1. Download [compose.yaml](compose.yaml) into an empty folder.
+2. Open it and write where your disk is, your user (`id` shows the numbers) and your time zone.
+3. Start it: `docker compose up -d`
+4. Read the address of the page: `docker logs lastcopy`
+5. Read the password: `sudo grep password config/secrets.conf`
+
+The settings are in `config/lastcopy.conf`, next to `compose.yaml`. What changes compared with a normal installation:
+
+- **Update:** `docker compose pull && docker compose up -d`. It does not go back by itself if something goes wrong: for that, write the previous version instead of `latest`.
+- **Restart:** where this file says `systemctl restart lastcopy`, use `docker restart lastcopy`. Do it also after unplugging and plugging the disk back in.
+- **Academic Torrents account:** `docker exec -it lastcopy lastcopy-key`
+- **VPN:** not supported. If you set one, Lastcopy does not start, rather than share without protection.
+- **Firewall:** it is not touched. If you have one, open port 8100 for your home network only.
+- **Tried on:** an ARM virtual machine. Not on a real NAS yet.
 
 ### First things to check
 
@@ -265,6 +300,7 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 | `update.sh` | The `lastcopy-update` command |
 | `prepare.py` | For `install.sh`: reads `[home]` and prepares services and firewall |
 | `padding.py` | Recovers the space used by all-zero files in some torrents |
+| `docker/`, `compose.yaml` | The Docker image, and how to start it |
 
 To add a site, write a new class in `sites.py` and add it to the `SITES` list. To change the topics, edit `topics.json`.
 
@@ -285,10 +321,10 @@ sudo -u lastcopy python3 -B /opt/lastcopy/lastcopy.py report
 ## Uninstalling
 
 ```sh
-sudo sh /opt/lastcopy/disinstall.sh
+sudo sh /opt/lastcopy/uninstall.sh
 ```
 
-This removes the program, the settings and the history. Downloaded files stay in the `lastcopy` folder on the disk, and the history copies in `lastcopy-backups`. The `transmission-daemon` package stays installed and blocked: if you use it yourself, `sudo systemctl unmask transmission-daemon`.
+This removes the program, the settings and the history. Downloaded files stay in the `lastcopy` folder on the disk, and the history copies in `lastcopy-backups`. If the script installed the `transmission-daemon` package, it stays, blocked: to use it yourself, `sudo systemctl unmask transmission-daemon`.
 
 ## License
 
