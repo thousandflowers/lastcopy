@@ -1460,7 +1460,7 @@ class Translations(Base):
             fake = ("Object.defineProperty(globalThis,'navigator',{value:{languages:['%s-XX']},configurable:true});"
                     "globalThis.localStorage={getItem:()=>null};" % language)
             code = fake + "const PHRASES=" + json.dumps(PHRASES) + ";" + self.source_text("language.js").replace("\ntranslatePage();", "") + f";console.log({js})"
-            return subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout.strip()
+            return subprocess.run(["node", "-"], input=code, capture_output=True, text=True, check=True).stdout.strip()
         days = "[1,2,5,21].map(n=>pl(n,'day','days')).join()"
         self.assertEqual(probe("it", days), "1 giorno,2 giorni,5 giorni,21 giorni")
         self.assertEqual(probe("en", days), "1 day,2 days,5 days,21 days")
