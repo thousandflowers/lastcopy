@@ -4,7 +4,7 @@ import ipaddress
 import re
 from dataclasses import dataclass
 
-VERSION = "0.3.1"  # the same as the tag and CHANGELOG.md
+VERSION = "0.4.0"  # the same as the tag and CHANGELOG.md
 GB = 10**9
 MIN_FREE_GB = 10  # GB: below this, the disk risks filling up
 
