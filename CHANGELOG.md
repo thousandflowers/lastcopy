@@ -2,6 +2,12 @@
 
 Le versioni sono i tag della repo. Qui trovi soprattutto ciò che cambia nel comportamento: regole, valori di partenza e cose da fare quando aggiorni.
 
+## 0.3.0
+
+- **Scelta un po' a sorte.** Tanti Custode con le stesse fonti sceglievano tutti gli stessi archivi. Ora ognuno ha il suo sorteggio: con **Più rari** le copie uniche restano sempre davanti, e chi ha più persone in attesa esce più spesso. L'ordine delle proposte può cambiare; gli archivi già presi no.
+- **Uscita in giorni diversi.** Quando un archivio è al sicuro, ogni Custode tira a sorte a ogni lettura se tocca a lui lasciarlo. Con tante copie in più bastano di solito pochi giorni; se sono appena sufficienti, può volerci qualche settimana. Così non lo lasciano tutti insieme, facendolo tornare raro.
+- **Letture sparse.** Ogni lettura ritarda a caso fino a mezz'ora. Se SciOp non risponde, l'attesa raddoppia a ogni tentativo, fino a metà del tempo tra due letture, più altrettanto a caso.
+
 ## 0.2.0
 
 - La pagina è in italiano, inglese, cinese e russo. La prima volta segue la lingua del browser, poi quella che scegli in alto. Anche gli avvisi sul telefono si possono cambiare, da **Lingua degli avvisi**: in partenza sono in italiano.

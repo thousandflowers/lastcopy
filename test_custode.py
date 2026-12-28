@@ -33,6 +33,7 @@ import stato
 import tracker
 from argomenti import ARGOMENTI
 from archivio import Archivio
+from fonti import ordina
 from lingue import LINGUE, PAROLE
 from cervello import GIORNO, ORA, Cervello
 from config import GB, ConfigErrata, leggi_casa, leggi_conf, leggi_segreti
@@ -116,7 +117,9 @@ class Base(unittest.TestCase):
     def nuovo(self, motore, conf=CONF):
         a = Archivio(":memory:")
         self.addCleanup(a.db.close)
-        return Cervello(a, motore, lambda t: self.avvisi.append(t) or True, lambda: (self.libero, 1000 * GB), conf)
+        cv = Cervello(a, motore, lambda t: self.avvisi.append(t) or True, lambda: (self.libero, 1000 * GB), conf)
+        cv.sorte = lambda cosa: 0  # niente caso: l'ordine e i tempi sono quelli esatti. Il caso si prova in ACaso
+        return cv
 
     def letture(self, *giri, da=T0, cv=None):
         """Una lettura ogni 6 ore. Restituisce l'ora dell'ultima."""
@@ -1399,6 +1402,71 @@ class Traduzioni(Base):
         self.assertEqual(prova("en", "dalServer('Non salvato: lo spazio di Custode deve essere un numero intero di GB, maggiore di zero')"),
                          "Not saved: Custode's space must be a whole number of GB, greater than zero")
         self.assertEqual(prova("en", "dalServer('frase mai vista')"), "frase mai vista")
+
+
+class ACaso(Base):
+    """Tanti Custode uguali non devono fare tutti la stessa cosa nello stesso momento."""
+
+    def tanti(self, n, **conf):
+        nati = [self.nuovo(MotoreFinto(), replace(CONF, **conf)) for _ in range(n)]
+        for cv in nati:
+            del cv.sorte  # torna quella vera
+        return nati
+
+    def test_la_sorte_resta_uguale_ma_cambia_in_ogni_custode(self):
+        a, b = self.tanti(2)
+        self.assertEqual(a.sorte("x"), a.sorte("x"))
+        self.assertNotEqual(a.sorte("x"), b.sorte("x"))
+        rinato = Cervello(a.a, a.motore, a._avvisa, a._spazio, a.partenza)  # dopo un riavvio
+        self.assertEqual(a.sorte("x"), rinato.sorte("x"))
+        self.assertTrue(all(0 <= a.sorte(i) < 1 for i in range(1000)))
+
+    def test_scelgono_archivi_diversi_ma_prima_le_copie_uniche(self):
+        giro = [up(f"u{i}", 1, 40, attesa=i % 5) for i in range(20)] + [up(f"d{i}", 2, 1, attesa=90) for i in range(5)]
+        presi = []
+        for cv in self.tanti(20):
+            self.letture(*[giro] * 5, cv=cv)
+            scelti = [s["hash"] for s in sorted(cv.a.scelte("proposto"), key=lambda s: s["posto"])]
+            self.assertTrue(all(h[0] == "u" for h in scelti[:5]), scelti)
+            presi += scelti[:5]
+        self.assertGreater(len(set(presi)), 14)  # senza caso sarebbero sempre gli stessi 5
+
+    def test_chi_e_piu_atteso_esce_piu_spesso(self):
+        lista = [up("tanto", 1, attesa=9), up("poco", 1, attesa=0)]
+        primi = [ordina(lista, "rari", cv.sorte)[0]["hash"] for cv in self.tanti(200)]
+        self.assertTrue(150 < primi.count("tanto") < 200, primi.count("tanto"))  # in media 182
+
+    def test_non_lasciano_tutti_insieme(self):
+        nati = self.tanti(20, automatico=True)
+        for cv in nati:
+            self.letture(*[[up("a", 1)]] * 5, cv=cv)
+            cv.comando("approva", "a", T0 + 24 * ORA)
+            cv.giro(T0 + 24 * ORA)
+            cv.motore.dentro["a"]["mancano"] = 0
+        minimo, prima, insieme = 20, 20, 0
+        for i in range(5, 5 + 60 * 4):
+            ora, restano = T0 + i * 6 * ORA, sum("a" in cv.motore.dentro for cv in nati)
+            minimo, insieme, prima = min(minimo, restano), max(insieme, prima - restano), restano
+            for cv in nati:
+                cv.motore.viste = [restano, restano]
+                cv.lettura_riuscita(ora, [up("a", restano)], [])
+                cv.giro(ora)
+        self.assertLess(minimo, 20)   # qualcuno libera il posto
+        self.assertGreaterEqual(minimo, 4)
+        self.assertLess(insieme, 8)   # senza caso escono tutti e 20 nello stesso giro
+
+    def test_le_letture_si_spostano_e_chi_non_risponde_aspetta_sempre_di_piu(self):
+        prossime = {round(cv.prossima_lettura() - T0) for cv in self.tanti(10) if self.letture([], cv=cv)}
+        self.assertGreater(len(prossime), 5)
+        self.assertTrue(all(6 * ORA <= p < 6.5 * ORA for p in prossime))
+        attese = []
+        for _ in range(5):
+            self.cv.lettura_fallita(T0, "giù")
+            attese.append((float(self.cv.a.nota("riprova_dopo")) - T0) / ORA)
+        self.assertEqual(attese, [0.5, 1, 2, 3, 3])
+        self.letture([])
+        self.cv.lettura_fallita(T0, "giù")
+        self.assertEqual(float(self.cv.a.nota("riprova_dopo")) - T0, 0.5 * ORA)
 
 
 class DaFuori(Base):

@@ -14,7 +14,7 @@ Gira su un Raspberry Pi 3B, in Python, senza librerie da installare. Si comanda 
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
 3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. In modalità automatica fa da solo.
 4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno. Un giorno dopo il download, e poi ogni 30, rilegge i file di ogni archivio, uno alla volta e di notte: se qualcuno è rovinato ti avvisa e lo riscarica.
-5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta.
+5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta. Poi tira a sorte a ogni lettura se tocca a lui uscire, per non farlo insieme agli altri Custode: di solito servono pochi giorni, o qualche settimana se le copie sono appena sufficienti.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
@@ -22,10 +22,12 @@ Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
 Si sceglie dalla pagina, anche fonte per fonte:
 
-- **Più rari** (di partenza): prima chi ha una sola copia, poi chi ha più persone in attesa. A parità, il più piccolo.
-- **Più richiesti:** prima chi ha più persone in attesa.
+- **Più rari** (di partenza): prima chi ha una sola copia, poi chi ha più persone in attesa. Tra questi si tira a sorte, e chi ha più persone in attesa esce più spesso.
+- **Più richiesti:** più spesso chi ha più persone in attesa, anche se ha due o tre copie.
 - **Più numerosi:** prima i più piccoli.
 - **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.
+
+Ogni Custode ha il suo sorteggio, così tanti Custode salvano archivi diversi.
 
 ### Quanto condivide
 

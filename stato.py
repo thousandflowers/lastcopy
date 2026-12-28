@@ -88,7 +88,7 @@ def costruisci(cv, ora):
             "errori_disco": cv.errori_disco(),
             "letture": prima["n"],
             "ultima_lettura": _iso(ultima and ultima["ts"]),
-            "prossima_lettura": _iso(ultima and ultima["ts"] + cv.ogni_lettura()),
+            "prossima_lettura": _iso(cv.prossima_lettura()),
             "prime_scelte_dal": _iso(prima["ts"] + 24 * ORA) if prima["ts"] and cv.storia_corta() else None,
             "spazio": {"libero_sul_disco": cv.libero(), "minimo_libero": conf.liberi_minimi,
                        "occupato_o_promesso": sum(s["byte"] for s in impegnati), "massimo": conf.massimo_totale},

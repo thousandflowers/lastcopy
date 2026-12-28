@@ -1,6 +1,7 @@
 """Le fonti accese dalla pagina, il catalogo in cui cercarle e le modalità di scelta e condivisione."""
 import json
 import logging
+import math
 import re
 import urllib.parse
 
@@ -35,12 +36,16 @@ def _costo(t):
     return max(t["byte"], GB) * t["seeder"] / (1 + t["attesa"])
 
 
-def ordina(torrent, scelta):
-    """Ordina i candidati di una modalità. Sono già solo quelli rari."""
-    chiavi = {"rari": lambda t: (t["seeder"] != 1, -t["attesa"], t["seeder"], t["byte"], t["hash"]),
-              "richiesti": lambda t: (-t["attesa"], t["seeder"], t["byte"], t["hash"]),
-              "numerosi": lambda t: (t["byte"], t["seeder"], t["hash"]),
-              "convenienti": lambda t: (_costo(t), t["seeder"], t["hash"])}
+def ordina(torrent, scelta, sorte=lambda hash_: 0):
+    """Ordina i candidati di una modalità. Sono già solo quelli rari.
+    È un sorteggio pesato: chi conviene di più esce prima più spesso, ma ogni Custode ha la sua sorte (da 0 a 1),
+    così tanti Custode non prendono tutti lo stesso archivio. A sorte 0 resta l'ordine esatto."""
+    def caso(t, costo):
+        return -math.log(1 - sorte(t["hash"])) * costo
+    chiavi = {"rari": lambda t: (t["seeder"] != 1, caso(t, 1 / (1 + t["attesa"])), -t["attesa"], t["seeder"], t["byte"], t["hash"]),
+              "richiesti": lambda t: (caso(t, 1 / (1 + t["attesa"])), -t["attesa"], t["seeder"], t["byte"], t["hash"]),
+              "numerosi": lambda t: (caso(t, t["byte"]), t["byte"], t["seeder"], t["hash"]),
+              "convenienti": lambda t: (caso(t, _costo(t)), _costo(t), t["seeder"], t["hash"])}
     return sorted(torrent, key=chiavi[scelta])
 
 
