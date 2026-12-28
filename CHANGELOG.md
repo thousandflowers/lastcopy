@@ -2,6 +2,14 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## 0.7.2
+
+- Fixed: since 0.7.0, "open on SciOp" and "open on Academic Torrents" led nowhere for the archives you keep.
+- The title counts the archives that are complete, instead of showing only the one that is late. When the space is full it says so, also while something is still arriving.
+- The closed queue says why it is waiting.
+- Names from Academic Torrents no longer show codes such as `&#039;`. Those you already have are corrected at the next check of the sources.
+- In `/state.json` the address of an archive is now `page`. `link` is only the path of your own files.
+
 ## 0.7.1
 
 - **Shorter lists on the page.** What is already downloaded is always in view. What is downloading or waiting is in the queue, which starts closed. Each list shows 10 rows, then "Show more". You choose how many, from 5 to 100: the browser remembers it.

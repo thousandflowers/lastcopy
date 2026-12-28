@@ -5,7 +5,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)');
 // Everything that comes from the sites goes through here before becoming HTML.
 const esc = x => String(x).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const inUnits = (x, unit) => `${x.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} ${unit}`;
-const G = b => b && b < GB / 10 ? inUnits(b / 1e6, 'MB') : inUnits(b / GB, 'GB'), wholeGB = b => Math.round(b / GB);
+const G = b => b < GB / 10 ? inUnits(b / 1e6, 'MB') : inUnits(b / GB, 'GB'), wholeGB = b => Math.round(b / GB);
 const sum = (v, f = t => t.size) => v.reduce((s, t) => s + f(t), 0);
 
 let S = null;                                   // the last state sent by the server
@@ -103,6 +103,20 @@ const FIRST = { rare: T`Archives with a single copy come first, then the most wa
 const goalTimes = () => S.preferences.goal.toLocaleString(LOCALE);
 const until = t => ({ needed: T`It stays until there are ${S.preferences.safe_copies} other complete copies online for ${pl(S.preferences.safe_days, 'day', 'days')} in a row, confirmed by the trackers.` + ' ' + T`Then it waits a little longer, so as not to leave together with other Lastcopys.`, always: T`It stays forever.`,
   goal: `${T`You have given back ${G(t.uploaded)} of ${G(t.size * S.preferences.goal)}.`}${S.preferences.keep_rare ? ' ' + T`If it is still rare, it stays anyway.` : ''}` })[S.preferences.seed];
+function arrivalSpeed(l) {
+  const v = sum(l, t => t.speed);
+  return v ? speedText(v) : T`looking for people who have the files`;
+}
+function arrivalText(l) {
+  return l.length === 1 ? T`${l[0].name} at ${l[0].percent}%` : T`Downloading ${l.length} archives`;
+}
+/* Why the queue is where it is, readable without opening it. */
+function queueText(l) {
+  const arriving = l.filter(t => t.state === 'arriving');
+  if (halted()) return T`Downloads and sharing are stopped`;
+  if (arriving.length) return `${arrivalText(arriving)}, ${arrivalSpeed(arriving)}`;
+  return T`Downloads start within 5 minutes, if there is room.`;
+}
 function title(v) {
   const inState = s => v.filter(t => t.state === s), newOnes = inState('fresh').length + inState('later').length, over = inState('over').length;
   const safe = inState('safe')[0], arrivals = inState('arriving'), arriving = arrivals[0], queue = inState('approved').length;
@@ -113,13 +127,11 @@ function title(v) {
   if (safe) return [S.preferences.seed === 'needed' ? T`${safe.name} has enough copies` : T`${safe.name} has reached the target`, T`You can let it go and make room for a rarer one.`];
   if (begun()) return [T`Lastcopy is looking`, T`${firstChoices()}. You can close the page.`];
   if (isFirst()) return [T`What do you want to save?`, T`Lastcopy keeps alive public archives that are about to disappear. It downloads nothing without your OK.`];
-  if (arriving) {
-    const done = sum(arrivals, t => t.size - t.missing), v = sum(arrivals, t => t.speed);
-    return [arrivals.length === 1 ? T`${arriving.name} at ${arriving.percent}%` : T`Downloading ${arrivals.length} archives`,
-      T`${G(done)} of ${G(sum(arrivals))}, ${v ? speedText(v) : T`looking for people who have the files`}.`];
-  }
-  if (queue) return [T`Everything approved`, isOn() ? T`Downloads start within 5 minutes, if there is room.` : T`Downloads start as soon as the service is on.`];
+  const complete = S.kept.filter(t => !t.missing).length;
+  if (arriving && !complete) return [arrivalText(arrivals), T`${G(sum(arrivals, t => t.size - t.missing))} of ${G(sum(arrivals))}, ${arrivalSpeed(arrivals)}.`];
+  if (queue && !arriving) return [T`Everything approved`, isOn() ? T`Downloads start within 5 minutes, if there is room.` : T`Downloads start as soon as the service is on.`];
   const move = nextMove();
+  if (arriving) return [T`Looking after ${pl(complete, 'archive', 'archives')}`, [move?.why, T`Still to arrive: ${arrivalText(arrivals)}, ${arrivalSpeed(arrivals)}.`].filter(Boolean).join(' '), move];
   if (S.kept.length) return [T`Looking after ${pl(S.kept.length, 'archive', 'archives')}`, move?.why ?? T`All complete and shared.`, move];
   return [T`No archives to approve`, move?.why ?? T`With this space and the current numbers, none is suitable.`, move];
 }
@@ -338,7 +350,7 @@ function updateRow(e, t, i) {
     setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, t.link ? T`Stop sharing` : T`Remove from disk`, 'bq'));
   }
   if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t)); }
-  if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.link)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
+  if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.page)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
 }
 function animateMoves(change) {
   const who = [...rowsById.values(), ...D.querySelectorAll('.below')].filter(e => !e._gone);
@@ -442,7 +454,8 @@ function drawList(v) {
     $('#freshName').hidden = first || !all.fresh.length || !all.list.length;
     queueBox.hidden = !all.queue.length;
     $('.heading').hidden = first || (v.length > 0 && all.queue.length === v.length);
-    $('#queueCount').textContent = `${all.queue.length}, ${G(sum(all.queue))}`;
+    $('#queueCount').textContent = `${pl(all.queue.length, 'archive', 'archives')}, ${G(sum(all.queue))}`;
+    $('#queueWhy').textContent = queueText(all.queue);
     $('#rowsLabel').hidden = first || Object.values(all).every(l => l.length <= ROWS[0]);
     const empty = list.querySelector('.empty');
     if (!v.length && !empty) list.insertAdjacentHTML('beforeend', '<p class="empty">' + T`No archive fits in this space` + '</p>');
@@ -472,7 +485,7 @@ function drawBelow() {
   $('#letn').textContent = S.provisional ? T`${S.readings} of ${5}` : S.readings;
   const groups = [[T`No complete copies`, T`They cannot be downloaded`, S.without_seeders], [T`Too big`, T`A single copy, but over the limit you chose`, S.too_large],
     [T`Released`, T`Safe by now`, S.released], [T`Given up`, T`Download stuck for ${pl(S.preferences.max_stall_days, 'day', 'days')} or bigger than expected`, S.given_up]];
-  setText($('#lists'), groups.filter(g => g[2].length).map(([name, below, l]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="val">${l.length}</span>${ARROW}</summary><ul>${l.map(t => `<li><a href="${esc(t.link)}" target="_blank" rel="noreferrer">${esc(t.name)}</a><span>${G(t.size)}${l === S.released || l === S.given_up ? makeButton('reconsider', t, T`Put back`, 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
+  setText($('#lists'), groups.filter(g => g[2].length).map(([name, below, l]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="val">${l.length}</span>${ARROW}</summary><ul>${l.map(t => `<li><a href="${esc(t.page)}" target="_blank" rel="noreferrer">${esc(t.name)}</a><span>${G(t.size)}${l === S.released || l === S.given_up ? makeButton('reconsider', t, T`Put back`, 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
     + (S.uploaded_total ? `<div class="field"><div><h2>${T`Uploaded`}</h2><p class="m">${T`Data given to others so far`}</p></div><span class="val">${G(S.uploaded_total)}</span></div>` : ''));
 }
 /* ---------- sources and modes ---------- */
