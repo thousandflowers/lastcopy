@@ -1376,6 +1376,19 @@ def js_phrases(text):
 
 
 class Translations(Base):
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_scripts_of_each_page_load_together(self):
+        """They share the same names: a repeated one leaves the page empty."""
+        here = os.path.dirname(os.path.abspath(__file__))
+        for page in ("page.js", "adopt.js"):
+            with self.subTest(page), tempfile.TemporaryDirectory() as d:
+                with open(d + "/all.js", "w", encoding="utf-8") as out:
+                    for name in ("language.js", page):
+                        with open(f"{here}/{name}", encoding="utf-8") as f:
+                            out.write(f.read() + "\n")
+                r = subprocess.run(["node", "--check", d + "/all.js"], capture_output=True, text=True, timeout=30)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
     def source_text(self, name):
         with open(f"{HERE}/{name}", encoding="utf-8") as f:
             return f.read()

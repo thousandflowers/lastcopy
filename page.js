@@ -269,11 +269,13 @@ async function look(id) {
   try { const r = await fetch('/contents.json?id=' + encodeURIComponent(id)); if (r.ok) found = await r.json(); } catch { /* it stays unknown */ }
   inside.set(id, found); draw();
 }
-function insideText(id) {
-  const c = inside.get(id);
+/* The biggest files are shown only if they say something: in a newspaper archive they are pages like all the others. */
+function insideText(t) {
+  const c = inside.get(t.id);
   if (!c?.files) return `<p class="m">${c ? T`The list of files is not available now` : T`Reading the list of files`}</p>`;
   const kinds = [...c.kinds.map(([k, n]) => `${n.toLocaleString(LOCALE)} ${esc(k)}`), ...(c.others && c.kinds.length ? [T`${c.others.toLocaleString(LOCALE)} of other kinds`] : [])];
-  return `<p>${T`Inside: ${pl(c.files, 'file', 'files')}`}${c.files > 1 && kinds.length ? `, ${kinds.join(', ')}` : ''}</p>${c.files > c.biggest.length ? `<p class="m">${T`The biggest ones`}</p>` : ''}<ul class="files">${c.biggest.map(([name, size]) => `<li>${esc(name)}<span>${sizeText(size)}</span></li>`).join('')}</ul>`;
+  const all = c.files <= c.biggest.length, matter = all || sum(c.biggest, f => f[1]) > t.size / 10;
+  return `<p>${T`Inside: ${pl(c.files, 'file', 'files')}`}${c.files > 1 && kinds.length ? `, ${kinds.join(', ')}` : ''}</p>${!matter ? '' : `${all ? '' : `<p class="m">${T`The biggest ones`}</p>`}<ul class="files">${c.biggest.map(([name, size]) => `<li>${esc(name)}<span>${sizeText(size)}</span></li>`).join('')}</ul>`}`;
 }
 
 /* ---------- pieces that stay the same, so they move instead of being redrawn ---------- */
@@ -332,7 +334,7 @@ function updateRow(e, t, i) {
     setText(d.querySelector('.history'), historyCharts(t));
     setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, T`Remove from disk`, 'bq'));
   }
-  if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t.id)); }
+  if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t)); }
   if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.link)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
 }
 function animateMoves(change) {
@@ -480,7 +482,7 @@ function drawSources() {
   const found = base.filter(f => !filterState.topic || topicsOf(f).includes(filterState.topic))
     .sort((a, b) => inName(b) - inName(a) || (b.rare ?? -1) - (a.rare ?? -1) || a.name.localeCompare(b.name));
   const filters = words.length || filterState.topic || filterState.site || filterState.rare;
-  $('#fn').textContent = T`${F.filter(f => f.enabled).length} of ${F.length} on`;
+  D.querySelectorAll('.fn').forEach(e => { e.textContent = T`${F.filter(f => f.enabled).length} of ${F.length} on`; });
   $('[data-add]').hidden = $('#rights').hidden = !link;
   $('#topicbar').hidden = $('.filters').hidden = link;
   drawTopics(base);
@@ -519,6 +521,9 @@ const RULES = [
     ['safe_days', T`For how long`, T`Days in a row with those copies`, T`days`], ['min_keep_days', T`Keep it at least`, T`Before proposing to let it go`, T`days`],
     ['max_stall_days', T`Give up after`, T`If a download makes no progress`, T`days`], ['reading_hours', T`Check the sources every`, T`More often, fresher data`, T`h`, [3, 6, 12]],
     ['verify_days', T`Check the files every`, T`0 means never`, T`days`]]]];
+/* On a computer the list of sources is always open. */
+const phone = matchMedia('(max-width:860px)'), foldSources = () => { $('#fold').open = !phone.matches; };
+$('#fold summary').insertAdjacentHTML('beforeend', ARROW); phone.addEventListener('change', foldSources); foldSources();
 $('#rules').innerHTML = RULES.map(([name, below, entries]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div>${ARROW}</summary>${entries.map(([k, n, s, u, choices]) =>
   `<div class="field"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${choices ? `<select data-p="${k}" aria-labelledby="r-${k}">${choices.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
 function drawPreferences() {
