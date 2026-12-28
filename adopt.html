@@ -5,23 +5,23 @@
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--f);color:var(--t);font:400 16px/24px "Schibsted Grotesk",system-ui,sans-serif}
 main{max-width:680px;margin:auto;padding:0 24px 96px}h1,h2,p,ul,fieldset{margin:0;padding:0;border:0}button,input{font:inherit;color:inherit}:focus-visible{outline:2px solid var(--a);outline-offset:2px}
 header{display:flex;justify-content:space-between;align-items:center;height:64px;margin-bottom:40px}header a{color:var(--s)}header b{margin-right:auto}header{gap:16px}select{font:inherit;font-size:14px;color:var(--t);height:36px;border:0;border-radius:8px;padding:0 8px;background:var(--r);box-shadow:inset 0 0 0 1px var(--lc)}.m{color:var(--m);font-size:14px}
-legend,h1{padding:0;margin:4px 0 8px;font-size:28px;line-height:34px;font-weight:500;letter-spacing:-.01em;text-wrap:balance}legend:focus,h1:focus{outline:0}fieldset>p{color:var(--s);margin-bottom:24px}
+legend,h1{padding:0;margin:4px 0 8px;font-size:28px;line-height:34px;font-weight:500;letter-spacing:-.01em;text-wrap:balance}legend h1{margin:0}legend:focus,h1:focus{outline:0}fieldset>p{color:var(--s);margin-bottom:24px}
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:8px}.choices.single{grid-template-columns:1fr}.choices label{display:flex;gap:12px;align-items:center;min-height:56px;padding:12px 16px;border-radius:8px;background:var(--r);box-shadow:inset 0 0 0 1px var(--lc);cursor:pointer}.choices label:has(:checked){box-shadow:inset 0 0 0 2px var(--a)}.choices label:has(:focus-visible){outline:2px solid var(--a);outline-offset:2px}.choices small{display:block;font-size:14px;line-height:20px;color:var(--m)}
 @media(hover:hover){.choices label:hover,.b:hover{background:var(--up)}.b.p:hover{background:color-mix(in srgb,var(--a) 88%,var(--t))}}
 input[type=checkbox],input[type=radio]{width:18px;height:18px;margin:0;flex:none;accent-color:var(--a);outline:0}
 .foot,.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:24px}.acts{margin-top:16px}.b{display:inline-flex;align-items:center;height:44px;padding:0 16px;border:0;border-radius:8px;font-weight:500;font-size:15px;background:var(--r);box-shadow:inset 0 0 0 1px var(--lc);cursor:pointer;text-decoration:none;color:var(--t)}.b.p{background:var(--a);color:var(--sa);box-shadow:none}.b:disabled{opacity:.45}#next{margin-left:auto}
 #result ul{list-style:none;margin:16px 0 24px}#result li{padding:24px 0;border-top:1px solid var(--l)}h2{font-size:19px;line-height:26px;font-weight:500;overflow-wrap:anywhere}.d{color:var(--s);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:4px 0 8px}.already{color:var(--a);font-weight:500;padding-right:8px}#note{color:var(--s)}.after:not(:empty){margin-top:12px;color:var(--s)}
-@media(max-width:560px){main{padding:0 16px 96px}header{margin-bottom:16px}.choices{grid-template-columns:1fr}.choices label{min-height:48px}}
+@media(max-width:860px){select{height:44px;font-size:16px}}@media(max-width:560px){main{padding:0 16px 96px}header{margin-bottom:16px;gap:12px}header a{white-space:nowrap}.choices{grid-template-columns:1fr}.choices label{min-height:48px}}
 </style><body><main><header><b style="font-weight:500">Adopt an archive</b><select id="language" aria-label="Language"></select><a href="/">Go to Lastcopy</a></header>
 <noscript><p>The quiz needs JavaScript</p></noscript><p class="m" id="counter" role="status">Loading the archives</p>
 <form id="questions" hidden>
-<fieldset><legend tabindex="-1">What would you hate to see disappear?</legend><p>Pick as many as you like. If you pick none, I search everywhere.</p><div class="choices" id="themes"></div></fieldset>
-<fieldset hidden><legend tabindex="-1">How much space can you give?</legend><p>It stays in use as long as you keep the archive.</p><div class="choices single">
+<fieldset><legend tabindex="-1"><h1>What would you hate to see disappear?</h1></legend><p>Pick as many as you like. If you pick none, I search everywhere.</p><div class="choices" id="themes"></div></fieldset>
+<fieldset hidden><legend tabindex="-1"><h1>How much space can you give?</h1></legend><p>It stays in use as long as you keep the archive.</p><div class="choices single">
 <label><input type="radio" name="space" value="10"><span>10 GB<small>Like a few films</small></span></label>
 <label><input type="radio" name="space" value="50" checked><span>50 GB<small>Fits on almost any computer</small></span></label>
 <label><input type="radio" name="space" value="200"><span>200 GB<small>Better on an external disk</small></span></label>
 <label><input type="radio" name="space" value="1000"><span>1000 GB<small>A whole disk for it</small></span></label></div></fieldset>
-<fieldset hidden><legend tabindex="-1">How would you like to help?</legend><p>A torrent is rare when very few complete copies are left online.</p><div class="choices single">
+<fieldset hidden><legend tabindex="-1"><h1>How would you like to help?</h1></legend><p>A torrent is rare when very few complete copies are left online.</p><div class="choices single">
 <label><input type="radio" name="mode" value="risk" checked><span>Where the risk is highest<small>Even if I cannot keep all of it</small></span></label>
 <label><input type="radio" name="mode" value="whole"><span>Save all the rare torrents in one archive<small>Only those that fit in my space</small></span></label></div></fieldset>
 </form>

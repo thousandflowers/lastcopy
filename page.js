@@ -269,11 +269,13 @@ async function look(id) {
   try { const r = await fetch('/contents.json?id=' + encodeURIComponent(id)); if (r.ok) found = await r.json(); } catch { /* it stays unknown */ }
   inside.set(id, found); draw();
 }
-function insideText(id) {
-  const c = inside.get(id);
+/* The biggest files are shown only if they say something: in a newspaper archive they are pages like all the others. */
+function insideText(t) {
+  const c = inside.get(t.id);
   if (!c?.files) return `<p class="m">${c ? T`The list of files is not available now` : T`Reading the list of files`}</p>`;
   const kinds = [...c.kinds.map(([k, n]) => `${n.toLocaleString(LOCALE)} ${esc(k)}`), ...(c.others && c.kinds.length ? [T`${c.others.toLocaleString(LOCALE)} of other kinds`] : [])];
-  return `<p>${T`Inside: ${pl(c.files, 'file', 'files')}`}${c.files > 1 && kinds.length ? `, ${kinds.join(', ')}` : ''}</p>${c.files > c.biggest.length ? `<p class="m">${T`The biggest ones`}</p>` : ''}<ul class="files">${c.biggest.map(([name, size]) => `<li>${esc(name)}<span>${sizeText(size)}</span></li>`).join('')}</ul>`;
+  const all = c.files <= c.biggest.length, matter = all || sum(c.biggest, f => f[1]) > t.size / 10;
+  return `<p>${T`Inside: ${pl(c.files, 'file', 'files')}`}${c.files > 1 && kinds.length ? `, ${kinds.join(', ')}` : ''}</p>${!matter ? '' : `${all ? '' : `<p class="m">${T`The biggest ones`}</p>`}<ul class="files">${c.biggest.map(([name, size]) => `<li>${esc(name)}<span>${sizeText(size)}</span></li>`).join('')}</ul>`}`;
 }
 
 /* ---------- pieces that stay the same, so they move instead of being redrawn ---------- */
@@ -332,7 +334,7 @@ function updateRow(e, t, i) {
     setText(d.querySelector('.history'), historyCharts(t));
     setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, T`Remove from disk`, 'bq'));
   }
-  if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t.id)); }
+  if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t)); }
   if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.link)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
 }
 function animateMoves(change) {
