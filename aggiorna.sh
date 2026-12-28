@@ -48,8 +48,8 @@ except (OSError, ValueError, KeyError) as e:
     sys.exit(f"Non riesco a scaricare l'ultima versione da GitHub ({e}). Non ho cambiato niente.")
 PY
   fi
-  tar -xf "$LAVORO/nuova.tar" -C "$LAVORO/nuova" --strip-components=1 --no-same-owner 2>/dev/null || true
-  [ -e "$LAVORO/nuova/installa.sh" ] && [ -n "$(versione "$LAVORO/nuova")" ] || { echo "Questo non è Custode. Non ho cambiato niente."; exit 1; }
+  # Anche un archivio troncato si ferma qui.
+  tar -xf "$LAVORO/nuova.tar" -C "$LAVORO/nuova" --strip-components=1 --no-same-owner 2>/dev/null && [ -e "$LAVORO/nuova/installa.sh" ] && [ -n "$(versione "$LAVORO/nuova")" ] || { echo "Questo non è Custode. Non ho cambiato niente."; exit 1; }
   prima=$(versione "$ADESSO") nuova=$(versione "$LAVORO/nuova")
   if [ "$prima" = "$nuova" ]; then
     echo "Hai già l'ultima versione, la $prima."
