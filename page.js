@@ -130,7 +130,8 @@ function title(v) {
   if (newOnes) return [pl(newOnes, 'archive to approve', 'archives to approve'), FIRST[S.preferences.priority] + CHANCE];
   if (safe) return [S.preferences.seed === 'needed' ? T`${safe.name} has enough copies` : T`${safe.name} has reached the target`, T`You can let it go and make room for a rarer one.`];
   if (begun()) return [T`Lastcopy is looking`, T`${firstChoices()}. You can close the page.`];
-  if (isFirst()) return [T`What do you want to save?`, T`Lastcopy keeps alive public archives that are about to disappear. It downloads nothing without your OK.`];
+  if (isFirst()) return [T`What do you want to save?`, onItsOwn() ? T`Lastcopy keeps alive public archives that are about to disappear. It chooses and downloads by itself.`
+    : T`Lastcopy keeps alive public archives that are about to disappear. It downloads nothing without your OK.`];
   const complete = S.kept.filter(t => !t.missing).length;
   if (arriving && !complete) return [arrivalText(arrivals), T`${G(sum(arrivals, t => t.size - t.missing))} of ${G(sum(arrivals))}, ${arrivalSpeed(arrivals)}.`];
   if (queue && !arriving) return [T`Everything approved`, isOn() ? T`Downloads start within 5 minutes, if there is room.` : T`Downloads start as soon as the service is on.`];
@@ -212,13 +213,15 @@ function drawFirst(v) {
   if (!first) return;
   D.body.classList.toggle('begun', begun());
   const none = way() === 'topics' && !picked.size;
-  $('#waitNote').textContent = T`Lastcopy looks by itself, then you choose one by one.`;
+  D.querySelectorAll('[data-auto]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.auto === 'yes') === onItsOwn()));
   $('#begin').textContent = S.begun ? T`Done` : T`Start`;
   $('#begin').disabled = none;
   $('#beginNote').textContent = none ? T`Choose at least one topic` : firstChoices();
   $('#peekNote').textContent = v.length > PEEK ? T`And ${v.length - PEEK} more. They can change until then` : T`They can change until then`;
   $('#more').textContent = st.more ? T`Hide sources and settings` : T`Show sources and settings`;
 }
+/* Who decides: what was pressed here, sent with Start, otherwise what the server remembers. */
+const onItsOwn = () => st.auto ?? S.preferences.automatic;
 /* Which way is chosen: what was pressed here, otherwise what the server remembers. */
 const way = () => st.way ?? (S.topics.length ? 'topics' : 'any');
 function drawPicks() {
@@ -242,7 +245,9 @@ function applyPicks() {
 function begin() {
   hush(); st.edit = false;
   if (isChanged()) send({ action: 'save', ...Object.fromEntries(Object.values(FIELDS).map((n, i) => [n, values()[i]])) });
-  S = { ...S, begun: true };
+  if (onItsOwn() !== S.preferences.automatic) send({ action: 'preferences', automatic: onItsOwn() ? 'yes' : 'no' });
+  S = { ...S, begun: true, preferences: { ...S.preferences, automatic: onItsOwn() } };
+  st.auto = null;
   send({ action: 'begin' });
   draw(); scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
 }
@@ -382,7 +387,7 @@ function remove(e) {
 /* ---------- drawing ---------- */
 function drawDisk(v, alive) {
   // ponytail: to scale between the width of its name and 40%, otherwise the name or the handles would have no room; the number is always the real one
-  const others = otherFiles(), part = others < GB ? 0 : Math.min(.4, Math.max(108 / $('#disk').clientWidth, others / S.space.total));
+  const others = otherFiles(), part = others < GB ? 0 : Math.min(.4, Math.max(108 / $('.leg').clientWidth, others / S.space.total));
   $('#others').hidden = !part; $('#disk').style.setProperty('--o', part * 100 + '%');
   setText($('#others'), `<p>${T`Other files`}<b>${G(others)}</b></p>`);
   const total = diskSize(), L = bar.clientWidth, max = Math.floor(total / GB);
@@ -675,6 +680,7 @@ function sourceClick(d) {
   if (d.engine) { send({ action: 'engine_' + d.engine }, say); return true; }
   if ('begin' in d) { begin(); return true; }
   if ('change' in d) { st.edit = true; draw(); return true; }
+  if (d.auto) { st.auto = d.auto === 'yes'; draw(); return true; }
   if (d.way) { st.way = d.way; applyPicks(); draw(); return true; }
   if ('add' in d) addSource();
   else if ('fall' in d) Object.assign(filterState, { all: !!d.fall, count: 12 });
@@ -683,7 +689,7 @@ function sourceClick(d) {
   else if ('fmore' in d) filterState.count += 24;
   else if ('prefreset' in d) send({ action: 'reset_preferences' }, say);
   else if (d.source) { const enabled = !F.find(f => f.id === d.source).enabled; changeSource(d.source, { enabled }, { action: 'source', enabled: enabled ? 'yes' : 'no' }); }
-  else if (d.psw) setPreference({ [d.psw]: !S.preferences[d.psw] }, d.psw === 'automatic' && !S.preferences.automatic ? T`Now it downloads and lets go by itself` : undefined);
+  else if (d.psw) st.auto = null, setPreference({ [d.psw]: !S.preferences[d.psw] }, d.psw === 'automatic' && !S.preferences.automatic ? T`Now it downloads and lets go by itself` : undefined);
   else return false;
   drawSources();
   return true;
