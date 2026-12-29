@@ -657,7 +657,7 @@ class Brain:
             self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
         else:  # it verifies the files already on the disk by itself
             self.engine.add(s, data=data)
-        log.warning("Transmission had lost it, added again: %s", s["hash"])
+        log.warning("the torrent program had lost it, added again: %s", s["hash"])
 
     def _read_at(self, s):
         return self.store.read_at().get(sites.source(s["collection"]))

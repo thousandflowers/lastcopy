@@ -20,6 +20,7 @@ add() {
 
 remove() {
   [ "$1" != no ] || return 0
+  is_empty || { note "$1 busy"; return 0; }  # without stopping anything
   systemctl stop lastcopy-download
   if ! is_empty; then
     systemctl start lastcopy-download

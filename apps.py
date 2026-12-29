@@ -17,7 +17,7 @@ from engine import EngineError, Transmission, fetch_torrent, to_change
 TIMEOUT = 10
 REST = 30          # after no answer it is not asked again for a while: the page must not wait for it every time
 WRONG_KEY = 3600   # qBittorrent locks an address out after 5 wrong passwords
-APPEARS, STEP = 5, 0.25  # a torrent just added to qBittorrent takes a moment to be in the list
+APPEARS, STEP, TRIES = 5, 0.25, 8  # a torrent just added to qBittorrent takes a moment to be in the list
 
 
 class App:
@@ -52,9 +52,21 @@ class App:
         finally:
             c.close()
 
+    def _open_folder(self, hash_):
+        """A folder already there belongs to Lastcopy: without this the app could not write in it."""
+        try:
+            os.chmod(os.path.join(self.own_folder, hash_), 0o1777)
+        except OSError:
+            pass  # not there, or made by the app itself
+
     def _clean(self, hash_):
         """The files made by Lastcopy (copies and links): the app may not have the permission to delete them. Links are not followed."""
-        shutil.rmtree(os.path.join(self.own_folder, hash_), ignore_errors=True)
+        place = os.path.join(self.own_folder, hash_)
+        for _ in range(TRIES):  # the app answers first and deletes later
+            shutil.rmtree(place, ignore_errors=True)
+            if not os.path.exists(place):
+                return
+            time.sleep(STEP)
 
     def limits(self, upload_kbs, peer, download_kbs=0):
         """They would apply to all the user's torrents: theirs count."""
@@ -81,6 +93,11 @@ class UserTransmission(App, Transmission):
     def _torrents(self):
         return [t for t in super()._torrents() if self._is_ours(t)]
 
+    def state(self):
+        """After an error on the files (3) it still says 0 bytes are missing, even if it could not write any."""
+        broken = {t["hashString"] for t in self._torrents() if t.get("error") == 3}
+        return {h: {**t, "missing": t["total"]} if h in broken else t for h, t in super().state().items()}
+
     def _theirs(self, hash_):
         """True if the user has this torrent on their own account: it must not be touched."""
         return any(not self._is_ours(t) for t in self._ask("torrent-get", ids=[hash_], fields=["hashString", "downloadDir"])["torrents"])
@@ -100,6 +117,7 @@ class UserTransmission(App, Transmission):
     def add(self, choice, paused=False, data=None):
         if self._theirs(choice["hash"]):
             raise EngineError("the app already has this torrent, in another folder")
+        self._open_folder(choice["hash"])
         super().add(choice, paused, data)
 
     def remove(self, hash_):
@@ -197,6 +215,7 @@ class QBittorrent(App):
                   "contentLayout": "Original", "ratioLimit": "-1", "seedingTimeLimit": "-1", "inactiveSeedingTimeLimit": "-1"}
         if isinstance(data, str):
             fields["urls"] = data
+        self._open_folder(h)
         edge = secrets.token_hex(16)
         body = b"".join(f'--{edge}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items())
         if not isinstance(data, str):
@@ -223,7 +242,9 @@ class QBittorrent(App):
         return t["state"] in ("metaDL", "forcedMetaDL")
 
     def state(self):
-        return {h: {"missing": None if self._no_listing(t) else t["amount_left"], "uploaded": t["uploaded"], "speed": t["dlspeed"],
+        def missing(t):
+            return None if self._no_listing(t) else t["size"] if t["state"] in ("error", "missingFiles") else t["amount_left"]
+        return {h: {"missing": missing(t), "uploaded": t["uploaded"], "speed": t["dlspeed"],
                     "total": t["size"], "verifying": t["state"].startswith("checking"), "peer": t["num_seeds"] + t["num_leechs"]}
                 for h, t in self._ours().items()}
 

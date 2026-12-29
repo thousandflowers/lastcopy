@@ -222,7 +222,7 @@ At the first installation the script asks: **Set it up for me** (the usual choic
 - Lastcopy touches only its own torrents, never yours, and never the settings of your program.
 - Lastcopy's VPN and speed limits do not apply there: those of your program do.
 - You can change your mind on the page, but only when no archive is in care.
-- It is new: so far it has been tested only with simulated programs.
+- It is new: tested on Debian 13 with Transmission 4.1 and qBittorrent 5.1, on the same machine as Lastcopy.
 
 To let your program write there, Lastcopy opens its folder to every user of the machine: they can add files, not delete those of others.
 

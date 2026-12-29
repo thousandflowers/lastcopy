@@ -105,6 +105,7 @@ if [ "$CHOICE" != no ]; then
 elif [ -e /etc/systemd/system/lastcopy-download.service ]; then
   systemctl disable --now lastcopy-download
   rm -f /etc/systemd/system/lastcopy-download.service
+  systemctl reset-failed lastcopy-download 2>/dev/null || true
 fi
 install -m 644 99-lastcopy.rules /etc/udev/rules.d/
 ! command -v udevadm >/dev/null || udevadm control --reload || true

@@ -165,7 +165,7 @@ class Transmission:
 
     def _torrents(self):
         return self._ask("torrent-get", fields=["hashString", "leftUntilDone", "sizeWhenDone", "uploadedEver",
-                                                "rateDownload", "status", "peersConnected", "metadataPercentComplete", "downloadDir"])["torrents"]
+                                                "rateDownload", "status", "peersConnected", "metadataPercentComplete", "downloadDir", "error"])["torrents"]
 
     def ready(self):
         if self.vpn and not os.path.exists(f"/sys/class/net/{self.vpn}"):

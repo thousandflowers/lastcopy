@@ -222,7 +222,7 @@ Alla prima installazione lo script chiede: **Preparalo tu** (la scelta normale) 
 - Lastcopy tocca solo i suoi torrent, mai i tuoi, e mai le impostazioni del tuo programma.
 - Lì la VPN e i limiti di velocità di Lastcopy non valgono: valgono quelli del tuo programma.
 - Puoi cambiare idea dalla pagina, ma solo quando non custodisce archivi.
-- È nuovo: finora è stato provato solo con programmi simulati.
+- È nuovo: provato su Debian 13 con Transmission 4.1 e qBittorrent 5.1, sulla stessa macchina di Lastcopy.
 
 Per far scrivere il tuo programma, Lastcopy apre la sua cartella a tutti gli utenti della macchina: possono aggiungere file, non cancellare quelli degli altri.
 

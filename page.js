@@ -624,7 +624,7 @@ function drawEngine() {
     + field('address', T`Address`, T`The one of its web page`, m.address, 'required placeholder="127.0.0.1:9091"') + field('user', T`User`, T`Empty if it does not ask`, m.user)
     + field('password', T`Password`, m.kind === 'app' ? T`Empty: it stays the same` : T`It stays on this machine`, '', 'type="password"') + field('folder', T`Lastcopy's folder`, T`As your program sees it. It must be able to write there`, m.folder)
     + `<div class="field wide"><div><p class="m">${T`Lastcopy touches only its own torrents. Its VPN and speed limits do not apply here: those of your program do.`}</p></div><button class="b p">${T`Try and connect`}</button></div></form>`;
-  $('#engineBody').innerHTML = m.doing ? '' : (m.error ? `<div class="field"><p class="why">${m.error === 'busy' ? keeps : T`It did not work, and nothing was changed. The reason is in: journalctl -u lastcopy-transmission`}</p></div>` : '')
+  $('#engineBody').innerHTML = m.doing ? '' : (m.error && (m.error !== 'busy' || locked) ? `<div class="field"><p class="why">${m.error === 'busy' ? keeps : T`It did not work, and nothing was changed. The reason is in: journalctl -u lastcopy-transmission`}</p></div>` : '')
     + (m.kind === 'own' ? row(T`Lastcopy's own Transmission`, locked ? keeps : T`Remove it to connect your own program`, button('remove', T`Remove`))
       : m.kind === 'app' ? row(T`Your ${name}`, locked ? keeps : T`Its own torrents stay as they are`, button('disconnect', T`Disconnect`)) + form
         : row(T`Set it up for me`, T`A Transmission only for Lastcopy`, button('add', T`Add`)) + form);

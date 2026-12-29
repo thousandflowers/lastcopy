@@ -72,7 +72,7 @@ class FakeApp(WithFolder):
         self.asked.append((what, a.get("ids")))
         r, result = {}, "success"
         if what == "torrent-get":
-            r = {"torrents": [{"hashString": k, "downloadDir": v["dir"], "leftUntilDone": 5, "sizeWhenDone": 5, "uploadedEver": 1,
+            r = {"torrents": [{"hashString": k, "downloadDir": v["dir"], "leftUntilDone": v.get("left", 5), "error": v.get("error", 0), "sizeWhenDone": 5, "uploadedEver": 1,
                                "rateDownload": 2, "status": 4, "peersConnected": 3} for k, v in self.inside.items() if k in a.get("ids", [k])]}
         elif what == "session-get":
             r = {"version": self.version["t"] + " (abc)"}
@@ -108,7 +108,7 @@ class FakeApp(WithFolder):
         if what == "app/getDirectoryContent":
             return h.answer(200 if self.sees else 404, b"[]")
         r = {"app/version": self.version["q"],
-             "torrents/info": json.dumps([{"hash": "2" + k, "infohash_v1": k, "save_path": v["dir"], "state": v["state"], "amount_left": 5, "size": 5,
+             "torrents/info": json.dumps([{"hash": "2" + k, "infohash_v1": k, "save_path": v["dir"], "state": v["state"], "amount_left": v.get("left", 5), "size": 5,
                                            "uploaded": 1, "dlspeed": 2, "num_seeds": 1, "num_leechs": 2} for k, v in self.inside.items()]),
              "torrents/trackers": json.dumps([{"url": "** [DHT] **", "num_seeds": 90}, {"url": "udp://a:1/x", "num_seeds": 4},
                                               {"url": "udp://a:2/x", "num_seeds": 7}, {"url": "https://b/announce.php", "num_seeds": 2},
@@ -153,6 +153,24 @@ class UserApps(FakeApp):
                 self.inside[OURS] = {"dir": "/home/me", "state": "stalledUP"}
                 self.assertRaises(EngineError, m.add, {"hash": OURS})
                 self.assertEqual(self.inside[OURS]["dir"], "/home/me")
+
+    def test_the_app_can_write_in_a_folder_already_there(self):
+        for program, m in self.each():  # left empty by another program, it belongs to Lastcopy
+            with self.subTest(program):
+                place = os.path.join(self.folder, OURS)
+                os.makedirs(place, 0o755, exist_ok=True)
+                m.add({"hash": OURS})
+                self.assertEqual(os.stat(place).st_mode & 0o7777, 0o1777)
+                m.remove(OURS)
+
+    def test_finished_with_an_error_on_the_files_is_not_complete(self):
+        for program, m in self.each():  # Transmission says 0 bytes are missing even if it could not write any
+            for problem in ({"error": 3, "state": "error"}, {"error": 3, "state": "missingFiles"}):
+                with self.subTest(program, **problem):
+                    self.inside[OURS] = {"dir": f"{self.folder}/{OURS}", "left": 0, **problem}
+                    self.assertEqual(m.state()[OURS]["missing"], 5)
+            self.inside[OURS] = {"dir": f"{self.folder}/{OURS}", "left": 0, "error": 2, "state": "stalledUP"}  # only the tracker
+            self.assertEqual(m.state()[OURS]["missing"], 0)
 
     def test_reasons_it_cannot_be_used(self):
         for program, m in self.each():
@@ -316,7 +334,7 @@ class Service(WithFolder):
         self.write("own/torrents/a.torrent", "x")
         choice, log = self.run_it("package", "remove")
         self.assertEqual((choice, "install" in log, "dpkg" in log), ("package busy", False, False))
-        self.assertIn("systemctl start lastcopy-download", log)
+        self.assertNotIn("stop", log)  # the downloads are not interrupted
 
     def test_a_failure_leaves_what_there_was(self):
         self.write("source/install.sh", "exit 1\n")
