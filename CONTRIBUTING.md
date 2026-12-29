@@ -20,7 +20,7 @@ python3 -m unittest -v
 shellcheck -S warning *.sh docker/start.sh
 ```
 
-The tests use fake data and no external network. [How it is built](README.md#how-it-is-built) says what each file does.
+The tests use fake data and no external network. [How it is built](docs/how-it-is-built.md) says what each file does.
 
 ## Add a site
 
