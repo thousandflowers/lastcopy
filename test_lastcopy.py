@@ -15,6 +15,7 @@ import socketserver
 import sqlite3
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import threading
@@ -2164,6 +2165,16 @@ class Settings(Base):
             b.save_reading(T0 + 1, [up("a", 1)], [{"slug": COLL, "title": "New", "tags": "x"}])
             self.assertEqual((b.last_reading()["ts"], b.current()[0]["title"]), (T0 + 1, "New"))
             b.db.close()
+
+    def test_two_reads_at_once_do_not_wait_for_each_other_forever(self):
+        """In a process of its own: when they get stuck, its threads cannot be stopped."""
+        code = ("import threading\nfrom test_lastcopy import *\na = Store(':memory:')\n"
+                "a.save_reading(T0, [up(f'h{i}', 1) for i in range(300)], [])\n"
+                "a.write(\"INSERT INTO choices(hash,state) SELECT hash,'kept' FROM torrent\")\n"
+                "work = [threading.Thread(target=lambda f=f: [f() for _ in range(150)], daemon=True)"
+                " for f in (a.current, lambda: a.choices('kept')) * 3]\n"
+                "[t.start() for t in work]\n[t.join() for t in work]\n")
+        subprocess.run([sys.executable, "-c", code], cwd=os.path.dirname(os.path.abspath(__file__)), timeout=30, check=True)
 
     def test_they_apply_at_once_even_with_old_data(self):
         for later in (0, 3 * DAY):

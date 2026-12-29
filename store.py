@@ -1,5 +1,6 @@
 """SQLite: history of the readings, torrents, choices."""
 import sqlite3
+import threading
 
 import sites
 
@@ -28,28 +29,33 @@ CREATE TABLE IF NOT EXISTS notes(key TEXT PRIMARY KEY, value TEXT);
 
 class Store:
     def __init__(self, path):
+        # One at a time: a query that calls source() holds SQLite and waits for Python, while another
+        # thread holds Python and waits for SQLite. Neither would ever finish.
+        self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.create_function("source", 1, sites.source, deterministic=True)
-        with self.db:  # a history from before each list had its own age: they were all read together
+        with self.lock, self.db:  # a history from before each list had its own age: they were all read together
             self.db.execute("INSERT INTO lists SELECT DISTINCT source(collection), id, ts FROM torrent JOIN readings ON id=reading "
                             "WHERE id=(SELECT MAX(id) FROM readings) AND NOT EXISTS (SELECT 1 FROM lists)")
 
     def rows(self, sql, *a):
-        return [dict(r) for r in self.db.execute(sql, a)]
+        with self.lock:
+            return [dict(r) for r in self.db.execute(sql, a)]
 
     def one(self, sql, *a):
-        r = self.db.execute(sql, a).fetchone()
+        with self.lock:
+            r = self.db.execute(sql, a).fetchone()
         return dict(r) if r else None
 
     def write(self, sql, *a):
-        with self.db:
+        with self.lock, self.db:
             return self.db.execute(sql, a).rowcount
 
     def write_each(self, sql, rows):
         """The same change for many, in one go: with 2000 archives one write each would keep the page waiting."""
-        with self.db:
+        with self.lock, self.db:
             return self.db.executemany(sql, rows).rowcount
 
     def note(self, key, default=None):
@@ -68,7 +74,7 @@ class Store:
 
     def forget_future(self, limit):
         """What was written while the clock was ahead: it would count as recent until that day comes."""
-        with self.db:  # the numbers go too: SQLite gives the same id to the next reading
+        with self.lock, self.db:  # the numbers go too: SQLite gives the same id to the next reading
             self.db.execute("DELETE FROM entries WHERE reading IN (SELECT id FROM readings WHERE ts>?)", (limit,))
             self.db.execute("DELETE FROM readings WHERE ts>?", (limit,))
             self.db.execute("DELETE FROM lists WHERE ts>?", (limit,))
@@ -76,7 +82,7 @@ class Store:
 
     def save_reading(self, ts, uploads, collections, sources=()):
         """sources: the lists that answered. The others keep their numbers and their age."""
-        with self.db:  # all or nothing
+        with self.lock, self.db:  # all or nothing
             n = self.db.execute("INSERT INTO readings(ts) VALUES(?)", (ts,)).lastrowid
             self.db.executemany("INSERT OR REPLACE INTO lists VALUES(?,?,?)",
                                 [(s, n, ts) for s in {*sources, *(sites.source(u["collection"]) for u in uploads)}])
@@ -91,7 +97,7 @@ class Store:
 
     def save_listing(self, collection, entries):
         """Replaces the listing of a collection, all or nothing."""
-        with self.db:
+        with self.lock, self.db:
             self.db.execute("DELETE FROM listings WHERE collection=?", (collection,))
             self.db.executemany("INSERT OR IGNORE INTO listings(collection,hash,short,name,size) VALUES(?,?,?,?,?)",
                                 [(collection, *v) for v in entries if v[3]])
@@ -102,7 +108,7 @@ class Store:
 
     def record_peers(self, ts, peer, keep_from):
         """How many people were connected to each torrent at this moment."""
-        with self.db:
+        with self.lock, self.db:
             self.db.executemany("INSERT OR REPLACE INTO connections VALUES(?,?,?)",
                                 [(h, int(ts), n) for h, n in peer.items()])
             self.db.execute("DELETE FROM connections WHERE ts<?", (keep_from,))

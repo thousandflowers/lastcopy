@@ -279,7 +279,7 @@ class Brain:
         read_at, approved = self.store.read_at(), self.conf.approved
         old = [s for s in before.values() if s["collection"] in approved and not self.is_fresh(read_at.get(sites.source(s["collection"])), now)]
         plan = self._fill([*self.candidates(now), *old], self.conf)
-        with self.store.db:
+        with self.store.lock, self.store.db:
             self.store.db.execute("DELETE FROM choices WHERE state='proposed'")
             for n, c in enumerate(plan, 1):
                 v = before.get(c["hash"], {})

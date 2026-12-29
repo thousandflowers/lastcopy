@@ -7,6 +7,7 @@ Versions are the tags of this repository. This file mostly lists what changes in
 - **Gentler with the sites.** The `.torrent` files are asked one at a time, at least 2 seconds apart for each site. After a refusal (error 429) only that site is left alone, for as long as it asks, and longer each time.
 - **One site down does not stop the others.** Each list has its own age. An archive is let go only when its own site has recent numbers. Before, with SciOp down for about 13 hours, everything stopped.
 - **The page no longer waits** while archives are being added.
+- **The page no longer stops answering.** Two requests reading the history at the same moment could wait for each other forever, until a restart.
 - **One handle on the disk bar.** On the left what is taken: other files, your archives, the proposed ones. On the right what stays free. Solid orange is what is already downloaded, orange stripes are the next to download, and pointing at a block shows its name above it. The space always free is now only in the settings, with the same value as before. While you drag, the top of the page stays still.
 - "Archives have more copies" counts only the copies of other people. The number may go down after the update.
 - **Safer decisions**, after a review of the code before the announcement:
