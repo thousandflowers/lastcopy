@@ -145,7 +145,7 @@ function drawFace(v) {
   const all = !waits && !arriving.length && inState('approved').length, mood = S.paused ? 'asleep' : all && shown ? 'glad' : '';
   const n = pieces(done), key = `${n} ${S.paused} ${all}`;
   if (shown?.key === key) return;
-  $('#face').innerHTML = dodo(done, { mood, before: !S.paused && !shown?.paused && shown?.n < n ? shown.n : Infinity });
+  $('#face').innerHTML = dodo(done, { mood, before: !shown || shown.paused || S.paused || shown.n === n ? Infinity : shown.n < n ? shown.n : 0 });  // less than before: something new has begun
   shown = { key, n, paused: S.paused };
 }
 const sinceDays = t => t.days ? T`On the disk for ${pl(t.days, 'day', 'days')}.` : T`On the disk since today.`;
@@ -467,6 +467,7 @@ function drawList(v) {
     $('#freshName').hidden = first || !all.fresh.length || !all.list.length;
     queueBox.hidden = !all.queue.length;
     $('.heading').hidden = first || (v.length > 0 && all.queue.length === v.length);
+    $('#actsHead').textContent = all.fresh.length ? T`Your choice` : T`Status`;
     $('#queueCount').textContent = `${pl(all.queue.length, 'archive', 'archives')}, ${G(sum(all.queue))}`;
     $('#queueWhy').textContent = queueText(all.queue);
     $('#rowsLabel').hidden = first || Object.values(all).every(l => l.length <= ROWS[0]);
