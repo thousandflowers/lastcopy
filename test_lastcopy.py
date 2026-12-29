@@ -1024,7 +1024,8 @@ class RealTransmission(unittest.TestCase):
         self.torrent = [{"trackerList": f"udp://one/announce\n\n{base}\nudp://two/announce\n"}]
         self.m.announce = lambda h: url
         self.assertTrue(self.m.sign("a"))
-        method, data = self.asked[-1]
+        self.assertEqual(self.asked[-1], ("torrent-reannounce", {"ids": ["a"]}))  # without it, nobody finds the archive any more
+        method, data = self.asked[-2]
         self.assertEqual((method, data["ids"]), ("torrent-set", ["a"]))
         self.assertEqual(data["trackerList"].split(), ["udp://one/announce", "udp://two/announce", url])
         self.m.announce = lambda h: None

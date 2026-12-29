@@ -288,7 +288,7 @@ class Transmission:
 
     def wake(self):
         """Announces again the active torrents that no tracker was ever told about, and that are not waiting to.
-        Transmission 4.1 beta can leave many like that after a start: they look fine, but nobody can find them."""
+        Before 0.8.0 adding the account left them like that: they look fine, but nobody can find them."""
         def each(x):  # a tracker becomes True if it was told, or is about to be
             return bool(x["hasAnnounced"] or x["announceState"] or x["nextAnnounceTime"]) if "hasAnnounced" in x else x
         active = {t["hashString"] for t in self._torrents() if t["status"] in (4, 6)}
@@ -311,6 +311,7 @@ class Transmission:
         # The same tracker without the account is removed, to avoid announcing twice.
         others = [r for r in t[0]["trackerList"].splitlines() if r.split("?")[0] != url.split("?")[0]]
         self._ask("torrent-set", ids=[hash_], trackerList="\n".join([*others, "", url]).strip())
+        self._ask("torrent-reannounce", ids=[hash_])  # after a change of trackers Transmission stays silent
         return True
 
     def limits(self, upload_kbs, peer, download_kbs=0):
