@@ -209,8 +209,9 @@ function drawImpact() {
 const begun = () => isFirst() && S.begun && !st.edit, choosing = () => isFirst() && !begun();
 const isFirst = () => S.provisional && !S.kept.length && !S.waiting.length;
 const PEEK = 5, STEPS_FIRST = 3, step = () => st.step ?? 1, themeNames = () => A.filter(a => S.topics.includes(a.id)).map(a => tr(a.name));
-/* The topics first. The mix is the normal way, so it is not repeated. */
-const lookingFor = () => { const p = S.preferences.priority, t = themeNames(); return [...(S.topics.length ? t : [T`Recommended sources`]), ...(p === 'mix' ? [] : [MODES[p].toLocaleLowerCase(LOCALE)])].join(', '); };
+/* Topics are one of the ways of choosing: either them, or one of the other four. */
+const byTopics = () => st.byTopics ?? S.topics.length > 0;
+const lookingFor = () => { const p = S.preferences.priority; return !S.topics.length ? MODES[p] : [...themeNames(), ...(p === 'rare' ? [] : [MODES[p].toLocaleLowerCase(LOCALE)])].join(', '); };
 function drawFirst(v) {
   const first = isFirst();
   D.body.classList.toggle('first', first); D.body.classList.remove('begun'); D.body.classList.toggle('more', !!st.more);
@@ -597,21 +598,38 @@ const phone = matchMedia('(max-width:860px)'), foldSources = () => { $('#fold').
 $('#fold summary').insertAdjacentHTML('beforeend', ARROW); phone.addEventListener('change', foldSources); foldSources();
 $('#rules').innerHTML = RULES.map(([name, below, entries]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div>${ARROW}</summary>${entries.map(([k, n, s, u, choices]) =>
   `<div class="field"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${choices ? `<select data-p="${k}" aria-labelledby="r-${k}">${choices.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
-/* What to save: a profile, some topics if you like, and whether it does it by itself. The draw is on the server. */
+/* What to save: a profile or some topics, and whether it does it by itself. The draw is on the server. */
 function drawProfiles() {
-  D.querySelectorAll('[data-profile]').forEach(b => b.setAttribute('aria-pressed', b.dataset.profile === S.preferences.priority));
+  const on = byTopics(), open = on && (choosing() || !!st.themes);
+  D.querySelectorAll('[data-profile]').forEach(b => b.setAttribute('aria-pressed', !on && b.dataset.profile === S.preferences.priority));
+  D.querySelectorAll('[data-themes]').forEach(b => { b.setAttribute('aria-pressed', on); b.setAttribute('aria-expanded', open); });
   const ready = F?.length, chosen = themeNames();
-  $('#themesBox').hidden = !st.themes && !choosing(); $('#themesOpen').setAttribute('aria-expanded', !!st.themes);
-  setText($('#themesOpen'), `${chosen.length ? esc(chosen.length > 2 ? pl(chosen.length, 'topic', 'topics') : chosen.join(', ')) : T`Choose topics`}${ARROW}`);
-  $('#themeNote').textContent = choosing() ? T`Pick as many as you like. None: it uses the recommended sources` : S.topics.length ? T`The sources you turned on by hand stay` : T`None chosen: Lastcopy looks in all the sources that are on`;
+  $('#themesBox').hidden = !open && !choosing(); $('#themesIn').hidden = !open;
+  setText($('#themesOpen'), `<b>${chosen.length ? esc(chosen.length > 2 ? pl(chosen.length, 'topic', 'topics') : chosen.join(', ')) : T`Topics of interest`}</b>${ARROW}`);
+  $('#themeNote').textContent = !S.topics.length ? T`Pick at least one` : choosing() ? '' : T`The sources you turned on by hand stay`;
+  $('#goNext').disabled = step() === 1 && on && !S.topics.length;
   setText($('#themes'), A.map(a => `<button data-theme="${a.id}" aria-pressed="${S.topics.includes(a.id)}"${ready && !F.some(f => f.topics.includes(a.id)) ? ' disabled' : ''}><i></i><b>${esc(tr(a.name))}</b></button>`).join(''));
   const names = S.candidates.slice(0, 3).map(t => tr(t.name)).join(', ');
   $('#nextUp').textContent = names && !isFirst() && !S.suggested.length ? T`Drawn for you: ${names}` : '';
 }
-function pickTheme(id) {
-  const topics = S.topics.includes(id) ? S.topics.filter(x => x !== id) : [...S.topics, id];
+function setTopics(topics) {
   S = { ...S, topics };
   send({ action: 'topics', id: topics.join(' ') }, x => choosing() || say(x));  // in the first start the tick is enough
+}
+function pickTheme(id) {
+  st.byTopics = true;
+  setTopics(S.topics.includes(id) ? S.topics.filter(x => x !== id) : [...S.topics, id]);
+  if (['mix', 'hard', 'cited'].includes(S.preferences.priority)) setPreference({ priority: 'rare' });  // among the topics, the rarest first
+  draw();
+}
+/* The ticks come back if you return to the topics. */
+function pickWay(priority) {
+  if (S.topics.length) { st.oldTopics = S.topics; setTopics([]); }
+  st.byTopics = false; setPreference({ priority });
+}
+function openTopics() {
+  st.themes = !byTopics() || !st.themes; st.byTopics = true;
+  if (!S.topics.length && st.oldTopics) { const [first, ...others] = st.oldTopics; S = { ...S, topics: others }; st.oldTopics = null; pickTheme(first); }
   draw();
 }
 function drawPreferences() {
@@ -700,12 +718,12 @@ function addSource() {
 }
 function sourceClick(d) {
   if (d.theme) { pickTheme(d.theme); return true; }
-  if (d.profile) { setPreference({ priority: d.profile }); return true; }
+  if (d.profile) { pickWay(d.profile); return true; }
   if (d.engine) { send({ action: 'engine_' + d.engine }, say); return true; }
   if ('begin' in d) { begin(); return true; }
   if (d.change) { st.edit = true; st.step = +d.change; draw(); scrollTo(0, 0); return true; }
   if (d.step) { st.step = step() + +d.step; draw(); scrollTo(0, 0); return true; }
-  if ('themes' in d) { st.themes = !st.themes; draw(); return true; }
+  if ('themes' in d) { openTopics(); return true; }
   if ('add' in d) addSource();
   else if ('fall' in d) Object.assign(filterState, { all: !!d.fall, count: 12 });
   else if ('topicbar' in d) applyFilter({ topic: filterState.topic === d.topicbar ? '' : d.topicbar });
