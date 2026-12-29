@@ -48,8 +48,8 @@ function toRelease() {
   }
   return list.filter(t => t.said_yes || excess + t.size > 0 || !(excess += t.size, true)).map(t => t.id);
 }
-function entries() {
-  const trying = isChanged(), gone = new Set(trying ? toRelease() : S.to_release_for_space.map(t => t.id));
+function entries(trying = isChanged()) {
+  const gone = new Set(trying ? toRelease() : S.to_release_for_space.map(t => t.id));
   const real = new Set(S.suggested.map(t => t.id));
   const fresh = t => S.provisional ? 'maybe' : real.has(t.id) ? 'fresh' : 'later';
   const minePart = S.kept.map(t => ({ ...t, mine: true, percent: percent(t), share: share(t), copies: Math.max(0, t.seeders - (t.completed ? 1 : 0)),
@@ -117,6 +117,8 @@ function queueText(l) {
   if (arriving.length) return `${arrivalText(arriving)}, ${arrivalSpeed(arriving)}`;
   return T`Downloads start within 5 minutes, if there is room.`;
 }
+/* v: the archives with the saved values. While others are being tried the header stays still, and #save says what would change. */
+let savedMove = null;
 function title(v) {
   const inState = s => v.filter(t => t.state === s), newOnes = inState('fresh').length + inState('later').length, over = inState('over').length;
   const safe = inState('safe')[0], arrivals = inState('arriving'), arriving = arrivals[0], queue = inState('approved').length;
@@ -124,7 +126,7 @@ function title(v) {
   if (S.engine?.doing) return [T`Preparing the torrent program`, T`It takes a few minutes. You can close the page.`];
   if (S.engine?.kind === 'none') return [T`Connect a torrent program`, T`Without one, Lastcopy only watches.`, { press: T`Choose`, engine: true }];
   if (S.vpn === 'inactive') return [T`Downloads off`, T`Downloads and sharing are stopped. They restart by themselves as soon as the service responds.`];
-  if (over && !isChanged()) return [pl(over, 'archive does not fit', 'archives do not fit'), T`Choose whether to let them go or give Lastcopy more space. Meanwhile everything stays on the disk.`];
+  if (over) return [pl(over, 'archive does not fit', 'archives do not fit'), T`Choose whether to let them go or give Lastcopy more space. Meanwhile everything stays on the disk.`];
   if (newOnes) return [pl(newOnes, 'archive to approve', 'archives to approve'), FIRST[S.preferences.priority] + CHANCE];
   if (safe) return [S.preferences.seed === 'needed' ? T`${safe.name} has enough copies` : T`${safe.name} has reached the target`, T`You can let it go and make room for a rarer one.`];
   if (begun()) return [T`Lastcopy is looking`, T`${firstChoices()}. You can close the page.`];
@@ -132,7 +134,7 @@ function title(v) {
   const complete = S.kept.filter(t => !t.missing).length;
   if (arriving && !complete) return [arrivalText(arrivals), T`${G(sum(arrivals, t => t.size - t.missing))} of ${G(sum(arrivals))}, ${arrivalSpeed(arrivals)}.`];
   if (queue && !arriving) return [T`Everything approved`, isOn() ? T`Downloads start within 5 minutes, if there is room.` : T`Downloads start as soon as the service is on.`];
-  const move = nextMove();
+  const move = isChanged() ? savedMove : (savedMove = nextMove());
   if (arriving) return [T`Looking after ${pl(complete, 'archive', 'archives')}`, [move?.why, T`Still to arrive: ${arrivals.length === 1 ? arrivalText(arrivals) : pl(arrivals.length, 'archive', 'archives')}, ${arrivalSpeed(arrivals)}.`].filter(Boolean).join(' '), move];
   if (S.kept.length) return [T`Looking after ${pl(S.kept.length, 'archive', 'archives')}`, move?.why ?? T`All complete and shared.`, move];
   return [T`No archives to approve`, move?.why ?? T`With this space and the current numbers, none is suitable.`, move];
@@ -699,16 +701,17 @@ function drawSaveBar(v) {
 }
 function draw() {
   if (!S) return;
-  const v = entries(), alive = new Set(v.map(t => t.id)), [h, hs, move] = title(v), dead = freeSpace() === null;
+  const v = entries(), now = entries(false), trying = isChanged(), alive = new Set(v.map(t => t.id)), [h, hs, move] = title(now), dead = freeSpace() === null;
   $('#P').hidden = false;
   D.body.classList.toggle('live', live && !dragging);
   bar.parentElement.classList.toggle('moved', live && !dragging);
   const [sx, sc] = S.paused ? [T`Paused`, ''] : { active: [T`VPN on`, 'ok'], 'no VPN': [T`On, without VPN`, 'ok'], inactive: [T`Downloads off`, 'no'], 'your app': [T`On, with your program`, 'ok'] }[S.vpn] || [T`Only watching`, ''];
   $('#state').textContent = sx; $('#state').className = 'state ' + sc;
   $('#paused').textContent = S.paused ? T`Resume` : T`Pause`;
-  drawFace(v);
-  setText($('#h'), esc(h), true); setText($('#hs'), esc(hs), !v.some(t => t.state === 'arriving'));
-  $('#all').classList.toggle('gone', S.paused || isChanged() || v.filter(t => t.state === 'fresh').length < 2);
+  drawFace(now);
+  setText($('#h'), esc(h), true); setText($('#hs'), esc(hs), !now.some(t => t.state === 'arriving'));
+  $('#all').classList.toggle('gone', S.paused || now.filter(t => t.state === 'fresh').length < 2);
+  $('#all').disabled = $('#next').disabled = trying;
   $('#next').hidden = !move?.press; $('#next').textContent = move?.press ?? ''; $('#all').hidden = !!move?.press;
   const trouble = !S.responding ? T`Lastcopy is not responding: this data may be old`
     : dead ? T`The disk is not responding: downloads and sharing are stopped, and the space cannot be changed`
