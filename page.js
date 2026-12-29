@@ -395,7 +395,7 @@ function drawDisk(v, alive) {
       segs.append(e); segments.set(t.id, e);
     }
     e.className = `seg ${t.mine || t.state === 'approved' ? 'taken' : ''} ${t.state === 'over' || t.state === 'leaving' ? 'over' : ''} ${t.state === 'arriving' ? 'arriving' : ''} ${st.hov === t.id || st.sel === t.id ? 'lit' : ''}`;
-    e.style.cssText = `left:${x / total * 100}%;width:${t.size / total * 100}%;--p:${t.share};--x:${-x / total * L % 8}px`;
+    e.style.cssText = `left:${x / total * 100}%;width:${t.size / total * 100}%;--p:${t.share};--x:${Math.round(-x / total * L) % 8}px`;
     e.setAttribute('aria-label', `${t.name}, ${G(t.size)}`);
     x += t.size;
     if (isNew && canAnimate()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE });
