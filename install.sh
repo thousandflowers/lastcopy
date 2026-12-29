@@ -60,7 +60,7 @@ if [ -n "$VPN" ]; then
 fi
 
 install -d -m 755 /opt/lastcopy
-install -m 644 academic.py backup.py brain.py config.py connection.py contents.py disk.py engine.py languages.py lastcopy.py mine.py padding.py sciop.py sites.py sources.py state.py store.py topics.py tracker.py web.py languages.json topics.json \
+install -m 644 academic.py apps.py backup.py brain.py config.py connection.py contents.py disk.py engine.py languages.py lastcopy.py mine.py padding.py pauses.py sciop.py sites.py sources.py state.py store.py topics.py tracker.py web.py languages.json topics.json \
   page.html page.js mine.js adopt.html adopt.js language.js dodo.js icon.svg font.woff2 font-license.txt LICENSE /opt/lastcopy/
 install -m 755 uninstall.sh plug.sh transmission.sh /opt/lastcopy/
 install -m 755 account.py /usr/local/sbin/lastcopy-key
@@ -162,4 +162,4 @@ fi
 say "Page: http://$ADDRESS:$PORT
 Password: sudo grep password /etc/lastcopy/secrets.conf" "Pagina: http://$ADDRESS:$PORT
 Password: sudo grep password /etc/lastcopy/secrets.conf"
-[ "$CHOICE" != no ] || say "Open the page to connect your app." "Apri la pagina per collegare la tua app."
+[ "$CHOICE" != no ] || say "Connect your app: http://$ADDRESS:$PORT/#engine" "Collega la tua app: http://$ADDRESS:$PORT/#engine"

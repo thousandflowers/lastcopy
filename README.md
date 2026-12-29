@@ -4,7 +4,9 @@
 
 Lastcopy keeps public archives alive when they are at risk of disappearing. It looks for torrents with very few complete copies left, downloads them to a disk at home, and shares them for as long as they are needed.
 
-It runs on a Raspberry Pi 3B or [in Docker](#with-docker), in Python, with no libraries to install. You control it from a web page that is only visible on your home network.
+**You need Linux, always on:** a Raspberry Pi, a NAS or a small server, with Debian 13 or [Docker](#with-docker). It does not run on Mac or Windows: from those you only open its page.
+
+It is written in Python, with no libraries to install. You control it from a web page that is only visible on your home network.
 
 The web page is in English, Italian, Chinese and Russian. Terminal messages are in English or Italian. Issues and pull requests in English are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -193,7 +195,7 @@ The script finds the computer's address and network by itself and writes them to
 | `torrent_port` | The port other people connect to |
 | `vpn`, `vpn_dns`, `readings_vpn_only` | Optional, see [Using a VPN](#using-a-vpn) |
 
-The script creates the `lastcopy` user, installs Transmission if it is missing, generates the password and starts the services.
+The script creates the `lastcopy` user, asks which torrent program to use, generates the password and starts the services.
 
 **If you already use Transmission:** yours is not touched. Lastcopy starts its own, separate, with its own settings and port. If you do not have it, the script installs the package and blocks its `transmission-daemon` service, which would otherwise start on its own.
 
@@ -211,6 +213,18 @@ Then open the address the script prints at the end. The page asks what you want 
 ![The first screen: whatever is about to disappear, or only certain topics](images/first.png)
 
 Choose how much space to give and press **Start**. The first proposals arrive after about a day of checks, and each one waits for your OK.
+
+### Your own torrent program
+
+At the first installation the script asks: **Set it up for me** (the usual choice) or **I'll connect my own app**. With the second one it installs no Transmission, and you connect yours on the page, under **Torrent program**.
+
+- It works with Transmission 4 and qBittorrent 5, or later. The program must be able to write in Lastcopy's folder.
+- Lastcopy touches only its own torrents, never yours, and never the settings of your program.
+- Lastcopy's VPN and speed limits do not apply there: those of your program do.
+- You can change your mind on the page, but only when no archive is in care.
+- It is new: so far it has been tested only with simulated programs.
+
+To let your program write there, Lastcopy opens its folder to every user of the machine: they can add files, not delete those of others.
 
 ### With Docker
 
@@ -321,7 +335,7 @@ If your disk is mounted elsewhere, change the path. The copies contain no passwo
 - **Warnings right after installing:** `systemctl status lastcopy-download` may show that `queue.json` is missing. It is normal on the first start.
 - **No proposals:** this is normal on the first day. After that, look at the title: if the space is full, it says so. Otherwise your sources may have no rare archives right now: turn on others.
 - **An archive stays at 0%:** the sites may count copies on computers that are off now. You do not need to do anything: Lastcopy keeps trying, and gives up after 7 days without progress. You find it under **Given up**, where you can put it back.
-- **Hundreds of archives approved together:** Academic Torrents may refuse some requests for a while (error 429). It happened here with 330 papers: 329 arrived by themselves, one did not start and I had to add its file by hand. I do not know why yet.
+- **Hundreds of archives approved together:** they start one at a time, at least 2 seconds apart, so 330 take about 11 minutes. If a site refuses (error 429), Lastcopy waits as long as it asks, and longer each time. The other sites go on.
 - **"open on SciOp" leads nowhere:** you have version 0.7.0. [Update](#updating).
 
 If you report a problem, include the version: `journalctl -u lastcopy | grep "Lastcopy [0-9]" | tail -1`.
@@ -342,8 +356,12 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 |---|---|
 | `lastcopy.py` | Startup, and a round every 5 minutes |
 | `brain.py` | Every decision: what to take, keep and let go |
-| `engine.py` | Talks to Transmission |
+| `engine.py` | Talks to its own Transmission |
+| `apps.py` | Talks to your Transmission or qBittorrent |
+| `connection.py` | Which torrent program is in use |
+| `transmission.sh` | Adds or removes its own Transmission when the page asks, and nothing else |
 | `sciop.py`, `academic.py`, `sites.py` | Read the sites |
+| `pauses.py` | How long to leave a site alone |
 | `tracker.py` | Asks trackers how many copies exist |
 | `contents.py` | What is inside an archive |
 | `sources.py`, `topics.py`, `topics.json` | Catalogue, preferences and topics |

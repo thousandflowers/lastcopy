@@ -6,8 +6,9 @@ import json
 import os
 import urllib.parse
 
+from apps import PROGRAMS
 from config import ConfigError
-from engine import EngineError, NoVPN, UserTransmission
+from engine import EngineError, NoVPN
 
 CHOICE = "transmission-choice"  # written by install.sh: "yes", "package" (installed by Lastcopy) or "no", then the last error
 REQUESTS = {"add": "transmission-add", "remove": "transmission-remove"}
@@ -15,7 +16,7 @@ MAX_TEXT = 300
 BUSY = "Lastcopy is keeping archives: let them go first"
 
 
-def read_address(text):
+def read_address(text, usual_port):
     """What the user writes -> (https, host, port, path). ConfigError if it is not an address."""
     u = urllib.parse.urlsplit(text if "://" in text else "http://" + text)
     try:
@@ -25,7 +26,7 @@ def read_address(text):
     if u.scheme not in ("http", "https") or not u.hostname or port == -1 or u.username or u.query or u.fragment or not text.isprintable() or " " in text:
         raise ConfigError("the address must look like 127.0.0.1:9091")
     secure = u.scheme == "https"
-    return secure, u.hostname, port or (443 if secure else 9091), u.path if u.path.strip("/") else "/transmission/rpc"
+    return secure, u.hostname, port or (443 if secure else usual_port), u.path if u.path.strip("/") else ""
 
 
 class Connection:
@@ -54,7 +55,11 @@ class Connection:
             return None
 
     def _make(self, a):
-        return UserTransmission(read_address(a["address"]), a["user"], a["password"], a["folder"], fetch=self.fetch, announce=self.announce)
+        kind, port = PROGRAMS[a["program"]]
+        return kind(read_address(a["address"], port), a["user"], a["password"], a["folder"], self.folder, fetch=self.fetch, announce=self.announce)
+
+    def _asked(self):
+        return next((k for k, name in REQUESTS.items() if os.path.exists(self._path(name))), "")
 
     def engine(self):
         """The one to use now."""
@@ -67,64 +72,59 @@ class Connection:
                 except ConfigError:
                     self._seen = None  # the disk is not there yet: try again at the next round
             return self._app
-        return self.own if self._choice()[0] != "no" else self.none
+        # While it is being added or removed nothing may start.
+        return self.none if self._asked() or self._choice()[0] == "no" else self.own
 
     def state(self):
         """For the page. The password never leaves."""
-        saved, (choice, error) = self._saved(), self._choice()
-        waiting = next((k for k, name in REQUESTS.items() if os.path.exists(self._path(name))), "")
-        return {"kind": "app" if saved else "own" if choice != "no" else "none", "doing": waiting, "error": "" if waiting else error,
-                "address": saved["address"] if saved else "", "user": saved["user"] if saved else "",
-                "folder": saved["folder"] if saved else self.folder}
+        saved, (choice, error), asked = self._saved(), self._choice(), self._asked()
+        return {"kind": "app" if saved else "own" if choice != "no" else "none", "doing": asked, "error": "" if asked else error,
+                **{k: saved[k] if saved else "" for k in ("program", "address", "user")}, "folder": saved["folder"] if saved else self.folder}
 
     # ---------- commands of the page ----------
-    def command(self, action, d, busy):
-        """busy: there are archives kept or approved. Raises ConfigError with the reason, if it cannot be done."""
-        now = self.state()
-        if now["doing"]:
-            raise ConfigError("one moment, the last change is not finished yet")
-        if action == "engine_connect":
-            return self._connect(d, now, busy)
-        if busy:
-            raise ConfigError(BUSY)
-        if action == "engine_disconnect" and now["kind"] == "app":
-            os.remove(self._path("app.json"))
-            self._share_folder(False)
-            return "App disconnected"
-        if action == "engine_add" and now["kind"] == "none":
-            return self._ask("add")
-        if action == "engine_remove" and now["kind"] == "own":
-            return self._ask("remove")
-        raise ConfigError("this does not apply now, reload the page")
-
-    def _ask(self, what):
-        with open(self._path(REQUESTS[what]), "w", encoding="utf-8"):
-            return "Request sent, it takes a few minutes"
-
-    def _connect(self, d, now, busy):
-        if now["kind"] == "own":
-            raise ConfigError("remove Lastcopy's Transmission first")
-        a = {k: d.get(k, "").strip() for k in ("address", "user", "folder")} | {"password": d.get("password", "")}
-        if any(len(x) > MAX_TEXT for x in a.values()):
-            raise ConfigError("one of the values is too long")
+    def try_app(self, d):
+        """Checks what the user wrote by asking the app. ConfigError with the reason, if it cannot be used. It changes nothing."""
+        a = {k: d.get(k, "").strip() for k in ("program", "address", "user", "folder")} | {"password": d.get("password", "")}
+        if a["program"] not in PROGRAMS or any(len(x) > MAX_TEXT or not x.isprintable() for x in a.values()):
+            raise ConfigError("one of the values is not valid")
         before = self._saved()
-        if before and not a["password"] and a["address"] == before["address"]:  # the page never shows it: empty = as before, but only for the same address
+        # The page never shows the password: empty means as before, but only for the same address.
+        if before and not a["password"] and all(a[k] == before[k] for k in ("program", "address", "user")):
             a["password"] = before["password"]
         a["folder"] = a["folder"].rstrip("/") or self.folder
         if not a["folder"].startswith("/"):
             raise ConfigError("the folder must be a full path")
-        if busy and before and a["folder"] != before["folder"]:
-            raise ConfigError(BUSY)
-        read_address(a["address"])
-        app = self._make(a)
         try:
-            app.probe()
+            self._make(a).probe()
         except EngineError as e:
             raise ConfigError(str(e)) from e
+        return a
+
+    def command(self, action, app, busy):
+        """app: what try_app returned. busy: there are archives kept or approved. ConfigError with the reason, if it cannot be done."""
+        kind, before = self.state()["kind"], self._saved()
+        if self._asked():
+            raise ConfigError("one moment, the last change is not finished yet")
+        if action == "engine_connect" and kind != "own":
+            if busy and before and app["folder"] != before["folder"]:
+                raise ConfigError(BUSY)
+            return self._connect(app)
+        if busy:
+            raise ConfigError(BUSY)
+        if action == "engine_disconnect" and kind == "app":
+            os.remove(self._path("app.json"))
+            self._share_folder(False)
+            return "App disconnected"
+        if (action, kind) in (("engine_add", "none"), ("engine_remove", "own")):
+            with open(self._path(REQUESTS[action.removeprefix("engine_")]), "w", encoding="utf-8"):
+                return "Request sent, it takes a few minutes"
+        raise ConfigError("this does not apply now, reload the page")
+
+    def _connect(self, app):
         self._share_folder(True)
         path = self._path("app.json")
         with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-            json.dump(a, f)
+            json.dump(app, f)
         os.replace(path + ".new", path)
         return "App connected"
 

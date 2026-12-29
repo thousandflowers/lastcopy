@@ -15,10 +15,11 @@ import urllib.parse
 import urllib.request
 
 import tracker
-from academic import AcademicError as SiteError
+from academic import PREFIX, AcademicError as SiteError
 from config import VERSION
 from contents import pairs, skip
 
+SCIOP = "sciop"
 LISTING_EVERY = 7 * 86400
 DELAY = 1.5
 UNITS = {"KB": 2**10, "MB": 2**20, "GB": 2**30, "TB": 2**40}
@@ -301,16 +302,12 @@ def of(collection):
     return next((s for s in SITES if collection.startswith(s.prefix)), None)
 
 
-def read(store, approved, now):
-    """The sources turned on across all sites. If one does not answer, only its torrents are skipped, until the next reading."""
-    entries, collections, errors = [], [], []
-    for collection in sorted(r for r in approved if of(r)):
-        try:
-            entries += of(collection).fetch_collection(store, collection, now)
-        except SiteError as e:
-            log.warning("%s not read: %s", collection, e)
-            errors.append(str(e))
-            continue
-        t = store.one("SELECT title FROM catalog WHERE slug=?", collection)
-        collections.append({"slug": collection, "title": t["title"] if t else collection})
-    return entries, collections, errors
+def host(collection):
+    """The site a collection comes from: pauses and refusals are counted for each one."""
+    site = of(collection)
+    return site.prefix if site else PREFIX if collection.startswith(PREFIX) else SCIOP
+
+
+def source(collection):
+    """What is read in one go, and so has an age of its own: all of SciOp, or one collection of the other sites."""
+    return SCIOP if host(collection) == SCIOP else collection

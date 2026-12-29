@@ -11,6 +11,7 @@ from dataclasses import replace
 from itertools import zip_longest
 
 import contents
+import pauses
 import sites
 from academic import PREFIX
 from config import GB, ConfigError, check_space
@@ -62,7 +63,10 @@ class Brain:
         self._last_tick = None
         self._fault = ""
         self._port_after = 0
-        self._restore_after = 0
+        self._ready, self._low_space = False, False
+        self._again = {}  # hash -> when to try it again
+        self._asked = {}  # site -> when it was asked something for the last time
+        self._work, self._pending = threading.Event(), {}
 
     @property
     def conf(self):
@@ -86,35 +90,73 @@ class Brain:
         """Past this age the data is old: nothing is taken and nothing is released."""
         return 2 * self.reading_interval() + HOUR
 
-    def reading_due(self, now):
-        upcoming = self.next_reading()
-        return now >= float(self.store.note("retry_after", 0)) and (not upcoming or now >= upcoming)
+    def _wanted(self):
+        """The lists to read, by site. SciOp is always one of them: the page shows what it has."""
+        by_host = {sites.SCIOP: [sites.SCIOP]}
+        for c in sorted(self.conf.approved):
+            if sites.host(c) != sites.SCIOP:
+                by_host.setdefault(sites.host(c), []).append(c)
+        return by_host
+
+    def _next_at(self, ts):
+        """Not always at the same interval: many Lastcopy installations must not end up reading the sites together."""
+        return ts + self.reading_interval() + self.chance(f"reading {ts}") * SPREAD
+
+    def due(self, now):
+        """{site: its lists to read now}."""
+        with self.lock:
+            read_at, found = self.store.read_at(), {}
+            for host, lists in self._wanted().items():
+                if now >= max(float(self.store.note(k + host, 0)) for k in ("retry:", "quiet:")):
+                    late = [c for c in lists if c not in read_at or now >= self._next_at(read_at[c])]
+                    if late:
+                        found[host] = late
+            return found
 
     def next_reading(self):
-        """Not always at the same interval: many Lastcopy installations must not end up reading the sites together."""
-        u = self.store.last_reading()
-        return u and u["ts"] + self.reading_interval() + self.chance(f"reading {u['ts']}") * SPREAD
+        read_at = self.store.read_at()
+        times = [max(self._next_at(read_at[c]), float(self.store.note("retry:" + host, 0)), float(self.store.note("quiet:" + host, 0)))
+                 for host, lists in self._wanted().items() for c in lists if c in read_at]
+        return min(times, default=None)
 
-    def reading_done(self, now, uploads, collections):
+    def reading_done(self, now, uploads, collections, sources=(sites.SCIOP,)):
         with self.lock:
-            self.store.save_reading(now, uploads, collections)
-            self.store.set_note("sciop_error", "")
-            self.store.set_note("failed_readings", 0)
+            # A torrent known from a site that comes first stays there, as long as that site answers.
+            order = [sites.SCIOP, PREFIX, *(s.prefix for s in sites.SITES)]
+            place = lambda c: order.index(sites.host(c))
+            owner = {t["hash"]: place(t["collection"]) for t in self.store.current()
+                     if self.is_fresh(t["read_at"], now) and sites.source(t["collection"]) not in sources}
+            self.store.save_reading(now, [u for u in uploads if owner.get(u["hash"], 99) >= place(u["collection"])], collections, sources)
             self.propose(now)
 
-    def reading_failed(self, now, error):
+    def site_answered(self, host):
         with self.lock:
-            log.warning("SciOp not read: %s", error)
-            self.store.set_note("sciop_error", error)
+            for k in ("error:", "failed:", "retry:", "refusals:"):
+                self.store.write("DELETE FROM notes WHERE key=?", k + host)
+
+    def reading_failed(self, now, error, host=sites.SCIOP, asked=None):
+        """asked: the seconds the site asks to wait, if it refused."""
+        with self.lock:
+            log.warning("%s not read: %s", host, error)
+            self.store.set_note("error:" + host, f"Academic Torrents not read, {error}" if host == PREFIX else error)
+            if asked is not None:
+                self._leave_alone(host, now, asked)
             # Each time the wait doubles, up to half the time between two readings, plus as much again at random.
-            failures = int(self.store.note("failed_readings", 0))
+            failures = int(self.store.note("failed:" + host, 0))
             waiting = min(RETRY * 2 ** min(failures, 10), self.reading_interval() / 2)
-            self.store.set_note("failed_readings", failures + 1)
-            self.store.set_note("retry_after", now + waiting * (1 + self.chance(f"retry {now}")))
+            self.store.set_note("failed:" + host, failures + 1)
+            self.store.set_note("retry:" + host, now + waiting * (1 + self.chance(f"retry {now}")))
+
+    def errors(self):
+        return "; ".join(r["value"] for r in self.store.rows("SELECT value FROM notes WHERE key LIKE 'error:%' ORDER BY key='error:sciop' DESC, key"))
+
+    def is_fresh(self, ts, now):
+        return ts is not None and now - ts <= self.max_age()
 
     def fresh_data(self, now):
-        u = self.store.last_reading()
-        return bool(u) and now - u["ts"] <= self.max_age()
+        """True if at least one of the lists turned on is recent."""
+        read_at = self.store.read_at()
+        return any(self.is_fresh(read_at.get(sites.source(c)), now) for c in self.conf.approved)
 
     # ---------- space ----------
     def free(self):
@@ -188,7 +230,7 @@ class Brain:
         decided = {s["hash"] for s in self.store.choices("approved", "kept", "rejected", "released", "given_up")}
         good, is_rare = [], range(1, self.sources.preferences()["rare_up_to"] + 1)
         for t in self.allowed():
-            if t["hash"] in decided or t["seeders"] not in is_rare or t["size"] > conf.max_per_torrent:
+            if not self.is_fresh(t["read_at"], now) or t["hash"] in decided or t["seeders"] not in is_rare or t["size"] > conf.max_per_torrent:
                 continue
             history = self.store.history(t["hash"], now - WINDOW)
             low = [s["ts"] for s in history if s["seeders"] in is_rare]
@@ -214,8 +256,10 @@ class Brain:
     def propose(self, now):
         """Rebuilds the list of proposals. Those already decided by the user are not touched."""
         before = {s["hash"]: s for s in self.store.choices("proposed")}
-        # With old data nothing new is searched: only what no longer fits is removed.
-        plan = self._fill(self.candidates(now) if self.fresh_data(now) else before.values(), self.conf)
+        # From a site with old data nothing new is searched: what was already proposed stays, if it fits.
+        read_at, approved = self.store.read_at(), self.conf.approved
+        old = [s for s in before.values() if s["collection"] in approved and not self.is_fresh(read_at.get(sites.source(s["collection"])), now)]
+        plan = self._fill([*self.candidates(now), *old], self.conf)
         with self.store.db:
             self.store.db.execute("DELETE FROM choices WHERE state='proposed'")
             for n, c in enumerate(plan, 1):
@@ -372,10 +416,14 @@ class Brain:
                 return "Put back among the candidates" if ok else NOT_FOUND
             return "Unknown command"
 
+    def is_busy(self):
+        """There are archives in care: the program that holds them cannot be taken away."""
+        return bool(self.store.choices("approved", "kept") or self.jobs())
+
     def change_engine(self, action, d):
+        app = self.connection.try_app(d) if action == "engine_connect" else None  # over the network: without the lock
         with self.lock:
-            busy = bool(self.store.choices("approved", "kept") or self.jobs())
-            message = self.connection.command(action, d, busy)
+            message = self.connection.command(action, app, self.is_busy())
             self.engine = self.connection.engine()
             self._port_after = 0
             return message
@@ -431,20 +479,20 @@ class Brain:
                     self.engine.limits(self.conf.upload_kbs(time.localtime(now).tm_hour), self.conf.max_peers,
                                        self.sources.preferences()["download"])
                     self._update_kept(now, 0 if low_space or self.is_paused() else elapsed)
-                    self._sign()
                     # Stopping it interrupts the verification: that one does not count and is done again.
                     self.store.write("UPDATE choices SET verifying=NULL WHERE verifying AND (paused OR ?)", int(fault or self.is_paused()))
                     if not (fault or self.is_paused()):
                         self._verify(now)
                     if not self.is_paused():
                         if not low_space:
-                            self._restore(now)
-                            self._fetch(now)
+                            self._approve_all(now)
                         self._consider_releases(now)
                 except (EngineError, OSError) as e:
                     log.warning("engine: %s", e)
                     ready = False
+            self._ready, self._low_space = ready, low_space
             self._alerts(now, low_space, ready, fault)
+        self._work.set()
 
     def live(self):
         """The state of the engine, with what is missing in SciOp's measure, which does not count padding."""
@@ -501,60 +549,123 @@ class Brain:
             self.engine.verify(s["hash"])
             self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
 
-    def _sign(self):
+    # ---------- downloads: one at a time, in a thread of their own ----------
+    def run_downloads(self):
+        while True:
+            self._work.wait()
+            self._work.clear()
+            try:
+                self._sign(time.time())
+                while (waiting := self.download_one(time.time())) is not None:
+                    time.sleep(waiting)
+            except Exception:  # one bad archive must not stop the others
+                log.exception("download failed")
+
+    def _leave_alone(self, host, now, asked=0):
+        times = int(self.store.note("refusals:" + host, 0))
+        self.store.set_note("refusals:" + host, times + 1)
+        self.store.set_note("quiet:" + host, now + pauses.wait(asked, times))
+
+    def _request(self, host, now, what):
+        """Asks a site for something, without the lock. Remembers the pause, and how long to stay away if it refuses."""
+        self._asked[host] = now
+        try:
+            answer = what()
+        except (EngineError, OSError, http.client.HTTPException) as e:
+            with self.lock:
+                asked = pauses.refusal(e)
+                if asked is not None or pauses.unreachable(e):
+                    self._leave_alone(host, now, asked)
+            raise
+        with self.lock:
+            self.store.write("DELETE FROM notes WHERE key=?", "refusals:" + host)
+        return answer
+
+    def _sign(self, now):
         """Puts the user's Academic Torrents account on one torrent per tick, only once for each."""
-        for s in self.store.choices("kept"):
-            if self.store.note("sign:" + s["hash"]) is not None:
-                continue
-            try:
-                done = self.engine.sign(s["hash"])
-            except (EngineError, OSError) as e:  # without the address in the log: it contains the key
-                log.warning("account not added: %s", type(e).__name__)
+        with self.lock:
+            s = next((s for s in self.store.choices("kept") if self.store.note("sign:" + s["hash"]) is None), None)
+            if not s or not self._ready or now < float(self.store.note("quiet:" + PREFIX, 0)):
                 return
-            if done is not None:
+        try:
+            done = self._request(PREFIX, now, lambda: self.engine.sign(s["hash"]))
+        except (EngineError, OSError, http.client.HTTPException) as e:  # without the address in the log: it contains the key
+            log.warning("account not added: %s", type(e).__name__)
+            return
+        if done is not None:
+            with self.lock:
                 self.store.set_note("sign:" + s["hash"], "yes" if done else "no")
-            return
 
-    def _restore(self, now):
-        """If the power goes out, Transmission can forget a torrent. It verifies the files already on the disk by itself."""
-        if now < self._restore_after:
-            return
-        state, absent = self.engine.state(), self.absent()
-        for s in self.store.choices("kept"):
-            if s["hash"] in state or s["paused"] or s["hash"] in absent:
-                continue
-            try:
-                if s["hash"] in self.links():
-                    self.engine.add(s, paused=True)
-                    self.engine.verify(s["hash"])
-                    self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
-                else:
-                    self.engine.add(s)
-                log.warning("Transmission had lost it, added again: %s", s["hash"])
-            except (EngineError, OSError) as e:
-                log.warning("lost and not added again, trying in an hour: %s", e)
-                self._restore_after = now + HOUR
-
-    def _fetch(self, now):
-        if not self.fresh_data(now):
-            return
-        if self.conf.automatic:
+    def _approve_all(self, now):
+        if self.conf.automatic and self.fresh_data(now):
             self.store.write("UPDATE choices SET state='approved', since=? WHERE state='proposed'", now)
-        latest = {t["hash"]: t for t in self.allowed()}
+
+    def _to_add(self, now):
+        """First what Transmission lost: if the power goes out it can forget a torrent. Then the approved ones that fit."""
+        if not self._ready or self._low_space or self.is_paused():
+            return
+        state, absent, jobs, conf = self.engine.state(), self.absent(), self.jobs(), self.conf
+        for s in self.store.choices("kept"):
+            if s["hash"] not in state and not s["paused"] and s["hash"] not in absent:
+                yield s
+        used = self._commitments("kept")
         for s in self.store.choices("approved"):
-            t = latest.get(s["hash"])
-            if t and t["seeders"] and self._fits(t["size"], self.conf, *self._commitments("kept")):
-                try:
-                    self.engine.add(s)
-                except (EngineError, OSError) as e:  # a bad one does not block the others, it is tried again at the next tick
-                    log.warning("not added: %s", e)
-                    continue
-                self.store.write("UPDATE choices SET state='kept', since=? WHERE hash=?", now, s["hash"])
+            t = next(iter(self.store.current(s["hash"])), None)
+            if (t and t["seeders"] and t["collection"] in conf.approved and self.is_fresh(t["read_at"], now) and s["hash"] not in jobs
+                    and self._fits(t["size"], conf, *used)):
+                yield s
+
+    def download_one(self, now):
+        """Asks for one .torrent file and starts it. The lock is free while the site answers.
+        Returns the seconds to wait before the next one, None if there is nothing to do until the next tick."""
+        with self.lock:
+            chosen, waits = None, []
+            try:
+                for s in self._to_add(now):
+                    host = sites.host(s["collection"])
+                    if now < max(self._again.get(s["hash"], 0), float(self.store.note("quiet:" + host, 0))):
+                        continue
+                    waits.append(self._asked.get(host, 0) + pauses.GAP - now)
+                    if waits[-1] <= 0:
+                        chosen = s
+                        break
+            except (EngineError, OSError) as e:
+                log.warning("engine: %s", e)
+                return None
+        if not chosen:
+            return min(waits, default=None)
+        h = chosen["hash"]
+        try:
+            data = self._request(host, now, lambda: self.engine.fetch(chosen))
+            with self.lock:  # while it was arriving, the user may have changed their mind or the space may be gone
+                s = next((s for s in self._to_add(now) if s["hash"] == h), None)
+                if s:
+                    self._start(s, data, now)
+        except (EngineError, OSError, http.client.HTTPException) as e:
+            log.warning("not added: %s", e)
+            self._again[h] = now + HOUR
+        return pauses.GAP
+
+    def _start(self, s, data, now):
+        if s["state"] == "approved":
+            self.engine.add(s, data=data)
+            self.store.write("UPDATE choices SET state='kept', since=? WHERE hash=?", now, s["hash"])
+            return
+        if s["hash"] in self.links():
+            self.engine.add(s, paused=True, data=data)
+            self.engine.verify(s["hash"])
+            self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
+        else:  # it verifies the files already on the disk by itself
+            self.engine.add(s, data=data)
+        log.warning("Transmission had lost it, added again: %s", s["hash"])
+
+    def _read_at(self, s):
+        return self.store.read_at().get(sites.source(s["collection"]))
 
     def other_keepers(self, s, now):
         """Complete copies besides this one, from the last reading. None if unknown."""
         history = self.store.history(s["hash"], now - self.max_age())
-        if not history or history[-1]["seeders"] is None or history[-1]["ts"] != self.store.last_reading()["ts"]:
+        if not history or history[-1]["seeders"] is None or history[-1]["ts"] != self._read_at(s):
             return None
         return max(0, history[-1]["seeders"] - (1 if s["completed"] else 0))
 
@@ -591,7 +702,7 @@ class Brain:
         if others is None:
             return False
         surplus = (others + 1 - threshold) / (others + 1)
-        return self.chance(f"exit {s['hash']} {self.store.last_reading()['ts']}") < surplus * self.reading_interval() / EXIT_TIME
+        return self.chance(f"exit {s['hash']} {self._read_at(s)}") < surplus * self.reading_interval() / EXIT_TIME
 
     def is_safe(self, s, now):
         p = self.sources.preferences()
@@ -607,10 +718,10 @@ class Brain:
         p = self.sources.preferences()
         if p["seed"] == "needed":
             return self.is_safe(s, now)
-        if p["seed"] == "always" or not s["completed"] or s["uploaded"] < p["goal"] * s["size"]:
-            return False
         others = self.other_keepers(s, now)
-        return not p["keep_rare"] or (others is not None and others >= 3)
+        if p["seed"] == "always" or not s["completed"] or s["uploaded"] < p["goal"] * s["size"] or others is None:
+            return False
+        return not p["keep_rare"] or others >= 3
 
     def _consider_releases(self, now):
         for_space = {s["hash"] for s in self.to_release(now)}
@@ -660,7 +771,7 @@ class Brain:
     def _alerts(self, now, low_space, ready, fault):
         if not self.sources.preferences()["alerts"]:
             return
-        u = self.store.last_reading()
+        read_at, uses_sciop = self.store.read_at().get(sites.SCIOP), any(sites.host(c) == sites.SCIOP for c in self.conf.approved)
         self._once("disk", fault, "Lastcopy: the disk is not responding, everything is stopped")
         self._once("disk_errors", self.disk_errors() > 0, "Lastcopy: the disk has recorded errors, please check it")
         self._once("backup", not fault and self.lacks_backup(now), "Lastcopy: the history has not been backed up for three days")
@@ -668,19 +779,33 @@ class Brain:
                                                        "AND 'link:'||hash NOT IN (SELECT key FROM notes)")),
                    "Lastcopy: I found damaged files, downloading them again")
         self._once("space", low_space and not fault, "Lastcopy: low disk space, downloads stopped")
-        self._once("sciop", bool(u) and now - u["ts"] > DAY, "Lastcopy: SciOp has not responded for a day")
+        self._once("sciop", uses_sciop and read_at is not None and now - read_at > DAY, "Lastcopy: SciOp has not responded for a day")
         if self.engine.configured:
             self._once("vpn", not ready and not fault, "Lastcopy: the download service is not responding, everything is stopped")
         if self.store.one("SELECT 1 x FROM choices WHERE state='proposed' AND notified=0"):
-            if self._alert("Lastcopy: there is a choice to look at"):
-                self.store.write("UPDATE choices SET notified=1 WHERE state='proposed'")
+            self._pending["choices"] = "Lastcopy: there is a choice to look at"
         self._once("release", bool(self.to_release(now) or self.store.one(
                             "SELECT 1 x FROM choices WHERE state='kept' AND asks_release")),
                    "Lastcopy: there is a choice to look at")
 
     def _once(self, key, active, text):
         already = self.store.note("alert:" + key) == "yes"
-        if active and not already and self._alert(text):
-            self.store.set_note("alert:" + key, "yes")
+        if not active:
+            self._pending.pop(key, None)
+        if active and not already:
+            self._pending[key] = text
         elif not active and already:
             self.store.set_note("alert:" + key, "no")
+
+    def send_alerts(self):
+        """Over the network: call it without holding the lock. What does not leave is tried again at the next tick."""
+        with self.lock:
+            pending, self._pending = self._pending, {}
+        for key, text in pending.items():
+            if not self._alert(text):
+                continue
+            with self.lock:
+                if key == "choices":
+                    self.store.write("UPDATE choices SET notified=1 WHERE state='proposed'")
+                else:
+                    self.store.set_note("alert:" + key, "yes")

@@ -54,7 +54,8 @@ def build(brain, now):
                     "collection": conf.names.get(t["collection"]) or t["title"] or t["collection"],
                     **_source(t), "seeders": a.last_seeders(t["hash"]),
                     "waiting": latest.get(t["hash"], {}).get("waiting", 0), **other}
-        vpn = ("active" if brain.engine.vpn else "no VPN") if ready else ("inactive" if brain.engine.configured else "not chosen yet")
+        program = brain.connection.state() if brain.connection else None
+        vpn = ("your app" if program and program["kind"] == "app" else "active" if brain.engine.vpn else "no VPN") if ready else ("inactive" if brain.engine.configured else "not chosen yet")
         before = a.one("SELECT MIN(ts) ts, COUNT(*) n FROM readings")
         last = a.last_reading()
         links, absent = brain.links(), brain.absent()
@@ -83,17 +84,17 @@ def build(brain, now):
             "updated": _iso(now),
             "vpn": vpn,
             "is_on": ready,
-            "engine": brain.connection.state() if brain.connection else None,
-            "engine_locked": bool(committed or links or brain.jobs()),
+            "engine": program,
+            "engine_locked": brain.is_busy(),
             "from_outside": json.loads(a.note("from_outside", "null")) if brain.wants_port() else None,
             "mode": "automatic" if conf.automatic else "propose",
             "topics": brain.sources.topics(),
             "begun": a.note("begun") == "yes",
             "paused": brain.is_paused(),
-            "error": a.note("config_error") or a.note("sciop_error") or a.note("academic_error") or a.note("sites_error") or None,
+            "error": a.note("config_error") or brain.errors() or None,
             "last_backup": _iso(brain.last_backup()),
             "disk_errors": brain.disk_errors(),
-            "readings": before["n"],
+            "readings": min(before["n"], 5) if brain.short_history() else before["n"],  # each site has its own times: they can be more than 5
             "last_reading": _iso(last and last["ts"]),
             "next_reading": _iso(brain.next_reading()),
             "first_choices_from": _iso(before["ts"] + 24 * HOUR) if before["ts"] and brain.short_history() else None,

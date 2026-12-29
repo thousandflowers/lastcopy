@@ -42,6 +42,7 @@ from store import Store
 from sources import rank
 import languages
 from languages import LANGUAGES, PHRASES
+from functools import partial
 from brain import DAY, HOUR, Brain
 from config import GB, ConfigError, read_home, read_conf, read_secrets
 from padding import free_up
@@ -63,6 +64,15 @@ def values(total=200, free=50, torrent=80):
     return {"max_total": str(total), "min_free": str(free), "max_per_torrent": str(torrent)}
 
 
+def everything(brain, now):
+    """A tick and what the service does next in other threads, one thing after the other and without pauses."""
+    brain.round(now)
+    brain.send_alerts()
+    brain._sign(now)
+    while brain.download_one(now) is not None:
+        brain._asked.clear()
+
+
 class FakeEngine:
     configured = True
     vpn = True
@@ -72,6 +82,9 @@ class FakeEngine:
 
     def ready(self):
         return self.up
+
+    def fetch(self, s):
+        return b"d"
 
     def add(self, s, paused=False, data=None):
         if not self.up:
@@ -131,6 +144,8 @@ class Base(unittest.TestCase):
         a = Store(":memory:")
         self.addCleanup(a.db.close)
         brain = Brain(a, engine, lambda t: self.alerts.append(t) or True, lambda: (self.free, 1000 * GB), conf)
+        brain.round = partial(Brain.tick, brain)
+        brain.tick = partial(everything, brain)
         brain.chance = lambda what: 0  # no chance: order and times are the exact ones. Chance is tested in ByChance
         return brain
 
@@ -279,8 +294,8 @@ class ApiDown(Base):
         now = self.readings(*[[up("a", 1)]] * 5)
         self.brain.command("approve", "a", now)
         self.brain.reading_failed(now + 6 * HOUR, "down")
-        self.assertFalse(self.brain.reading_due(now + 6 * HOUR + 60))
-        self.assertTrue(self.brain.reading_due(now + 7 * HOUR))
+        self.assertNotIn("sciop", self.brain.due(now + 6 * HOUR + 60))
+        self.assertIn("sciop", self.brain.due(now + 7 * HOUR))
         self.brain.tick(now + 25 * HOUR)
         self.assertEqual(self.m.inside, {})
         self.assertIn("Lastcopy: SciOp has not responded for a day", self.alerts)
@@ -1071,36 +1086,48 @@ class AcademicTest(Base):
         self.base = f"http://127.0.0.1:{s.server_port}"
 
     def read(self, *approved):
-        return academic.read(approved, self.base, 0)
+        """(torrents, collections, what answered, errors) from the fake site."""
+        self.addCleanup(setattr, lastcopy, "DELAY", lastcopy.DELAY)
+        lastcopy.DELAY = 0
+        self.brain.sources.fetch_collection = lambda slug, now: academic.fetch_collection(slug, self.base)
+        return lastcopy.read_site(self.brain, "academic/", approved, T0)
 
     def test_names_are_written_as_people_read_them(self):
         row = {"INFOHASH": self.H, "SIZEBYTES": "5", "MIRRORS": "1", "DOWNLOADERS": "0", "NAME": "NASA&#039;s &amp; others"}
         self.assertEqual(academic.normalize(row, "academic/x")["name"], "NASA's & others")
 
     def test_reads_only_its_own_and_discards_broken_rows(self):
-        entries, collections = self.read("academic/nasa", COLL)
+        entries, collections, answered, errors = self.read("academic/nasa")
+        self.assertEqual((answered, errors), ({"academic/nasa"}, []))
         self.assertEqual([(v["hash"], v["seeders"], v["waiting"], v["name"]) for v in entries],
                          [(self.H, 3, 2, "Mars, mosaic"), ("8b202f57d4bf3304c10fcd11bdee224c3a9ff16f", None, 0, "no number")])
         self.assertEqual([r["slug"] for r in collections], ["academic/nasa"])
-        self.assertEqual(self.read(COLL), ([], []))
 
     def test_error_if_missing_or_format_changes(self):
-        self.assertEqual(len(self.read("academic/nasa", "academic/absent")[0]), 2)  # deleted: it is skipped
+        entries, _, answered, errors = self.read("academic/absent", "academic/nasa")  # deleted: it is skipped, and not asked again at once
+        self.assertEqual((len(entries), answered, errors), (2, {"academic/absent", "academic/nasa"}, []))
         self.pages["/collection/nasa.csv"] = "<html>maintenance</html>"
-        self.assertRaises(academic.AcademicError, self.read, "academic/nasa")
+        entries, _, answered, errors = self.read("academic/nasa")
+        self.assertEqual((entries, answered, len(errors)), ([], set(), 1))
 
     def test_together_with_sciop(self):
-        original = academic.read
-        self.addCleanup(setattr, academic, "read", original)
-        academic.read = lambda _: ([up("a", 9, collection="academic/nasa"), up("b", 1, collection="academic/nasa")], [])
-        uploads, _ = lastcopy.with_academic(self.brain, [up("a", 1)], [])
-        self.assertEqual([(u["hash"], u["seeders"]) for u in uploads], [("a", 1), ("b", 1)])
+        self.addCleanup(setattr, sciop, "read", sciop.read)
+        sciop.read = lambda: ([up("a", 1)], [])
+        self.brain.defaults = replace(CONF, approved=frozenset({COLL, "academic/nasa"}))
+        both = [up("a", 9, collection="academic/nasa"), up("b", 1, collection="academic/nasa")]
+        self.brain.sources.fetch_collection = lambda slug, now: both
+        lastcopy.read_sites(self.brain, T0)
+        self.assertEqual({t["hash"]: t["seeders"] for t in self.brain.store.current()}, {"a": 1, "b": 1})
+        self.brain.store.write("DELETE FROM lists WHERE source!='sciop'")  # Academic Torrents is read alone: "a" stays where it was
+        lastcopy.read_sites(self.brain, T0 + 60)
+        self.assertEqual({t["hash"]: (t["seeders"], t["collection"]) for t in self.brain.store.current()}, {"a": (1, COLL), "b": (1, "academic/nasa")})
 
-        def down(_):
+        def down(*_):
             raise academic.AcademicError("down")
-        academic.read = down
-        self.assertEqual(len(lastcopy.with_academic(self.brain, [up("a", 1)], [])[0]), 1)
-        self.assertIn("down", state.build(self.brain, T0)["error"])
+        self.brain.sources.fetch_collection = down
+        lastcopy.read_sites(self.brain, T0 + 7 * HOUR)
+        self.assertIn("down", state.build(self.brain, T0 + 7 * HOUR)["error"])
+        self.assertIn("a", {t["hash"] for t in self.brain.store.current()})
 
     def test_account(self):
         good = "uid=7;pass=" + "a1" * 16
@@ -1277,7 +1304,7 @@ class SourcesAndModes(Base):
         self.assertEqual(self.chosen(), ["b", "a"])
         self.assertEqual((self.m.limits_set, self.m.down), ((700, 50), 2000))
         self.change("preferences", reading_hours="3")
-        self.assertTrue(self.brain.reading_due(now + 3 * HOUR))
+        self.assertIn("sciop", self.brain.due(now + 3 * HOUR))
         self.assertEqual(state.build(self.brain, now)["preferences"]["upload_day"], 700)
         for wrong in ({"rare_up_to": "0"}, {"reading_hours": "5"}, {"night_from": "24"}, {"upload_day": "-1"}, {"download": "1e3"}, {"safe_copies": ""}):
             self.assertRaises(ConfigError, self.change, "preferences", **wrong)
@@ -1512,17 +1539,18 @@ class FourSites(Base):
 
     def test_one_site_down_does_not_stop_the_others(self):
         self.respond({"category=5&page=1": "<table>"})
-        entries, collections, errors = sites.read(self.brain.store, {"arch/versions", "linuxtracker/5", COLL, "academic/x"}, T0)
-        self.assertEqual((entries, [r["slug"] for r in collections], len(errors)), ([], ["linuxtracker/5"], 1))
+        self.brain.defaults = replace(CONF, approved=frozenset({"arch/versions", "linuxtracker/5"}))
+        self.brain.store.set_note("quiet:sciop", T0 + 60)
+        lastcopy.read_sites(self.brain, T0)
+        self.assertEqual(set(self.brain.store.read_at()), {"linuxtracker/5"})
+        self.assertIn("not there", self.brain.errors())
 
     def test_from_catalog_to_proposal(self):
-        self.addCleanup(setattr, sites, "read", sites.read)
         self.brain.store.write("INSERT INTO catalog(slug,title,description,read_at) VALUES('arch/versions','Arch','',1)")
         self.assertIn("a day", self.brain.change_sources("source", {"id": "arch/versions", "enabled": "yes"}, T0))
-        sites.read = lambda a, approved, now: ([up(self.H[0], 1, collection="arch/versions")]
-                                               if "arch/versions" in approved else [], [], ["Arch: probe"])
         for i in range(5):
-            self.brain.reading_done(T0 + i * 6 * HOUR, *lastcopy.with_sites(self.brain, [up("a", 1)], [], T0))
+            self.brain.reading_done(T0 + i * 6 * HOUR, [up("a", 1), up(self.H[0], 1, collection="arch/versions")], [])
+        self.brain.reading_failed(T0 + 24 * HOUR, "Arch: probe", "arch/")
         s = state.build(self.brain, T0 + 24 * HOUR)
         self.assertEqual({v["id"]: v["source"] for v in s["suggested"]}, {"a": "SciOp", self.H[0]: "Arch Linux"})
         self.assertIn("Arch: probe", s["error"])
@@ -1767,7 +1795,7 @@ class Lost(Base):
         self.brain.tick(self.now)
         self.m.inside.clear()
         self.added = []
-        self.m.add = lambda s: (self.added.append(s["hash"]), self.m.inside.update({s["hash"]: {"missing": 0, "uploaded": 0}}))
+        self.m.add = lambda s, data: (self.added.append(s["hash"]), self.m.inside.update({s["hash"]: {"missing": 0, "uploaded": 0}}))
 
     def test_adds_it_again_once(self):
         self.brain.tick(self.now + 300)
@@ -1784,7 +1812,7 @@ class Lost(Base):
         def down(s):
             self.added.append(s["hash"])
             raise EngineError("site down")
-        self.m.add = down
+        self.m.fetch = down
         for minutes in (5, 10, 60, 66):
             self.brain.tick(self.now + minutes * 60)
         self.assertEqual(self.added, ["a", "a"])
@@ -1917,6 +1945,7 @@ class Translations(Base):
         self.assertEqual(self.brain.sources.preferences()["language"], "en")
         self.brain.sources.save_preferences({"language": "ru"})
         self.brain._once("probe", True, "Lastcopy: there is a choice to look at")
+        self.brain.send_alerts()
         self.assertEqual(self.alerts[-1], "Lastcopy: нужно ваше решение")
         self.brain.sources.reset_preferences()
         self.assertEqual(self.brain.sources.preferences()["language"], "ru")
@@ -2017,11 +2046,11 @@ class ByChance(Base):
         expected = []
         for _ in range(5):
             self.brain.reading_failed(T0, "down")
-            expected.append((float(self.brain.store.note("retry_after")) - T0) / HOUR)
+            expected.append((float(self.brain.store.note("retry:sciop")) - T0) / HOUR)
         self.assertEqual(expected, [0.5, 1, 2, 3, 3])
-        self.readings([])
+        self.brain.site_answered("sciop")
         self.brain.reading_failed(T0, "down")
-        self.assertEqual(float(self.brain.store.note("retry_after")) - T0, 0.5 * HOUR)
+        self.assertEqual(float(self.brain.store.note("retry:sciop")) - T0, 0.5 * HOUR)
 
 
 class FromOutside(Base):

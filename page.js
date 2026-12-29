@@ -119,6 +119,8 @@ function title(v) {
   const inState = s => v.filter(t => t.state === s), newOnes = inState('fresh').length + inState('later').length, over = inState('over').length;
   const safe = inState('safe')[0], arrivals = inState('arriving'), arriving = arrivals[0], queue = inState('approved').length;
   if (S.paused) return [T`Paused`, T`Checks continue. Downloading and sharing are stopped.`];
+  if (S.engine?.doing) return [T`Preparing the torrent program`, T`It takes a few minutes. You can close the page.`];
+  if (S.engine?.kind === 'none') return [T`Connect a torrent program`, T`Without one, Lastcopy only watches.`, { press: T`Choose`, engine: true }];
   if (S.vpn === 'inactive') return [T`Downloads off`, T`Downloads and sharing are stopped. They restart by themselves as soon as the service responds.`];
   if (over && !isChanged()) return [pl(over, 'archive does not fit', 'archives do not fit'), T`Choose whether to let them go or give Lastcopy more space. Meanwhile everything stays on the disk.`];
   if (newOnes) return [pl(newOnes, 'archive to approve', 'archives to approve'), FIRST[S.preferences.priority] + CHANCE];
@@ -169,7 +171,9 @@ function copiesBefore(t) {
   const since = Date.parse(t.since) / 1000, h = t.network_history;
   return (h.filter(r => r[0] <= since).at(-1) ?? h[0])?.[1] ?? null;
 }
-const grew = t => copiesBefore(t) !== null && t.seeders > copiesBefore(t);
+/* Copies kept by other people: this one would make every archive look better. */
+const others = t => t.seeders - (t.completed ? 1 : 0);
+const grew = t => copiesBefore(t) !== null && others(t) > copiesBefore(t);
 const beforeAndNow = (from, to) => `<span class="ticks" aria-hidden="true">${Array.from({ length: Math.min(10, Math.max(5, to)) }, (_, i) => `<i class="${i < from ? 'yes' : i < to ? 'new' : ''}"></i>`).join('')}</span>`;
 const tile = (name, value, below, long = '') => `<div class="tile"><p>${name}</p>${value ? `<b${long}>${value}</b>` : ''}${below}</div>`;
 function drawSummary() {
@@ -181,11 +185,11 @@ function drawSummary() {
 }
 function drawImpact() {
   if (begun()) { drawSummary(); return; }
-  const better = S.kept.filter(grew), best = [...better].sort((a, b) => copiesBefore(a) - copiesBefore(b) || b.seeders - a.seeders)[0];
+  const better = S.kept.filter(grew), best = [...better].sort((a, b) => copiesBefore(a) - copiesBefore(b) || others(b) - others(a))[0];
   const show = S.kept.length > 0 && (best || S.uploaded_total);
   $('#impact').hidden = !show;
   if (!show) return;
-  setText($('#impact'), (best ? `<div class="tile"><p>${esc(best.name)}</p><b>${T`From ${copiesBefore(best)} to ${best.seeders} copies`}</b><p class="m">${best.completed ? T`copies online, with yours` : T`copies online`}</p>${beforeAndNow(copiesBefore(best), best.seeders)}</div>` : '')
+  setText($('#impact'), (best ? `<div class="tile"><p>${esc(best.name)}</p><b>${T`From ${copiesBefore(best)} to ${others(best)} copies`}</b><p class="m">${T`copies besides yours`}</p>${beforeAndNow(copiesBefore(best), others(best))}</div>` : '')
     + `<div class="tile"><p>${T`Archives now safer`}</p><b>${T`${better.length} of ${S.kept.length}`}</b><p class="m">${T`have more copies than before`}</p></div>`
     + `<div class="tile"><p>${T`Given to others`}</p><b>${G(S.uploaded_total)}</b><p class="m">${T`sent from your disk`}</p></div>`);
 }
@@ -599,6 +603,45 @@ function drawPreferences() {
   for (const e of D.querySelectorAll('[data-psw]')) e.setAttribute('aria-checked', p[e.dataset.psw]);
   for (const e of D.querySelectorAll('[data-ob]')) e.hidden = p.seed !== 'goal';
 }
+/* ---------- the program that downloads and shares ---------- */
+const PROGRAMS = { transmission: ['Transmission', 9091], qbittorrent: ['qBittorrent', 8080] };
+$('#engine summary').insertAdjacentHTML('beforeend', ARROW);
+let engineShown = '';
+function drawEngine() {
+  const m = S.engine;
+  $('#engine').hidden = !m;
+  if (!m) return;
+  const name = PROGRAMS[m.program]?.[0], locked = S.engine_locked, key = JSON.stringify([m, locked]);
+  if (key === engineShown) return;  // the form is not wiped while somebody is writing in it
+  engineShown = key;
+  $('#engineNow').textContent = m.doing ? T`One moment, it takes a few minutes` : { own: T`Lastcopy's own Transmission`, app: T`Your ${name}, at ${m.address}`, none: T`None yet: nothing is downloaded or shared` }[m.kind];
+  const row = (h, p, button) => `<div class="field"><div><h2>${h}</h2><p class="m">${p}</p></div>${button}</div>`;
+  const button = (action, text) => `<button class="b" data-engine="${action}"${locked ? ' disabled' : ''}>${text}</button>`;
+  const field = (k, h, p, value, more = '') => `<div class="field wide"><div><h2 id="e-${k}">${h}</h2><p class="m">${p}</p></div><label><input class="typed" name="${k}" value="${esc(value)}" aria-labelledby="e-${k}" autocomplete="off" spellcheck="false" ${more}></label></div>`;
+  const keeps = T`It is keeping archives: let them go first.`;
+  const form = `<form id="engineForm">
+    <div class="field"><div><h2 id="e-program">${T`Your program`}</h2><p class="m">${T`Transmission 4 or qBittorrent 5, or later`}</p></div><select name="program" aria-labelledby="e-program">${Object.entries(PROGRAMS).map(([k, [n]]) => `<option value="${k}"${k === m.program ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`
+    + field('address', T`Address`, T`The one of its web page`, m.address, 'required placeholder="127.0.0.1:9091"') + field('user', T`User`, T`Empty if it does not ask`, m.user)
+    + field('password', T`Password`, m.kind === 'app' ? T`Empty: it stays the same` : T`It stays on this machine`, '', 'type="password"') + field('folder', T`Lastcopy's folder`, T`As your program sees it. It must be able to write there`, m.folder)
+    + `<div class="field wide"><div><p class="m">${T`Lastcopy touches only its own torrents. Its VPN and speed limits do not apply here: those of your program do.`}</p></div><button class="b p">${T`Try and connect`}</button></div></form>`;
+  $('#engineBody').innerHTML = m.doing ? '' : (m.error ? `<div class="field"><p class="why">${m.error === 'busy' ? keeps : T`It did not work, and nothing was changed. The reason is in: journalctl -u lastcopy-transmission`}</p></div>` : '')
+    + (m.kind === 'own' ? row(T`Lastcopy's own Transmission`, locked ? keeps : T`Remove it to connect your own program`, button('remove', T`Remove`))
+      : m.kind === 'app' ? row(T`Your ${name}`, locked ? keeps : T`Its own torrents stay as they are`, button('disconnect', T`Disconnect`)) + form
+        : row(T`Set it up for me`, T`A Transmission only for Lastcopy`, button('add', T`Add`)) + form);
+}
+function openEngine() {
+  $('#engine').open = true;
+  $('#engine').scrollIntoView({ block: 'start', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+}
+D.addEventListener('submit', e => {
+  if (e.target.id !== 'engineForm') return;
+  e.preventDefault();
+  say(T`Asking your program`);
+  send({ action: 'engine_connect', ...Object.fromEntries(new FormData(e.target)) }, say);
+});
+D.addEventListener('change', e => {
+  if (e.target.form?.id === 'engineForm' && e.target.name === 'program') e.target.form.elements.address.placeholder = `127.0.0.1:${PROGRAMS[e.target.value][1]}`;
+});
 function setPreference(changes, revert) {
   const before = S.preferences;
   S = { ...S, preferences: { ...before, ...changes } };
@@ -635,6 +678,7 @@ function addSource() {
 }
 function sourceClick(d) {
   if (d.pick) { pickTopic(d.pick); return true; }
+  if (d.engine) { send({ action: 'engine_' + d.engine }, say); return true; }
   if ('begin' in d) { begin(); return true; }
   if ('change' in d) { st.edit = true; draw(); return true; }
   if (d.way) { st.way = d.way; applyPicks(); draw(); return true; }
@@ -667,7 +711,7 @@ function draw() {
   $('#P').hidden = false;
   D.body.classList.toggle('live', live && !dragging);
   bar.parentElement.classList.toggle('moved', live && !dragging);
-  const [sx, sc] = S.paused ? [T`Paused`, ''] : { active: [T`VPN on`, 'ok'], 'no VPN': [T`On, without VPN`, 'ok'], inactive: [T`Downloads off`, 'no'] }[S.vpn] || [T`No VPN chosen`, ''];
+  const [sx, sc] = S.paused ? [T`Paused`, ''] : { active: [T`VPN on`, 'ok'], 'no VPN': [T`On, without VPN`, 'ok'], inactive: [T`Downloads off`, 'no'], 'your app': [T`On, with your program`, 'ok'] }[S.vpn] || [T`Only watching`, ''];
   $('#state').textContent = sx; $('#state').className = 'state ' + sc;
   $('#paused').textContent = S.paused ? T`Resume` : T`Pause`;
   drawFace(v);
@@ -684,6 +728,7 @@ function draw() {
   drawList(v);
   drawBelow();
   drawPreferences();
+  drawEngine();
   drawSaveBar(v);
   st.wave = false;
 }
@@ -791,6 +836,7 @@ D.addEventListener('click', e => {
   else if (d.gone) { st.conf = st.sel = null; send({ action: 'remove', id: d.gone }, say); }
   else if ('revert' in d) { const f = toast; hush(); f?.(); }
   else if ('next' in d) {
+    if (S.engine?.kind === 'none') { openEngine(); return; }
     const m = nextMove();
     if (m?.open) { st.sel = m.open; queueBox.open ||= entries().some(t => t.id === m.open && inQueue(t)); } else if (m?.tot) { st.tot = m.tot; st.max = m.max; }
     draw();
@@ -877,6 +923,7 @@ const withoutMotion = f => { const x = live; live = false; f(); live = x; D.body
 new ResizeObserver(() => withoutMotion(draw)).observe(bar);
 D.addEventListener('visibilitychange', () => { if (!D.hidden) refresh(); });
 setInterval(() => { if (!D.hidden && !inFlight && !dragging && st.conf === null) refresh(); }, 60000);
+setInterval(() => { if (!D.hidden && !inFlight && !dragging && S?.engine?.doing) refresh(); }, 5000);
 /* During downloads it asks only for the numbers that change. */
 setInterval(async () => {
   if (D.hidden || inFlight || dragging || !S?.kept.some(t => !t.completed)) return;
@@ -890,4 +937,4 @@ setInterval(async () => {
 }, 3000);
 hush();
 loadSources();
-Promise.all([refresh(), D.fonts.ready]).then(() => { withoutMotion(draw); requestAnimationFrame(() => { live = true; D.body.classList.add('live'); }); });
+Promise.all([refresh(), D.fonts.ready]).then(() => { withoutMotion(draw); requestAnimationFrame(() => { live = true; D.body.classList.add('live'); }); if (location.hash === '#engine') openEngine(); });
