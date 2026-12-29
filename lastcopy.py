@@ -42,7 +42,8 @@ def space(disk):
     if health.replaced(disk):
         raise OSError("the disk was plugged in again, a restart is needed to see it")
     s = os.statvfs(disk)
-    return s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize
+    # the part Linux keeps for itself is neither free nor taken by files: left out, as df does
+    return s.f_bavail * s.f_frsize, (s.f_blocks - s.f_bfree + s.f_bavail) * s.f_frsize
 
 
 def ntfy(channel):

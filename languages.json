@@ -147,6 +147,7 @@
 "Chosen by {0}": ["Scelto da {0}", "由 {0} 挑选", "Выбор: {0}"],
 "read the study": ["leggi lo studio", "阅读研究", "читать работу"],
 "Choose topics": ["Scegli argomenti", "选择主题", "Выбрать темы"],
+"of other files": ["di altri file", "其他文件", "других файлов"],
 "What you keep": ["Cosa tieni", "你保存的档案", "Что вы храните"],
 "topic|topics": ["argomento|argomenti", "个主题", "тема|темы|тем"],
 "Drawn for you: {0}": ["Sorteggiati per te: {0}", "为你抽到：{0}", "Выпали вам: {0}"],

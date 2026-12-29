@@ -286,6 +286,15 @@ class DiskHealth(Base):
 
 
 class ApiDown(Base):
+    def test_the_disk_total_leaves_out_what_linux_keeps_for_itself(self):
+        import lastcopy
+        from types import SimpleNamespace
+        disk = SimpleNamespace(f_frsize=GB, f_blocks=1000, f_bfree=450, f_bavail=400)
+        with unittest.mock.patch("lastcopy.os.statvfs", lambda p: disk), \
+                unittest.mock.patch("lastcopy.health.fault", lambda p: None), unittest.mock.patch("lastcopy.health.replaced", lambda p: False):
+            self.assertEqual(lastcopy.space("/disk"), (400 * GB, 950 * GB))  # 550 of files, not 600
+        self.assertEqual(state.build(self.brain, time.time())["space"]["total"], 1000 * GB)
+
     def test_clear_error_if_it_does_not_answer(self):
         with self.assertRaises(sciop.SciopError):
             sciop.read("http://127.0.0.1:9", delay=0)
