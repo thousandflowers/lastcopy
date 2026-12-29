@@ -220,7 +220,9 @@ function drawFirst(v) {
   D.body.classList.toggle('begun', begun());
   $('#stepNow').textContent = T`${step()} of ${3}`;
   $('#goBack').hidden = step() === 1; $('#goNext').hidden = step() === 3;
-  setText($('#chosen'), [[MODES[S.preferences.priority], ...themeNames()].join(', '), `${T`up to ${st.tot} GB`}, ${T`${st.free} GB always free`}`].map(x => `<li>${esc(x)}</li>`).join(''));
+  const chosen = [[T`What it looks for`, [MODES[S.preferences.priority], ...themeNames()].join(', ')], [T`Space`, `${T`up to ${st.tot} GB`}, ${T`${st.free} GB always free`}`]];
+  setText($('#chosen'), chosen.map(([name, x], i) => `<li><span class="m">${name}</span><b>${esc(x)}</b><button class="bq" data-change="${i + 1}" aria-label="${T`Change`}: ${name}">${T`Change`}</button></li>`).join(''));
+  $('#begin').hidden = step() !== 3;
   $('#begin').textContent = S.begun ? T`Done` : T`Start`;
   $('#beginNote').textContent = firstChoices();
   $('#peekNote').textContent = v.length > PEEK ? T`And ${v.length - PEEK} more. They can change until then` : T`They can change until then`;
@@ -745,9 +747,12 @@ function draw() {
 function legend(v = entries().filter(t => !t.link)) {
   if (freeSpace() === null) return;
   const t = st.fromBar && v.find(x => x.id === st.hov), a = $('#l1'), o = sum(v), downloads = v.some(x => !x.mine || x.missing);
-  const label = v.some(x => x.mine) ? T`used by Lastcopy` : S.provisional ? T`provisional` : T`chosen`;
+  // the same split as the bar: full colour for what is decided, stripes for what it would use
+  const decided = sum(v.filter(x => x.mine || x.state === 'approved')), label = v.some(x => x.mine) ? T`used by Lastcopy` : T`chosen`;
+  a.hidden = !t && !decided; a.classList.toggle('name', !!t); $('#l3').hidden = !!t || o === decided;
   if (t) { cancelAnimationFrame(a._r); a.innerHTML = `<b>${esc(t.name)}</b>, ${G(t.size)}`; }
-  else countTo(a, o, x => `<b>${wholeGB(x)} GB</b> ${label}`);
+  else if (decided) countTo(a, decided, x => `<b>${wholeGB(x)} GB</b> ${label}`);
+  if (o > decided) countTo($('#l3'), o - decided, x => `<b>${wholeGB(x)} GB</b> ${T`it would use`}`);
   const others = otherFiles();
   $('#l0').hidden = others < GB;
   if (others >= GB) countTo($('#l0'), others, x => `<b>${wholeGB(x)} GB</b> ${T`of other files`}`);
