@@ -127,6 +127,8 @@ function title(v) {
   if (newOnes) return [pl(newOnes, 'archive to approve', 'archives to approve'), FIRST[S.preferences.priority] + CHANCE];
   if (safe) return [S.preferences.seed === 'needed' ? T`${safe.name} has enough copies` : T`${safe.name} has reached the target`, T`You can let it go and make room for a rarer one.`];
   if (begun()) return [T`Lastcopy is looking`, T`${firstChoices()}. You can close the page.`];
+  if (isFirst() && step() === 2) return [T`How much space`, T`Drag the two handles. You can change it whenever you like`];
+  if (isFirst() && step() === 3) return [T`Ready?`, T`Lastcopy looks by itself, then you choose one by one.`];
   if (isFirst()) return [T`What do you want to save?`, T`Lastcopy keeps alive public archives that are about to disappear. It downloads nothing without your OK.`];
   const complete = S.kept.filter(t => !t.missing).length;
   if (arriving && !complete) return [arrivalText(arrivals), T`${G(sum(arrivals, t => t.size - t.missing))} of ${G(sum(arrivals))}, ${arrivalSpeed(arrivals)}.`];
@@ -178,10 +180,10 @@ const grew = t => copiesBefore(t) !== null && others(t) > copiesBefore(t);
 const beforeAndNow = (from, to) => `<span class="ticks" aria-hidden="true">${Array.from({ length: Math.min(10, Math.max(5, to)) }, (_, i) => `<i class="${i < from ? 'yes' : i < to ? 'new' : ''}"></i>`).join('')}</span>`;
 const tile = (name, value, below, long = '') => `<div class="tile"><p>${name}</p>${value ? `<b${long}>${value}</b>` : ''}${below}</div>`;
 function drawSummary() {
-  const topics = A.filter(a => S.topics.includes(a.id)).map(a => tr(a.name)), change = `<button class="bq" data-change>${T`Change`}</button>`;
+  const topics = themeNames(), change = n => `<button class="bq" data-change="${n}">${T`Change`}</button>`;
   $('#impact').hidden = false;
-  setText($('#impact'), tile(T`What it looks for`, esc([MODES[S.preferences.priority], ...topics].join(', ')), change, ' class="text"')
-    + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change}`, ' class="text"')
+  setText($('#impact'), tile(T`What it looks for`, esc([MODES[S.preferences.priority], ...topics].join(', ')), change(1), ' class="text"')
+    + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change(2)}`, ' class="text"')
     + tile(T`Checks`, T`${S.readings} of ${5}`, `<p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p><span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span>`, ' class="text"'));
 }
 function drawImpact() {
@@ -199,18 +201,24 @@ function drawImpact() {
 /* After Start the choices become a summary, until someone presses Change. */
 const begun = () => isFirst() && S.begun && !st.edit, choosing = () => isFirst() && !begun();
 const isFirst = () => S.provisional && !S.kept.length && !S.waiting.length;
-const PEEK = 5;
+const PEEK = 5, step = () => st.step ?? 1, themeNames = () => A.filter(a => S.topics.includes(a.id)).map(a => tr(a.name));
 function drawFirst(v) {
   const first = isFirst();
   D.body.classList.toggle('first', first); D.body.classList.remove('begun'); D.body.classList.toggle('more', !!st.more);
   $('#wait').hidden = $('#more').hidden = !first;
-  const p = $('#profiles'), place = first ? $('.start') : $('.listing').parentNode;  // the first question comes before the space
-  if (p.parentNode !== place) place.insertBefore(p, first ? place.firstChild : $('.listing'));
+  $('#go').hidden = $('#stepNow').hidden = !choosing();
+  D.body.dataset.step = choosing() ? step() : '';
+  // The title already asks the question, unless it has something more urgent to say.
+  D.body.classList.toggle('asks', choosing() && !S.paused && !S.engine?.doing && S.engine?.kind !== 'none' && S.vpn !== 'inactive');
+  const i = $('#impact'), place = first ? $('.start') : $('.listing').nextSibling;
+  if (i.nextSibling !== place) place.parentNode.insertBefore(i, place);
   D.querySelectorAll('[data-first]').forEach(e => { e.hidden = !first; });
   $('.listing').hidden = first && !v.length;
   if (!first) return;
   D.body.classList.toggle('begun', begun());
-  $('#waitNote').textContent = T`Lastcopy looks by itself, then you choose one by one.`;
+  $('#stepNow').textContent = T`${step()} of ${3}`;
+  $('#goBack').hidden = step() === 1; $('#goNext').hidden = step() === 3;
+  setText($('#chosen'), [[MODES[S.preferences.priority], ...themeNames()].join(', '), `${T`up to ${st.tot} GB`}, ${T`${st.free} GB always free`}`].map(x => `<li>${esc(x)}</li>`).join(''));
   $('#begin').textContent = S.begun ? T`Done` : T`Start`;
   $('#beginNote').textContent = firstChoices();
   $('#peekNote').textContent = v.length > PEEK ? T`And ${v.length - PEEK} more. They can change until then` : T`They can change until then`;
@@ -440,7 +448,7 @@ function drawList(v) {
       b.hidden = first || (left <= 0 && !extra[k]);
       b.textContent = left > 0 ? T`Show ${Math.min(rowsMax, left)} more` : T`Show fewer`;
     }
-    $('#freshName').hidden = first || !all.fresh.length || !all.list.length;
+    $('#freshName').hidden = $('#keptName').hidden = first || !all.fresh.length || !all.list.length;
     queueBox.hidden = !all.queue.length;
     $('.heading').hidden = first || (v.length > 0 && all.queue.length === v.length);
     $('#actsHead').textContent = all.fresh.length ? T`Your choice` : T`Status`;
@@ -573,11 +581,13 @@ $('#rules').innerHTML = RULES.map(([name, below, entries]) => `<details class="g
 /* What to save: a profile, some topics if you like, and whether it does it by itself. The draw is on the server. */
 function drawProfiles() {
   D.querySelectorAll('[data-profile]').forEach(b => b.setAttribute('aria-pressed', b.dataset.profile === S.preferences.priority));
-  const ready = F?.length;
+  const ready = F?.length, chosen = themeNames();
+  $('#themesBox').hidden = !st.themes; $('#themesOpen').setAttribute('aria-expanded', !!st.themes);
+  setText($('#themesOpen'), `${chosen.length ? esc(chosen.length > 2 ? pl(chosen.length, 'topic', 'topics') : chosen.join(', ')) : T`Choose topics`}${ARROW}`);
   $('#themeNote').textContent = S.topics.length ? T`The sources you turned on by hand stay` : T`None chosen: Lastcopy looks in all the sources that are on`;
   setText($('#themes'), A.map(a => `<button data-theme="${a.id}" aria-pressed="${S.topics.includes(a.id)}"${ready && !F.some(f => f.topics.includes(a.id)) ? ' disabled' : ''}>${esc(tr(a.name))}</button>`).join(''));
   const names = S.candidates.slice(0, 3).map(t => tr(t.name)).join(', ');
-  $('#nextUp').textContent = names && !isFirst() ? T`Drawn for you: ${names}` : '';
+  $('#nextUp').textContent = names && !isFirst() && !S.suggested.length ? T`Drawn for you: ${names}` : '';
 }
 function pickTheme(id) {
   const topics = S.topics.includes(id) ? S.topics.filter(x => x !== id) : [...S.topics, id];
@@ -674,7 +684,9 @@ function sourceClick(d) {
   if (d.profile) { setPreference({ priority: d.profile }); return true; }
   if (d.engine) { send({ action: 'engine_' + d.engine }, say); return true; }
   if ('begin' in d) { begin(); return true; }
-  if ('change' in d) { st.edit = true; draw(); return true; }
+  if (d.change) { st.edit = true; st.step = +d.change; draw(); scrollTo(0, 0); return true; }
+  if (d.step) { st.step = step() + +d.step; draw(); scrollTo(0, 0); return true; }
+  if ('themes' in d) { st.themes = !st.themes; draw(); return true; }
   if ('add' in d) addSource();
   else if ('fall' in d) Object.assign(filterState, { all: !!d.fall, count: 12 });
   else if ('topicbar' in d) applyFilter({ topic: filterState.topic === d.topicbar ? '' : d.topicbar });
