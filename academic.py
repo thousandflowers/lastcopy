@@ -84,17 +84,3 @@ def catalog(base=BASE):
     if not found:
         raise AcademicError("catalog: page in an unknown format")
     return list(found.values())
-
-
-def read(approved, base=BASE, delay=2):
-    """Only the approved collections. All of them or an error, never half the data. A deleted collection is skipped."""
-    entries, collections = [], []
-    for collection in sorted(r for r in approved if r.startswith(PREFIX)):
-        try:
-            entries += fetch_collection(collection, base)
-        except Gone as e:
-            log.warning("skipped, it no longer exists: %s", e)
-            continue
-        collections.append({"slug": collection, "title": title(collection)})
-        time.sleep(delay)
-    return entries, collections

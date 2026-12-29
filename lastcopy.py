@@ -22,12 +22,14 @@ from brain import Brain, gb
 from config import VERSION, ConfigError, read_home, read_conf, read_secrets
 from languages import say
 from engine import SOCKET, NoVPN, Transmission, personal_announce, fetch_torrent
+from pauses import refusal
 from mine import Mine
 from web import create_server
 
 CONF = os.environ.get("LASTCOPY_CONF", "/etc/lastcopy")
 DATA = os.environ.get("STATE_DIRECTORY", "/var/lib/lastcopy")
 EVERY = 300
+DELAY = 2  # between two lists of the same site
 log = logging.getLogger("lastcopy")
 
 
@@ -51,29 +53,50 @@ def ntfy(channel):
     return alert
 
 
-def merge(uploads, others):
-    """The same torrent can be in both: the first one wins. SciOp comes first because it checks more trackers."""
-    already = {u["hash"] for u in uploads}
-    return uploads + [u for u in others if u["hash"] not in already]
+def read_site(brain, host, wanted, now):
+    """(torrents, collections, what answered, errors). A list that does not answer does not stop the others of the same site."""
+    if host == sites.SCIOP:
+        return *sciop.read(), {host}, []
+    entries, collections, read, errors = [], [], set(), []
+    for n, slug in enumerate(wanted):
+        if n:
+            time.sleep(DELAY)
+        try:
+            entries += brain.sources.fetch_collection(slug, now)
+        except academic.Gone as e:  # nothing to read there any more: it is not asked again until the next reading
+            log.warning("skipped, it no longer exists: %s", e)
+        except academic.AcademicError as e:
+            log.warning("%s not read: %s", slug, e)
+            errors.append(e)
+            if refusal(e):
+                break
+            continue
+        read.add(slug)
+        t = brain.store.one("SELECT title FROM catalog WHERE slug=?", slug)
+        collections.append({"slug": slug, "title": t["title"] if t else academic.title(slug) if host == academic.PREFIX else slug})
+    return entries, collections, read, errors
 
 
-def with_academic(brain, uploads, collections):
-    """Adds Academic Torrents. If it does not answer, SciOp goes on alone: its proposals come back at the next reading."""
-    try:
-        others, their_collections = academic.read(brain.conf.approved)
-        brain.store.set_note("academic_error", "")
-    except academic.AcademicError as e:
-        log.warning("Academic Torrents not read: %s", e)
-        brain.store.set_note("academic_error", f"Academic Torrents not read, {e}")
-        return uploads, collections
-    return merge(uploads, others), collections + their_collections
-
-
-def with_sites(brain, uploads, collections, now):
-    """Adds LinuxTracker, Lichess, OpenFace, Arch Linux and Wikimedia, only for the groups turned on."""
-    others, groups, errors = sites.read(brain.store, brain.conf.approved, now)
-    brain.store.set_note("sites_error", "; ".join(sorted(set(errors))))
-    return merge(uploads, others), collections + groups
+def read_sites(brain, now):
+    """Each site on its own: when one is down the others go on, and its archives keep the age of their last reading."""
+    uploads, collections, read = [], [], set()
+    for host, wanted in brain.due(now).items():
+        try:
+            entries, groups, answered, errors = read_site(brain, host, wanted, now)
+        except sciop.SciopError as e:
+            entries, groups, answered, errors = [], [], set(), [e]
+        if errors:
+            brain.reading_failed(now, "; ".join(sorted({str(e) for e in errors})), host, next(filter(None, map(refusal, errors)), None))
+        else:
+            brain.site_answered(host)
+        # The same torrent can be on several sites: the first one wins. SciOp comes first because it checks more trackers.
+        already = {u["hash"] for u in uploads}
+        uploads += [u for u in entries if u["hash"] not in already]
+        collections += groups
+        read |= answered
+    if read:
+        brain.reading_done(now, uploads, collections, read)
+        log.info("reading saved: %d torrents", len(uploads))
 
 
 def run_once(brain):
@@ -84,14 +107,9 @@ def run_once(brain):
     except ConfigError as e:  # keep the last good configuration
         log.error("%s", e)
         brain.store.set_note("config_error", e)
-    if brain.reading_due(now):
-        try:
-            uploads, collections = with_sites(brain, *with_academic(brain, *sciop.read()), now)
-            brain.reading_done(now, uploads, collections)
-            log.info("reading saved: %d torrents", len(uploads))
-        except sciop.SciopError as e:
-            brain.reading_failed(now, str(e))
+    read_sites(brain, now)
     brain.tick(time.time())
+    brain.send_alerts()
     brain.check_port(time.time())
     brain.sources.update_catalog(time.time())
     with brain.lock:
@@ -110,6 +128,7 @@ def serve():
                   last_backup=partial(backup.latest, home.copies))
     brain.mine = Mine(brain, home.folder)
     threading.Thread(target=brain.mine.run, daemon=True).start()
+    threading.Thread(target=brain.run_downloads, daemon=True).start()
     server = create_server((home.address, home.port), brain, secrets["password"], [home.network])
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log.info("Lastcopy %s, page at http://%s:%d", VERSION, home.address, home.port)

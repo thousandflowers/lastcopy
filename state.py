@@ -88,7 +88,7 @@ def build(brain, now):
             "topics": brain.sources.topics(),
             "begun": a.note("begun") == "yes",
             "paused": brain.is_paused(),
-            "error": a.note("config_error") or a.note("sciop_error") or a.note("academic_error") or a.note("sites_error") or None,
+            "error": a.note("config_error") or brain.errors() or None,
             "last_backup": _iso(brain.last_backup()),
             "disk_errors": brain.disk_errors(),
             "readings": before["n"],

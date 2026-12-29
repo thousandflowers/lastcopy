@@ -1,8 +1,11 @@
 """SQLite: history of the readings, torrents, choices."""
 import sqlite3
 
+import sites
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS readings(id INTEGER PRIMARY KEY, ts REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS lists(source TEXT PRIMARY KEY, reading INTEGER, ts REAL);
 CREATE TABLE IF NOT EXISTS entries(hash TEXT, reading INTEGER, seeders INTEGER, waiting INTEGER,
   PRIMARY KEY(hash, reading)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS torrent(hash TEXT PRIMARY KEY, short TEXT, collection TEXT, name TEXT,
@@ -28,6 +31,10 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self.db.create_function("source", 1, sites.source, deterministic=True)
+        with self.db:  # a history from before each list had its own age: they were all read together
+            self.db.execute("INSERT INTO lists SELECT DISTINCT source(collection), id, ts FROM torrent JOIN readings ON id=reading "
+                            "WHERE id=(SELECT MAX(id) FROM readings) AND NOT EXISTS (SELECT 1 FROM lists)")
 
     def rows(self, sql, *a):
         return [dict(r) for r in self.db.execute(sql, a)]
@@ -50,9 +57,16 @@ class Store:
     def last_reading(self):
         return self.one("SELECT id, ts FROM readings ORDER BY id DESC LIMIT 1")
 
-    def save_reading(self, ts, uploads, collections):
+    def read_at(self):
+        """{source: when it answered the last time}."""
+        return {r["source"]: r["ts"] for r in self.rows("SELECT source, ts FROM lists")}
+
+    def save_reading(self, ts, uploads, collections, sources=()):
+        """sources: the lists that answered. The others keep their numbers and their age."""
         with self.db:  # all or nothing
             n = self.db.execute("INSERT INTO readings(ts) VALUES(?)", (ts,)).lastrowid
+            self.db.executemany("INSERT OR REPLACE INTO lists VALUES(?,?,?)",
+                                [(s, n, ts) for s in {*sources, *(sites.source(u["collection"]) for u in uploads)}])
             self.db.executemany("INSERT OR IGNORE INTO entries VALUES(?,?,?,?)",
                                 [(u["hash"], n, u["seeders"], u["waiting"]) for u in uploads])
             self.db.executemany("INSERT OR REPLACE INTO torrent VALUES(?,?,?,?,?,?,?,?)",
@@ -90,12 +104,13 @@ class Store:
         v = self.one("SELECT seeders FROM entries WHERE hash=? AND seeders IS NOT NULL ORDER BY reading DESC LIMIT 1", hash_)
         return v["seeders"] if v else 0
 
-    def current(self):
-        """The valid torrents of the last reading, with the current numbers."""
-        return self.rows("SELECT t.*, v.seeders, v.waiting, r.title FROM torrent t "
+    def current(self, hash_=None):
+        """The valid torrents of the last reading of each list, with their numbers and the time they were read."""
+        return self.rows("SELECT t.*, v.seeders, v.waiting, r.title, l.ts read_at FROM torrent t "
+                         "JOIN lists l ON l.source=source(t.collection) AND l.reading=t.reading "
                          "JOIN entries v ON v.hash=t.hash AND v.reading=t.reading "
                          "LEFT JOIN collections r ON r.slug=t.collection "
-                         "WHERE t.valid AND t.reading=(SELECT MAX(id) FROM readings)")
+                         "WHERE t.valid AND (? IS NULL OR t.hash=?)", hash_, hash_)
 
     def choices(self, *states):
         q = ",".join("?" * len(states))
