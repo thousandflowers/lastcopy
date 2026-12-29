@@ -767,14 +767,13 @@ function draw() {
   drawSaveBar(v);
   st.wave = false;
 }
-/* Above the bar: what the striped blocks are, or the archive pointed at. Each starts right above its block. */
+/* Above the bar: the archive pointed at, right above its block. */
 function legend(v = entries().filter(t => !t.link)) {
   if (freeSpace() === null) return;
-  const next = v.filter(t => !t.mine && t.state !== 'approved'), pointed = st.fromBar && v.find(t => t.id === st.hov), e = $('#l1');
-  const block = segments.get((pointed || next[0])?.id);
+  const pointed = st.fromBar && v.find(t => t.id === st.hov), e = $('#l1'), block = pointed && segments.get(pointed.id);
   e.hidden = !block;
   if (!block) return;
-  e.innerHTML = pointed ? `<b>${esc(pointed.name)}</b>, ${G(pointed.size)}` : `<i></i>${T`Next to download`}, <b>${G(sum(next))}</b>`;
+  e.innerHTML = `<b>${esc(pointed.name)}</b>, ${G(pointed.size)}`;
   const row = e.parentElement, x = bar.getBoundingClientRect().left - row.getBoundingClientRect().left + parseFloat(block.style.left) / 100 * bar.clientWidth;
   e.style.left = Math.max(0, Math.min(x, row.clientWidth - e.offsetWidth)) + 'px';
 }
