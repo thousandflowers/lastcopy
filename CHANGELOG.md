@@ -2,7 +2,7 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
-## Next
+## 0.8.0
 
 - **Gentler with the sites.** The `.torrent` files are asked one at a time, at least 2 seconds apart for each site. After a refusal (error 429) only that site is left alone, for as long as it asks, and longer each time.
 - **One site down does not stop the others.** Each list has its own age. An archive is let go only when its own site has recent numbers. Before, with SciOp down for about 13 hours, everything stopped.
