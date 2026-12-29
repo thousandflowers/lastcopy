@@ -100,10 +100,14 @@ sudo grep password /etc/lastcopy/secrets.conf
 
 Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa vuoi salvare:
 
-- **Quello che sta per sparire:** Lastcopy parte da 22 fonti scelte tra clima, scienza, storia e dati pubblici.
-- **Solo certi argomenti:** usa solo le fonti sugli argomenti che scegli, e aggiunge quelle nuove quando compaiono. Le fonti segnate come sensibili non si accendono mai da sole, e da LinuxTracker ne prende al massimo 40, per non sovraccaricare il sito.
+- **Un po' di tutto** (di partenza): sorteggia dalle tre liste qui sotto, e a ogni persona toccano archivi diversi.
+- **Difficili da rifare:** archivi scelti a mano, ognuno con il perché, chi l'ha scelto e lo studio, se c'è. [Puoi proporne uno](CONTRIBUTING.md).
+- **Più citati:** i dati più usati da altre ricerche, con il link allo studio.
+- **Più rari:** quelli che stanno per sparire.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/first-dark.png"><img src="images/it/first.png" alt="La prima schermata: quello che sta per sparire, o solo certi argomenti"></picture>
+Parte da 22 fonti scelte tra clima, scienza, storia e dati pubblici. Se scegli **solo certi argomenti**, usa solo le fonti sugli argomenti che scegli, e aggiunge quelle nuove quando compaiono. Le fonti segnate come sensibili non si accendono mai da sole, e da LinuxTracker ne prende al massimo 40, per non sovraccaricare il sito.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/first-dark.png"><img src="images/it/first.png" alt="La prima schermata: quattro profili tra cui scegliere, e gli argomenti"></picture>
 
 Scegli quanto spazio dare e premi **Avvia**. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
 
@@ -174,7 +178,9 @@ Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
 Si sceglie dalla pagina, anche fonte per fonte:
 
-- **Più rari** (di partenza): prima i torrent con una sola copia. Tra questi si tira a sorte, e chi ha più persone in attesa esce più spesso.
+- **Un po' di tutto** (di partenza): a turno un archivio scelto a mano, uno molto citato e uno raro. Anche da dove si comincia è sorteggiato.
+- **Difficili da rifare**: prima gli archivi scelti a mano, poi i più rari.
+- **Più rari**: prima i torrent con una sola copia. Tra questi si tira a sorte, e chi ha più persone in attesa esce più spesso.
 - **Più richiesti:** più spesso chi ha più persone in attesa, anche se ha due o tre copie.
 - **Prima i più piccoli:** per tenere più archivi possibile nello spazio che hai.
 - **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.

@@ -36,6 +36,7 @@ import disk
 import prepare
 import sciop
 import sites
+import sources
 import state
 import tracker
 from topics import TOPICS
@@ -146,6 +147,7 @@ class Base(unittest.TestCase):
 
     def new(self, engine, conf=CONF):
         a = Store(":memory:")
+        a.set_note("first_priority", "rare")  # the exact order is easier to check than a mix
         brain = Brain(a, engine, lambda t: self.alerts.append(t) or True, lambda: (self.free, 1000 * GB), conf)
 
         def close():
@@ -1254,6 +1256,16 @@ class SourcesAndModes(Base):
             self.brain.defaults = replace(self.brain.defaults, blocked=frozenset({"academic/med"}))
             self.brain.propose(now)
             self.assertEqual(self.chosen(), [])
+
+    def test_a_new_installation_starts_with_a_mix_and_an_old_one_stays_as_it_was(self):
+        new, old = Store(":memory:"), Store(":memory:")
+        old.save_reading(T0, [up("a", 1)], [], ("sciop",))
+        for a in (new, old):
+            self.addCleanup(a.db.close)
+        self.assertEqual(sources.Sources(new).preferences()["priority"], "mix")
+        self.assertEqual(sources.Sources(old).preferences()["priority"], "rare")
+        new.save_reading(T0, [up("a", 1)], [], ("sciop",))
+        self.assertEqual(sources.Sources(new).preferences()["priority"], "mix")  # after a restart
 
     def test_changing_topics_keeps_what_was_chosen_by_hand(self):
         self.catalog("academic/climate-data", "Climate data")

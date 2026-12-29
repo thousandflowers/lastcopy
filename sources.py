@@ -32,7 +32,7 @@ NUMBERS = {"upload_day": (None, 10, 100_000), "upload_night": (None, 10, 100_000
            "min_keep_days": (14, 0, 365), "max_stall_days": (7, 1, 90), "reading_hours": (6, 3, 12),
            "verify_days": (30, 0, 365)}
 FROM_CONF = ("upload_day", "upload_night", "night_from", "night_to", "max_peers")
-DEFAULTS = {"priority": "rare", "seed": "needed", "goal": 2.0, "keep_rare": True, "automatic": None, "check_port": None,
+DEFAULTS = {"priority": "mix", "seed": "needed", "goal": 2.0, "keep_rare": True, "automatic": None, "check_port": None,
             "alerts": True, "language": "en", **{k: v[0] for k, v in NUMBERS.items()}}
 MAX_GOAL = 100
 CATALOG_EVERY = 7 * 86400
@@ -71,10 +71,12 @@ def rank(torrent, priority, chance=lambda hash_: 0):
 class Sources:
     def __init__(self, store):
         self.store = store
+        if store.note("first_priority") is None:  # installations born before 0.8.0 keep the order they had
+            store.set_note("first_priority", "rare" if store.last_reading() else DEFAULTS["priority"])
 
     # ---------- modes ----------
     def preferences(self):
-        return {**DEFAULTS, **json.loads(self.store.note("preferences") or "{}")}
+        return {**DEFAULTS, "priority": self.store.note("first_priority"), **json.loads(self.store.note("preferences") or "{}")}
 
     def save_preferences(self, d):
         """d comes from the page, all text. Only the entries present are changed."""

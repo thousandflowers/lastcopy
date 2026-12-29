@@ -178,9 +178,9 @@ const grew = t => copiesBefore(t) !== null && others(t) > copiesBefore(t);
 const beforeAndNow = (from, to) => `<span class="ticks" aria-hidden="true">${Array.from({ length: Math.min(10, Math.max(5, to)) }, (_, i) => `<i class="${i < from ? 'yes' : i < to ? 'new' : ''}"></i>`).join('')}</span>`;
 const tile = (name, value, below, long = '') => `<div class="tile"><p>${name}</p>${value ? `<b${long}>${value}</b>` : ''}${below}</div>`;
 function drawSummary() {
-  const topics = A.filter(a => picked.has(a.id)).map(a => tr(a.name)), change = `<button class="bq" data-change>${T`Change`}</button>`;
+  const topics = A.filter(a => S.topics.includes(a.id)).map(a => tr(a.name)), change = `<button class="bq" data-change>${T`Change`}</button>`;
   $('#impact').hidden = false;
-  setText($('#impact'), tile(T`What it looks for`, esc(way() === 'topics' && topics.length ? topics.join(', ') : T`Whatever is about to disappear`), change, ' class="text"')
+  setText($('#impact'), tile(T`What it looks for`, esc([MODES[S.preferences.priority], ...topics].join(', ')), change, ' class="text"')
     + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change}`, ' class="text"')
     + tile(T`Checks`, T`${S.readings} of ${5}`, `<p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p><span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span>`, ' class="text"'));
 }
@@ -199,42 +199,22 @@ function drawImpact() {
 /* After Start the choices become a summary, until someone presses Change. */
 const begun = () => isFirst() && S.begun && !st.edit, choosing = () => isFirst() && !begun();
 const isFirst = () => S.provisional && !S.kept.length && !S.waiting.length;
-const PEEK = 5, picked = new Set;  // the topics chosen on this page
+const PEEK = 5;
 function drawFirst(v) {
   const first = isFirst();
   D.body.classList.toggle('first', first); D.body.classList.remove('begun'); D.body.classList.toggle('more', !!st.more);
-  $('#pick').hidden = $('#wait').hidden = $('#more').hidden = !first;
+  $('#wait').hidden = $('#more').hidden = !first;
+  const p = $('#profiles'), place = first ? $('.start') : $('.listing').parentNode;  // the first question comes before the space
+  if (p.parentNode !== place) place.insertBefore(p, first ? place.firstChild : $('.listing'));
   D.querySelectorAll('[data-first]').forEach(e => { e.hidden = !first; });
   $('.listing').hidden = first && !v.length;
   if (!first) return;
   D.body.classList.toggle('begun', begun());
-  const none = way() === 'topics' && !picked.size;
   $('#waitNote').textContent = T`Lastcopy looks by itself, then you choose one by one.`;
   $('#begin').textContent = S.begun ? T`Done` : T`Start`;
-  $('#begin').disabled = none;
-  $('#beginNote').textContent = none ? T`Choose at least one topic` : firstChoices();
+  $('#beginNote').textContent = firstChoices();
   $('#peekNote').textContent = v.length > PEEK ? T`And ${v.length - PEEK} more. They can change until then` : T`They can change until then`;
   $('#more').textContent = st.more ? T`Hide sources and settings` : T`Show sources and settings`;
-}
-/* Which way is chosen: what was pressed here, otherwise what the server remembers. */
-const way = () => st.way ?? (S.topics.length ? 'topics' : 'any');
-function drawPicks() {
-  if (!S || !isFirst()) return;
-  if (!st.way) for (const a of S.topics) picked.add(a);
-  const ready = F?.length, on = ready ? F.filter(f => f.enabled).length : 0, chosen = way(), names = [...new Set(S.candidates.filter(t => t.seeders === 1).map(t => tr(t.collection)))].slice(0, 3);
-  D.querySelectorAll('[data-way]').forEach(b => b.setAttribute('aria-pressed', b.dataset.way === chosen));
-  $('#egAny').textContent = chosen === 'any' && names.length ? T`Right now: ${names.join(', ')}` : T`For example old newspapers or ocean expeditions`;
-  $('#picksBox').hidden = chosen !== 'topics';
-  $('#pickNote').textContent = !picked.size ? T`Press one or more topics`
-    : on && S.topics.length ? T`Lastcopy looks only here, in ${pl(on, 'source', 'sources')}` : T`The list of sources arrives in a few minutes, then Lastcopy starts looking here`;
-  setText($('#picks'), A.map(a => `<button data-pick="${a.id}" aria-pressed="${picked.has(a.id)}"${ready && !F.some(f => f.topics.includes(a.id)) ? ' disabled' : ''}>${esc(tr(a.name))}</button>`).join(''));
-  if (begun()) drawSummary();
-}
-/* The server turns on the sources of these topics, also those that arrive later. None: the ones Lastcopy starts with. */
-function applyPicks() {
-  const chosen = st.way === 'topics' ? [...picked] : [];
-  drawPicks();
-  if (chosen.join() !== S.topics.join()) { S = { ...S, topics: chosen }; send({ action: 'topics', id: chosen.join(' ') }); }
 }
 function begin() {
   hush(); st.edit = false;
@@ -242,12 +222,6 @@ function begin() {
   S = { ...S, begun: true };
   send({ action: 'begin' });
   draw(); scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
-}
-function pickTopic(id) {
-  st.way = 'topics';
-  if (picked.has(id)) picked.delete(id); else picked.add(id);
-  applyPicks();
-  draw();
 }
 
 /* ---------- history ---------- */
@@ -537,7 +511,7 @@ function drawTopics(base) {
 }
 function drawSources() {
   if (!F) return;
-  drawPicks();
+  if (S) drawProfiles();
   const link = LINK.test(filterState.search), words = link ? [] : fold(filterState.search).split(/\s+/).filter(Boolean);
   const base = filtered(words), inName = f => words.length && words.every(p => f._name.includes(p));
   const found = base.filter(f => !filterState.topic || topicsOf(f).includes(filterState.topic))
@@ -598,13 +572,12 @@ $('#rules').innerHTML = RULES.map(([name, below, entries]) => `<details class="g
   `<div class="field"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${choices ? `<select data-p="${k}" aria-labelledby="r-${k}">${choices.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
 /* What to save: a profile, some topics if you like, and whether it does it by itself. The draw is on the server. */
 function drawProfiles() {
-  $('#profiles').hidden = isFirst();
   D.querySelectorAll('[data-profile]').forEach(b => b.setAttribute('aria-pressed', b.dataset.profile === S.preferences.priority));
   const ready = F?.length;
   $('#themeNote').textContent = S.topics.length ? T`The sources you turned on by hand stay` : T`None chosen: Lastcopy looks in all the sources that are on`;
   setText($('#themes'), A.map(a => `<button data-theme="${a.id}" aria-pressed="${S.topics.includes(a.id)}"${ready && !F.some(f => f.topics.includes(a.id)) ? ' disabled' : ''}>${esc(tr(a.name))}</button>`).join(''));
   const names = S.candidates.slice(0, 3).map(t => tr(t.name)).join(', ');
-  $('#nextUp').textContent = names ? T`Drawn for you: ${names}` : '';
+  $('#nextUp').textContent = names && !isFirst() ? T`Drawn for you: ${names}` : '';
 }
 function pickTheme(id) {
   const topics = S.topics.includes(id) ? S.topics.filter(x => x !== id) : [...S.topics, id];
@@ -697,13 +670,11 @@ function addSource() {
   send({ action: 'add_source', link: filterState.search }, x => { $('#fq').value = ''; Object.assign(filterState, { search: '', topic: '', site: '', rare: false, all: false }); drawSources(); say(x); });
 }
 function sourceClick(d) {
-  if (d.pick) { pickTopic(d.pick); return true; }
   if (d.theme) { pickTheme(d.theme); return true; }
   if (d.profile) { setPreference({ priority: d.profile }); return true; }
   if (d.engine) { send({ action: 'engine_' + d.engine }, say); return true; }
   if ('begin' in d) { begin(); return true; }
   if ('change' in d) { st.edit = true; draw(); return true; }
-  if (d.way) { st.way = d.way; applyPicks(); draw(); return true; }
   if ('add' in d) addSource();
   else if ('fall' in d) Object.assign(filterState, { all: !!d.fall, count: 12 });
   else if ('topicbar' in d) applyFilter({ topic: filterState.topic === d.topicbar ? '' : d.topicbar });
@@ -746,7 +717,7 @@ function draw() {
   $('#trouble').textContent = trouble; $('#trouble').hidden = !trouble;
   $('#disk').hidden = dead;
   if (!dead) { const w = v.filter(t => !t.link); legend(w); drawDisk(w, new Set(w.map(t => t.id))); }
-  drawFirst(v); drawPicks(); drawImpact();
+  drawFirst(v); drawImpact();
   drawList(v);
   drawBelow();
   drawPreferences();

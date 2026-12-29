@@ -100,10 +100,14 @@ sudo grep password /etc/lastcopy/secrets.conf
 
 Then open the address the script prints at the end. The page asks what you want to save:
 
-- **Whatever is about to disappear:** Lastcopy starts with 22 sources chosen among climate, science, history and public data.
-- **Only certain topics:** it uses only the sources about the topics you pick, and adds new ones as they appear. Sources marked as sensitive are never turned on by themselves, and from LinuxTracker it takes at most 40, so as not to overload the site.
+- **A bit of everything** (the default): it draws from the three lists below, and every person gets different archives.
+- **Hard to make again:** archives chosen by hand, each with the reason, who chose it and the study if there is one. [You can suggest one](CONTRIBUTING.md).
+- **Most cited:** the data other research uses most, with the link to the study.
+- **Rarest:** the ones about to disappear.
 
-![The first screen: whatever is about to disappear, or only certain topics](images/topics.gif)
+It starts with 22 sources chosen among climate, science, history and public data. If you pick **only certain topics**, it uses only the sources about the topics you pick, and adds new ones as they appear. Sources marked as sensitive are never turned on by themselves, and from LinuxTracker it takes at most 40, so as not to overload the site.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/first-dark.png"><img src="images/first.png" alt="The first screen: four profiles to choose from, and the topics"></picture>
 
 Choose how much space to give and press **Start**. The first proposals arrive after about a day of checks, and each one waits for your OK.
 
@@ -175,7 +179,9 @@ These are the starting values. You can change them from the page.
 
 You choose this on the page, even source by source:
 
-- **Rarest** (the default): torrents with a single copy first. Among these it draws lots, and those with more people waiting come out more often.
+- **A bit of everything** (the default): one archive chosen by hand, one much cited and one rare, in turn. Where it begins is drawn too.
+- **Hard to make again**: first the archives chosen by hand, then the rarest.
+- **Rarest**: torrents with a single copy first. Among these it draws lots, and those with more people waiting come out more often.
 - **Most wanted**: more often those with more people waiting, even if they have two or three copies.
 - **Smallest first**: to keep as many archives as possible in the space you have.
 - **Most useful per GB**: weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
