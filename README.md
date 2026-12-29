@@ -98,16 +98,16 @@ To read the page password:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Then open the address the script prints at the end. The page asks what you want to save:
+Then open the address the script prints at the end. The page asks what interests you, by topic, and then how to choose. It always chooses among archives with few copies left, and every person gets different ones:
 
-- **A bit of everything** (the default): it draws from the three lists below, and every person gets different archives.
+- **A bit of everything** (the default): one from each of the three lists below, in turn.
 - **Hard to make again:** archives chosen by hand, each with the reason, who chose it and the study if there is one. [You can suggest one](CONTRIBUTING.md).
-- **Most cited:** the data other research uses most, with the link to the study.
-- **Rarest:** the ones about to disappear.
+- **Useful to research:** many studies cite them, but few copies are left. With the link to the study.
+- **Rarest:** the ones closest to their last copy.
 
 It starts with 22 sources chosen among climate, science, history and public data. If you pick **only certain topics**, it uses only the sources about the topics you pick, and adds new ones as they appear. Sources marked as sensitive are never turned on by themselves, and from LinuxTracker it takes at most 40, so as not to overload the site.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/first-dark.png"><img src="images/first.png" alt="The first screen: four profiles to choose from, and the topics"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/first-dark.png"><img src="images/first.png" alt="The first screen: the topics to choose from, and how many rare archives each one has"></picture>
 
 Choose how much space to give and press **Start**. The first proposals arrive after about a day of checks, and each one waits for your OK.
 
@@ -185,7 +185,7 @@ You choose this on the page, even source by source:
 - **Most wanted**: more often those with more people waiting, even if they have two or three copies.
 - **Smallest first**: to keep as many archives as possible in the space you have.
 - **Most useful per GB**: weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
-- **Most cited**: first the data whose publication other research cites most, then the rarest. The count is known for few archives: only those whose page names a publication.
+- **Useful to research**: first the data whose publication other research cites most, then the rarest. The count is known for few archives: only those whose page names a publication.
 
 Each Lastcopy has its own draw, so many Lastcopys save different archives.
 

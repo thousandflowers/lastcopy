@@ -98,16 +98,16 @@ Per leggere la password della pagina:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa vuoi salvare:
+Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa ti interessa, per argomento, e poi come scegliere. Sceglie sempre tra archivi con poche copie rimaste, e a ogni persona ne toccano di diversi:
 
-- **Un po' di tutto** (di partenza): sorteggia dalle tre liste qui sotto, e a ogni persona toccano archivi diversi.
+- **Un po' di tutto** (di partenza): uno a turno da ognuna delle tre liste qui sotto.
 - **Difficili da rifare:** archivi scelti a mano, ognuno con il perché, chi l'ha scelto e lo studio, se c'è. [Puoi proporne uno](CONTRIBUTING.md).
-- **Più citati:** i dati più usati da altre ricerche, con il link allo studio.
-- **Più rari:** quelli che stanno per sparire.
+- **Utili alla ricerca:** molti studi li citano, ma restano poche copie. Con il link allo studio.
+- **Più rari:** i più vicini all'ultima copia.
 
 Parte da 22 fonti scelte tra clima, scienza, storia e dati pubblici. Se scegli **solo certi argomenti**, usa solo le fonti sugli argomenti che scegli, e aggiunge quelle nuove quando compaiono. Le fonti segnate come sensibili non si accendono mai da sole, e da LinuxTracker ne prende al massimo 40, per non sovraccaricare il sito.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/first-dark.png"><img src="images/it/first.png" alt="La prima schermata: quattro profili tra cui scegliere, e gli argomenti"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/first-dark.png"><img src="images/it/first.png" alt="La prima schermata: gli argomenti tra cui scegliere, e quanti archivi rari ci sono in ognuno"></picture>
 
 Scegli quanto spazio dare e premi **Avvia**. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
 
@@ -184,7 +184,7 @@ Si sceglie dalla pagina, anche fonte per fonte:
 - **Più richiesti:** più spesso chi ha più persone in attesa, anche se ha due o tre copie.
 - **Prima i più piccoli:** per tenere più archivi possibile nello spazio che hai.
 - **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.
-- **Più citati:** prima i dati la cui pubblicazione è più citata da altre ricerche, poi i più rari. Il numero si conosce per pochi archivi: solo quelli che sulla pagina indicano una pubblicazione.
+- **Utili alla ricerca:** prima i dati la cui pubblicazione è più citata da altre ricerche, poi i più rari. Il numero si conosce per pochi archivi: solo quelli che sulla pagina indicano una pubblicazione.
 
 Ogni Lastcopy ha il suo sorteggio, così tanti Lastcopy salvano archivi diversi.
 
