@@ -185,7 +185,7 @@ function drawSummary() {
   const topics = A.filter(a => picked.has(a.id)).map(a => tr(a.name)), change = `<button class="bq" data-change>${T`Change`}</button>`;
   $('#impact').hidden = false;
   setText($('#impact'), tile(T`What it looks for`, esc(way() === 'topics' && topics.length ? topics.join(', ') : T`Whatever is about to disappear`), change, ' class="text"')
-    + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change}`, ' class="text"')
+    + tile(T`Who decides`, onItsOwn() ? T`Run on its own` : T`Always ask me`, `<p class="m">${onItsOwn() ? T`It downloads and lets go without asking you` : T`You choose one by one`}</p>${change}`, ' class="text"')
     + tile(T`Checks`, T`${S.readings} of ${5}`, `<p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p><span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span>`, ' class="text"'));
 }
 function drawImpact() {

@@ -480,8 +480,6 @@
 "Lastcopy is looking": ["Lastcopy sta cercando", "Lastcopy 正在寻找", "Lastcopy ищет"],
 "{0}. You can close the page.": ["{0}. Puoi chiudere la pagina.", "{0}。你可以关闭此页面。", "{0}. Страницу можно закрыть."],
 "What it looks for": ["Cosa cerca", "寻找内容", "Что ищет"],
-"up to {0} GB": ["fino a {0} GB", "最多 {0} GB", "до {0} GB"],
-"{0} GB always free": ["{0} GB sempre liberi", "始终保留 {0} GB 可用", "{0} GB всегда свободно"],
 "Several in a day, so it does not pick an archive that was rare for just an hour": ["Più volte in un giorno, per non scegliere un archivio rimasto raro solo un'ora", "一天内多次检查，以免选中只稀有了一小时的资料集", "Несколько раз в день, чтобы не выбрать архив, который был редким всего час"],
 "For now it would choose these": ["Per ora sceglierebbe questi", "目前会选择这些", "Пока выбор был бы таким"],
 "And {0} more. They can change until then": ["E altri {0}. Possono cambiare fino ad allora", "还有 {0} 个。在此之前可能变化", "И ещё {0}. До этого всё может измениться"],
