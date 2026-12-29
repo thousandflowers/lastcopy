@@ -92,6 +92,11 @@ function reachability(f) {
   if (f.ipv4 || f.ipv6) return [f.ipv4 ? T`IPv4 only` : T`IPv6 only`, T`People on ${f.ipv4 ? 'IPv6' : 'IPv4'} cannot connect to you first. The port is ${f.port}`];
   return [T`No`, T`You only share with people you contact. Open port ${f.port} on the router and the firewall`];
 }
+function firstDay() {
+  const when = new Date(S.first_choices_from), today = new Date(S.updated);
+  if (!S.first_choices_from || when <= today) return T`After the next check`;
+  return when.toDateString() === today.toDateString() ? T`Today, after ${clock(S.first_choices_from)}` : T`Tomorrow, after ${clock(S.first_choices_from)}`;
+}
 function firstChoices() {
   const when = new Date(S.first_choices_from), today = new Date(S.updated);
   if (!S.first_choices_from) return T`Waiting for the first check`;
@@ -130,7 +135,7 @@ function title(v) {
   if (safe) return [S.preferences.seed === 'needed' ? T`${safe.name} has enough copies` : T`${safe.name} has reached the target`, T`You can let it go and make room for a rarer one.`];
   if (begun()) return [T`Lastcopy is looking`, T`${firstChoices()}. You can close the page.`];
   if (isFirst() && step() === 2) return [T`How much space`, T`Drag the two handles. You can change it whenever you like`];
-  if (isFirst() && step() === 3) return [T`Ready?`, T`Lastcopy looks by itself, then you choose one by one.`];
+  if (isFirst() && step() === 3) return [T`All set`, `${[MODES[S.preferences.priority], ...themeNames()].join(', ')}, ${T`up to ${st.tot} GB`}.`];
   if (isFirst()) return [T`What do you want to save?`, T`Lastcopy keeps alive public archives that are about to disappear. It downloads nothing without your OK.`];
   const complete = S.kept.filter(t => !t.missing).length;
   if (arriving && !complete) return [arrivalText(arrivals), T`${G(sum(arrivals, t => t.size - t.missing))} of ${G(sum(arrivals))}, ${arrivalSpeed(arrivals)}.`];
@@ -220,11 +225,10 @@ function drawFirst(v) {
   D.body.classList.toggle('begun', begun());
   $('#stepNow').textContent = T`${step()} of ${3}`;
   $('#goBack').hidden = step() === 1; $('#goNext').hidden = step() === 3;
-  const chosen = [[T`What it looks for`, [MODES[S.preferences.priority], ...themeNames()].join(', ')], [T`Space`, `${T`up to ${st.tot} GB`}, ${T`${st.free} GB always free`}`]];
-  setText($('#chosen'), chosen.map(([name, x], i) => `<li><span class="m">${name}</span><b>${esc(x)}</b><button class="bq" data-change="${i + 1}" aria-label="${T`Change`}: ${name}">${T`Change`}</button></li>`).join(''));
+  const plan = [[T`Now`, T`Lastcopy looks for the archives by itself`], [firstDay(), T`You see the first ones and choose`], [T`Then`, T`It downloads them and shares them with everyone`]];
+  setText($('#plan'), plan.map(([when, what]) => `<li><b>${when}</b><span>${what}</span></li>`).join(''));
   $('#begin').hidden = step() !== 3;
   $('#begin').textContent = S.begun ? T`Done` : T`Start`;
-  $('#beginNote').textContent = firstChoices();
   $('#peekNote').textContent = v.length > PEEK ? T`And ${v.length - PEEK} more. They can change until then` : T`They can change until then`;
   $('#more').textContent = st.more ? T`Hide sources and settings` : T`Show sources and settings`;
 }
@@ -749,9 +753,15 @@ function legend(v = entries().filter(t => !t.link)) {
   const t = st.fromBar && v.find(x => x.id === st.hov), a = $('#l1'), o = sum(v), downloads = v.some(x => !x.mine || x.missing);
   // the same split as the bar: full colour for what is decided, stripes for what it would use
   const decided = sum(v.filter(x => x.mine || x.state === 'approved')), label = v.some(x => x.mine) ? T`used by Lastcopy` : T`chosen`;
-  a.hidden = !t && !decided; a.classList.toggle('name', !!t); $('#l3').hidden = !!t || o === decided;
-  if (t) { cancelAnimationFrame(a._r); a.innerHTML = `<b>${esc(t.name)}</b>, ${G(t.size)}`; }
-  else if (decided) countTo(a, decided, x => `<b>${wholeGB(x)} GB</b> ${label}`);
+  a.hidden = !decided; $('#l3').hidden = o === decided;
+  // the name goes above its block: the legend never moves
+  const tip = $('#tip'), seg = t && segments.get(t.id);
+  tip.hidden = !seg;
+  if (seg) {
+    tip.innerHTML = `${esc(t.name)}, ${G(t.size)}`;
+    tip.style.left = Math.max(0, Math.min(bar.clientWidth - tip.offsetWidth, seg.offsetLeft + (seg.offsetWidth - tip.offsetWidth) / 2)) + 'px';
+  }
+  if (decided) countTo(a, decided, x => `<b>${wholeGB(x)} GB</b> ${label}`);
   if (o > decided) countTo($('#l3'), o - decided, x => `<b>${wholeGB(x)} GB</b> ${T`it would use`}`);
   const others = otherFiles();
   $('#l0').hidden = others < GB;
