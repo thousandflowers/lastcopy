@@ -391,21 +391,18 @@ function drawDisk(v, alive) {
     if (isNew) {
       e = D.createElement('button');
       e.dataset.s = t.id; e.tabIndex = -1;
-      e.innerHTML = '<i class="tr"></i><i class="ti"></i><i class="pi"></i><span></span>';
+      e.innerHTML = '<i class="tr"></i><i class="ti"></i><i class="pi"></i>';
       segs.append(e); segments.set(t.id, e);
     }
     e.className = `seg ${t.mine || t.state === 'approved' ? 'taken' : ''} ${t.state === 'over' || t.state === 'leaving' ? 'over' : ''} ${t.state === 'arriving' ? 'arriving' : ''} ${st.hov === t.id || st.sel === t.id ? 'lit' : ''}`;
     e.style.cssText = `left:${x / total * 100}%;width:${t.size / total * 100}%;--p:${t.share}`;
     e.setAttribute('aria-label', `${t.name}, ${G(t.size)}`);
-    const name = t.state === 'arriving' ? `${t.percent}% ${t.name}` : t.name;  // the number first: a long name is cut at the end
-    e.lastChild.textContent = name;
-    e.lastChild.className = t.size / total * L < 50 ? 'no' : '';
     x += t.size;
     if (isNew && canAnimate()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE });
   }
   for (const [id, e] of segments) {
     if (alive.has(id)) continue;
-    segments.delete(id); e.lastChild.className = 'no'; e.disabled = true;
+    segments.delete(id); e.disabled = true;
     if (canAnimate()) e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }).onfinish = () => e.remove();
     else e.remove();
   }
