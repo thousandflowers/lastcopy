@@ -206,6 +206,7 @@
 "The disk has recorded errors: it may be failing. Check it and keep a copy of what you need": ["Il disco ha segnato degli errori: potrebbe rompersi. Controllalo e tieni una copia di ciò che ti serve", "磁盘记录到错误：可能即将损坏。请检查并备份你需要的内容", "На диске отмечены ошибки: он может выйти из строя. Проверьте его и сделайте копию нужного"],
 "Problem: {0}": ["Problema: {0}", "问题：{0}", "Проблема: {0}"],
 "Other files": ["Altri file", "其他文件", "Другие файлы"],
+"Next to download": ["Prossimi da scaricare", "接下来下载", "Следующие на загрузку"],
 "free": ["liberi", "空闲", "свободно"],
 "Lastcopy is not responding": ["Lastcopy non risponde", "Lastcopy 没有响应", "Lastcopy не отвечает"],
 "I will try again in a minute.": ["Riprovo tra un minuto.", "一分钟后重试。", "Повторю через минуту."],

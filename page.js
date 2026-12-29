@@ -397,9 +397,9 @@ function drawDisk(v, alive) {
     e.className = `seg ${t.mine || t.state === 'approved' ? 'taken' : ''} ${t.state === 'over' || t.state === 'leaving' ? 'over' : ''} ${t.state === 'arriving' ? 'arriving' : ''} ${st.hov === t.id || st.sel === t.id ? 'lit' : ''}`;
     e.style.cssText = `left:${x / total * 100}%;width:${t.size / total * 100}%;--p:${t.share}`;
     e.setAttribute('aria-label', `${t.name}, ${G(t.size)}`);
-    const name = t.state === 'arriving' ? `${t.name} ${t.percent}%` : t.name;
+    const name = t.state === 'arriving' ? `${t.percent}% ${t.name}` : t.name;  // the number first: a long name is cut at the end
     e.lastChild.textContent = name;
-    e.lastChild.className = t.size / total * L < name.length * 7.4 + 32 ? 'no' : '';
+    e.lastChild.className = t.size / total * L < 50 ? 'no' : '';
     x += t.size;
     if (isNew && canAnimate()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE });
   }
@@ -718,7 +718,7 @@ function draw() {
     : S.disk_errors ? T`The disk has recorded errors: it may be failing. Check it and keep a copy of what you need` : S.error ? T`Problem: ${S.error.split('; ').map(translateServer).join('; ')}` : '';
   $('#trouble').textContent = trouble; $('#trouble').hidden = !trouble;
   $('#disk').hidden = dead;
-  if (!dead) { const w = v.filter(t => !t.link); legend(w); drawDisk(w, new Set(w.map(t => t.id))); }
+  if (!dead) { const w = v.filter(t => !t.link); drawDisk(w, new Set(w.map(t => t.id))); legend(w); }
   drawFirst(v); drawPicks(); drawImpact();
   drawList(v);
   drawBelow();
@@ -727,10 +727,16 @@ function draw() {
   drawSaveBar(v);
   st.wave = false;
 }
+/* Above the bar: what the striped blocks are, or the archive pointed at. Each starts right above its block. */
 function legend(v = entries().filter(t => !t.link)) {
   if (freeSpace() === null) return;
-  const t = st.fromBar && v.find(x => x.id === st.hov);
-  $('#l1').innerHTML = t ? `<b>${esc(t.name)}</b>, ${G(t.size)}` : '';  // how much Lastcopy can use is under the bar: here only the name of the archive pointed at
+  const next = v.filter(t => !t.mine && t.state !== 'approved'), pointed = st.fromBar && v.find(t => t.id === st.hov), e = $('#l1');
+  const block = segments.get((pointed || next[0])?.id);
+  e.hidden = !block;
+  if (!block) return;
+  e.innerHTML = pointed ? `<b>${esc(pointed.name)}</b>, ${G(pointed.size)}` : `<i></i>${T`Next to download`}, <b>${G(sum(next))}</b>`;
+  const row = e.parentElement, x = bar.getBoundingClientRect().left - row.getBoundingClientRect().left + parseFloat(block.style.left) / 100 * bar.clientWidth;
+  e.style.left = Math.max(0, Math.min(x, row.clientWidth - e.offsetWidth)) + 'px';
 }
 
 /* ---------- messages at the bottom ---------- */
