@@ -22,6 +22,10 @@ function drawMineFace() {
 }
 function drawMine() {
   if (!M) return;
+  if (M.locked) {  // without the password only the names of the archives are known
+    setText(box, M.names.map(n => mineRow(esc(n), '', '')).join('') + mineRow(T`Your disks`, T`The password is needed to see them`, SHOW()));
+    return;
+  }
   drawMineFace();
   const s = M.search, busy = s && !s.done;
   const jobs = M.jobs.map(j => mineRow(esc(j.name), `${jobText(j)}${j.from ? ` <span class="path">${esc(j.from)}</span>` : ''}`,
@@ -44,7 +48,7 @@ async function loadMine() {
   const ticket = ++asked;
   try {
     const r = await fetch('/mine.json');
-    if (r.ok && ticket === asked) { M = await r.json(); drawMine(); }
+    if ((r.ok || r.status === 401) && ticket === asked) { M = await r.json(); drawMine(); }
   } catch { /* refresh() reports it if Lastcopy is off */ }
 }
 const command = (action, data = {}, done) => send({ action, ...data }, m => { done ? done() : m && say(m); loadMine(); });

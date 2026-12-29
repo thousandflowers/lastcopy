@@ -1,4 +1,4 @@
-"""Page files and JSON for the home network. Looking is free, commands need the password."""
+"""Page files and JSON for the home network. Looking is free. Commands, and the paths of the user's files, need the password."""
 import base64
 import binascii
 import hmac
@@ -18,7 +18,7 @@ from languages import PHRASES
 from mine import MineError
 
 log = logging.getLogger("lastcopy")
-MAX_BODY = 16384  # "Approve all" sends all the ids together
+MAX_BODY = 16384  # "Approve all" sends the ids in groups of 300, see page.js
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = ("page.html", "text/html; charset=utf-8")
 FILES = {"/": PAGE, "/command": PAGE, "/page.js": ("page.js", "text/javascript; charset=utf-8"),
@@ -69,18 +69,26 @@ def create_server(address, brain, password, networks):
             time.sleep(1)
             return False
 
+        def _locked(self):
+            """True without the right password. Nobody is asked for it here: the page opens for everyone."""
+            return "Authorization" not in self.headers or not self._password_ok()
+
         def do_GET(self):
             if not self._from_home():
                 return
             path = self.path.partition("?")[0]
             if path == "/state.json":
-                s = state.build(brain, time.time())
+                s = state.build(brain, time.time(), locked=self._locked())
                 return self._reply(200, json.dumps(s, ensure_ascii=False, indent=1), JSON)
             if path == "/progress.json":
                 return self._reply(200, json.dumps(state.progress(brain)), JSON)
             if path == "/contents.json":
                 asked = urllib.parse.parse_qs(self.path.partition("?")[2]).get("id", [""])[0]
                 return self._reply(200, json.dumps(brain.contents(asked) or {}, ensure_ascii=False), JSON)
+            if path == "/mine.json" and self._locked():
+                m = brain.mine.state()
+                names = [t["name"] for t in [*m["jobs"], *(m["search"] or {"found": []})["found"]]]
+                return self._reply(401, json.dumps({"locked": True, "names": names}, ensure_ascii=False), JSON)
             if path in ("/mine.json", "/rare.json", "/expect.json"):
                 asked = urllib.parse.parse_qs(self.path.partition("?")[2]).get("id", [""])[0]
                 try:
@@ -155,6 +163,8 @@ def create_server(address, brain, password, networks):
                     {"mine_look": lambda: brain.mine.look(d.get("path", "")), "mine_stop": brain.mine.stop,
                      "mine_use": lambda: brain.mine.use(hash_, d.get("way", "")), "mine_start": lambda: brain.mine.start_upload(hash_),
                      "mine_sent": lambda: brain.mine.sent(hash_), "mine_dismiss": lambda: brain.mine.dismiss(hash_)}[action]()
+                    message = ""
+                elif action == "login":  # the browser has just asked for the password: from now on it sends it
                     message = ""
                 else:
                     message = brain.command(action, hash_, now)

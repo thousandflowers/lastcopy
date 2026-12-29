@@ -116,6 +116,21 @@ def _check(data):
     return data
 
 
+def check_chosen(data, hash_):
+    """Before adding: another torrent in the same folder could write over the good files.
+    A magnet with the hash in another form passes, and the program's answer is checked later."""
+    if isinstance(data, str):
+        m = re.search(r"btih:([0-9a-fA-F]{40})(?![0-9a-zA-Z])", data)
+        received = m[1].lower() if m else hash_
+    else:
+        try:
+            received = sites.fingerprint(data)[0]
+        except (ValueError, IndexError) as e:
+            raise EngineError("invalid .torrent file") from e
+    if received != hash_:
+        raise EngineError("the torrent received is not the chosen one")
+
+
 def to_change(torrents, download, everything, stopped, leave):
     """torrents: (hash, still incomplete, stopped now). Returns those to stop and those to start."""
     lists = {True: [], False: []}
@@ -175,13 +190,14 @@ class Transmission:
 
     def add(self, choice, paused=False, data=None):
         data = data or self.fetch(choice)
+        check_chosen(data, choice["hash"])
         what = {"filename": data} if isinstance(data, str) else {"metainfo": base64.b64encode(data).decode()}
         d = self._ask("torrent-add", **what, paused=paused, **{"download-dir": f"{self.folder}/{choice['hash']}"})
         new = d.get("torrent-added")
         t = new or d.get("torrent-duplicate") or {}
         if t.get("hashString") != choice["hash"]:
             if new:
-                self.remove(new["hashString"])
+                self._ask("torrent-remove", ids=[new["hashString"]], **{"delete-local-data": False})  # the folder may hold good files
             raise EngineError("the torrent received is not the chosen one")
 
     def remove(self, hash_):
