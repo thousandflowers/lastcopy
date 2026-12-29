@@ -438,6 +438,7 @@
 "cannot find this computer's address: write address and network under [home], in lastcopy.conf": ["non trovo l'indirizzo di questo computer: scrivi address e network in [home], in lastcopy.conf", "找不到此电脑的地址：请在 lastcopy.conf 的 [home] 中填写 address 和 network", "не удалось найти адрес этого компьютера: укажите address и network в разделе [home] файла lastcopy.conf"],
 "mode must be propose or automatic": ["mode deve essere propose o automatic", "mode 必须是 propose 或 automatic", "mode: только propose или automatic"],
 "paused must be yes or no": ["paused deve essere yes o no", "paused 必须是 yes 或 no", "paused: только yes или no"],
+"updates must be yes or no": ["updates deve essere yes o no", "updates 必须是 yes 或 no", "updates должно быть yes или no"],
 "{0} is missing or not valid": ["{0} manca o non è valido", "{0} 缺失或无效", "{0}: значение отсутствует или неверно"],
 "ports go from 1024 to 65535": ["le porte vanno da 1024 a 65535", "端口范围是 1024 到 65535", "порты могут быть от 1024 до 65535"],
 "disk must be a full path without spaces, for example /srv/storage": ["disk deve essere un percorso intero, senza spazi, per esempio /srv/storage", "disk 必须是不含空格的完整路径，例如 /srv/storage", "disk: нужен полный путь без пробелов, например /srv/storage"],

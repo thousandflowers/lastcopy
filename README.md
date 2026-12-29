@@ -303,6 +303,7 @@ If you report a problem, include the version: `journalctl -u lastcopy | grep "La
 - The page only answers your home network. Anyone there can look, but every change asks for the password, and so do the paths of your files and the address of your torrent program.
 - The page uses HTTP, not HTTPS: do not expose it to the internet.
 - Both services can write only in the `lastcopy` folder on the disk. USB disks that Lastcopy mounts by itself are read-only for everybody.
+- Once a day it reads newer lists from GitHub: recommended sources, topics and times cited. It sends nothing about you, and you can [turn it off](docs/configuration.md).
 - Passwords and keys are only in `/etc/lastcopy/secrets.conf`, outside the repository.
 
 ## Uninstalling

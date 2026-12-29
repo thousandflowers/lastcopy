@@ -13,6 +13,7 @@ from itertools import zip_longest
 import contents
 import pauses
 import sites
+import sources
 from academic import PREFIX, title
 from config import GB, ConfigError, check_space
 from sources import FROM_CONF, Sources, rank
@@ -76,7 +77,7 @@ class Brain:
         on_its_own = p["automatic"]
         return replace(self.defaults, **self.user_settings, **{k: p[k] for k in FROM_CONF if p[k] is not None},
                        names={**self.defaults.names, **self.sources.names()},
-                       approved=self.sources.approved(self.defaults.approved, self.defaults.blocked),
+                       approved=self.sources.approved(self.defaults.approved | (sources.RECOMMENDED if self.defaults.updates else frozenset()), self.defaults.blocked),
                        automatic=self.defaults.automatic if on_its_own is None else on_its_own)
 
     # ---------- readings ----------

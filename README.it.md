@@ -300,6 +300,7 @@ Se segnali un problema, scrivi la versione: `journalctl -u lastcopy | grep "Last
 - La pagina risponde solo alla rete di casa. Guardare è libero, ma ogni modifica chiede la password, e così i percorsi dei tuoi file e l'indirizzo del tuo programma torrent.
 - La pagina usa HTTP, non HTTPS: non esporla su internet.
 - I due servizi possono scrivere solo nella cartella `lastcopy` del disco. I dischi USB che Lastcopy monta da solo sono in sola lettura per tutti.
+- Una volta al giorno legge da GitHub liste più nuove: fonti consigliate, argomenti e citazioni. Non manda niente su di te, e si può [spegnere](docs/it/configuration.md).
 - Password e chiavi stanno solo in `/etc/lastcopy/secrets.conf`, fuori dalla repo.
 
 ## Disinstallazione

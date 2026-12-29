@@ -15,6 +15,8 @@ from languages import LANGUAGES
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "citations.json"), encoding="utf-8") as f:
     CITATIONS = json.load(f)  # {hash: [times cited, doi]}, written by count_citations.py. Not there: unknown, not zero
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "recommended.json"), encoding="utf-8") as f:
+    RECOMMENDED = frozenset(json.load(f))  # sources on from the start, besides those in lastcopy.conf
 
 PRIORITIES = ("rare", "wanted", "many", "efficient", "cited")
 SEED = ("needed", "always", "goal")

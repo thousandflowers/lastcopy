@@ -51,7 +51,7 @@ from engine import EngineError, NoVPN, Transmission, personal_announce, fetch_to
 from web import FILES, create_server
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONF = read_conf(f"{HERE}/lastcopy.conf")
+CONF = replace(read_conf(f"{HERE}/lastcopy.conf"), updates=False)  # the lists that renew themselves are tried in test_lists
 COLL = "chronicling-america"
 T0 = 1_800_000_000
 
@@ -2435,7 +2435,7 @@ class Installation(unittest.TestCase):
         before = self.read("lastcopy.conf")
         prepare.complete(self.conf, lambda: self.fail("it is already complete"))
         self.assertEqual(self.read("lastcopy.conf"), before)
-        self.assertEqual(read_conf(self.conf), CONF)
+        self.assertEqual(read_conf(self.conf), replace(CONF, updates=True))
 
     def test_an_old_config_receives_home_and_keeps_the_rest(self):
         oldest = "# mine\n[collections]\napprovate =\n    one\n    # note\n[space]\nmax_total = 7\n"
