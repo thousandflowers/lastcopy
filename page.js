@@ -22,6 +22,8 @@ const stored = () => S.kept.filter(t => !t.link);  // those shared from your own
 const toDownload = () => sum(S.waiting) + sum(stored(), t => t.missing);
 /* the disk as drawn: what is free now plus what Lastcopy has already filled */
 const diskSize = () => (freeSpace() === null ? (st.tot + st.free) * GB : freeSpace() + sum(stored(), t => t.size - t.missing)) || GB;
+/* what is on the disk and Lastcopy did not put there */
+const otherFiles = () => freeSpace() === null ? 0 : Math.max(0, S.space.total - diskSize());
 const percent = t => t.completed ? 100 : Math.min(99, Math.floor(100 * (1 - t.missing / t.size)));
 const share = t => t.completed ? 1 : 1 - t.missing / t.size;
 const speedText = v => v < 1e6 ? `${Math.round(v / 1e3)} KB/s` : `${(v / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB/s`;
@@ -388,6 +390,10 @@ function remove(e) {
 
 /* ---------- drawing ---------- */
 function drawDisk(v, alive) {
+  // ponytail: to scale between the width of its name and 40%, otherwise the name or the handles would have no room; the number is always the real one
+  const others = otherFiles(), part = others < GB ? 0 : Math.min(.4, Math.max(100 / $('#disk').clientWidth, others / S.space.total));
+  $('#others').hidden = !part; $('#disk').style.setProperty('--o', part * 100 + '%');
+  setText($('#others'), `<p>${T`Other files`}<b>${G(others)}</b></p>`);
   const total = diskSize(), L = bar.clientWidth, max = Math.floor(total / GB);
   let x = 0;
   for (const t of v) {
@@ -737,9 +743,7 @@ function draw() {
 function legend(v = entries().filter(t => !t.link)) {
   if (freeSpace() === null) return;
   const t = st.fromBar && v.find(x => x.id === st.hov), a = $('#l1'), o = sum(v), downloads = v.some(x => !x.mine || x.missing);
-  const label = v.some(x => x.mine) ? T`used by Lastcopy` : S.provisional ? T`provisional` : T`chosen`;
-  if (t) { cancelAnimationFrame(a._r); a.innerHTML = `<b>${esc(t.name)}</b>, ${G(t.size)}`; }
-  else countTo(a, o, x => `<b>${wholeGB(x)} GB</b> ${label}`);
+  a.innerHTML = t ? `<b>${esc(t.name)}</b>, ${G(t.size)}` : '';  // how much Lastcopy can use is under the bar: here only the name of the archive pointed at
   countTo($('#l2'), diskSize() - o, x => `<b>${wholeGB(x)} GB</b> ${downloads ? T`would stay free` : T`free on the disk`}`);
 }
 
