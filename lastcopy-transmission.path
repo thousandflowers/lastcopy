@@ -1,0 +1,9 @@
+[Unit]
+Description=Lastcopy: waits for the page to ask for Transmission, or to remove it
+
+[Path]
+PathExists=/var/lib/lastcopy/transmission-add
+PathExists=/var/lib/lastcopy/transmission-remove
+
+[Install]
+WantedBy=multi-user.target

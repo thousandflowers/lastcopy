@@ -119,6 +119,10 @@ def _check(data):
 class Transmission:
     """Lastcopy's own Transmission (lastcopy-download.service), not one the user may already have."""
     configured = True
+    path, headers = "/transmission/rpc", {}
+
+    def _open(self):
+        return _UnixConnection(self.socket_path)
 
     def __init__(self, socket_path, folder, fetch=fetch_torrent, announce=None, vpn=""):
         self.vpn = vpn
@@ -129,9 +133,9 @@ class Transmission:
         """each: what to keep of every object of the answer, so that a very long one takes little memory."""
         body = json.dumps({"method": method, "arguments": arguments})
         for _ in range(2):  # the first time it answers 409 with the session code to use
-            c = _UnixConnection(self.socket_path)
+            c = self._open()
             try:
-                c.request("POST", "/transmission/rpc", body, {"X-Transmission-Session-Id": self.session})
+                c.request("POST", self.path, body, {"X-Transmission-Session-Id": self.session, **self.headers})
                 r = c.getresponse()
                 text = r.read()
             except (OSError, http.client.HTTPException) as e:
@@ -141,6 +145,8 @@ class Transmission:
             if r.status != 409:
                 break
             self.session = r.getheader("X-Transmission-Session-Id", "")
+        if r.status in (401, 403):
+            raise EngineError("the app refuses the user name or the password")
         try:
             d = json.loads(text, object_hook=each)
         except ValueError as e:
@@ -254,3 +260,53 @@ class Transmission:
         self._ask("session-set", **{"speed-limit-up": upload_kbs, "speed-limit-up-enabled": True,
                                     "peer-limit-global": peer, "speed-limit-down": download_kbs,
                                     "speed-limit-down-enabled": download_kbs > 0})
+
+
+class UserTransmission(Transmission):
+    """The Transmission the user already has. Everything in it that is not in Lastcopy's folder does not exist for Lastcopy."""
+
+    def __init__(self, address, user, password, folder, fetch=None, announce=None):
+        super().__init__("", folder, fetch or fetch_torrent, announce)
+        self.secure, self.host, self.port, self.path = address
+        if user or password:
+            self.headers = {"Authorization": "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()}
+
+    def _open(self):
+        return (http.client.HTTPSConnection if self.secure else http.client.HTTPConnection)(self.host, self.port, timeout=10)
+
+    def _is_ours(self, t):
+        return t["downloadDir"].rstrip("/") == f"{self.folder}/{t['hashString']}"
+
+    def _torrents(self):
+        d = self._ask("torrent-get", fields=["hashString", "leftUntilDone", "sizeWhenDone", "uploadedEver", "rateDownload", "status",
+                                             "peersConnected", "metadataPercentComplete", "downloadDir"])
+        return [t for t in d["torrents"] if self._is_ours(t)]
+
+    def _theirs(self, hash_):
+        """True if the user has this torrent on their own account: it must not be touched."""
+        return any(not self._is_ours(t) for t in self._ask("torrent-get", ids=[hash_], fields=["hashString", "downloadDir"])["torrents"])
+
+    def probe(self):
+        """EngineError with the reason, if it cannot be used."""
+        version = str(self._ask("session-get", fields=["version"]).get("version", ""))
+        if not version.partition(".")[0].isdigit() or int(version.partition(".")[0]) < 4:
+            raise EngineError("Transmission 4 or later is needed")
+        try:
+            room = self._ask("free-space", path=self.folder).get("size-bytes", -1)
+        except EngineError:
+            room = -1
+        if room < 0:
+            raise EngineError("the app does not see Lastcopy's folder")
+
+    def add(self, choice, paused=False, data=None):
+        if self._theirs(choice["hash"]):
+            raise EngineError("the app already has this torrent, in another folder")
+        super().add(choice, paused, data)
+
+    def remove(self, hash_):
+        if self._theirs(hash_):
+            raise EngineError("this torrent belongs to the user, it stays")
+        super().remove(hash_)
+
+    def limits(self, upload_kbs, peer, download_kbs=0):
+        """They would apply to all the user's torrents: theirs count."""

@@ -5,6 +5,7 @@ set -euo pipefail
 CONF=/config/lastcopy.conf
 DB=/config/lastcopy.db
 TRANSMISSION=/config/transmission
+CHOICE_FILE=/config/transmission-choice  # "no" = the user connected another app: Transmission stays here, turned off
 cd /opt/lastcopy
 die() { echo "Lastcopy: $1" >&2; exit 1; }
 prepare() { python3 prepare.py "$@"; }
@@ -46,21 +47,49 @@ chores() {
 backup || echo "Lastcopy: the history backup failed, check the disk" >&2
 # After a power cut a .torrent just added can be left empty, and Transmission would never write it again.
 find "$TRANSMISSION/torrents" -name "*.torrent" -size 0 -delete
-nice -n 10 ionice -c 3 transmission-daemon -f -g "$TRANSMISSION" &
+engine=
+rm -f /config/transmission-add /config/transmission-remove
+start_engine() {
+  nice -n 10 ionice -c 3 transmission-daemon -f -g "$TRANSMISSION" &
+  engine=$!
+}
+is_on() { [ ! -s "$CHOICE_FILE" ] || ! grep -q "^no" "$CHOICE_FILE"; }
+! is_on || start_engine
 nice -n 10 python3 lastcopy.py &
-services=$(jobs -p)
+page=$!
 chores &
+# What the page asks for. A torrent in Transmission's list means an archive in care: then it stays.
+requests() {
+  if [ -e /config/transmission-add ]; then
+    echo yes > "$CHOICE_FILE"
+    [ -n "$engine" ] || start_engine
+  elif [ -e /config/transmission-remove ]; then
+    if [ -n "$(find "$TRANSMISSION/torrents" "$TRANSMISSION/resume" -type f 2>/dev/null | head -n 1)" ]; then
+      echo "yes busy" > "$CHOICE_FILE"
+    else
+      echo no > "$CHOICE_FILE"
+      [ -z "$engine" ] || { kill "$engine"; wait "$engine" || true; }
+      engine=
+    fi
+  fi
+  rm -f /config/transmission-add /config/transmission-remove
+}
 stop() {
   trap - TERM INT
   # shellcheck disable=SC2046
   kill $(jobs -p) 2>/dev/null
   # shellcheck disable=SC2086
-  wait $services
+  wait $page $engine
 }
 trap 'stop || true; exit 0' TERM INT
 outcome=0
-# shellcheck disable=SC2086
-wait -n $services || outcome=$?
+while kill -0 "$page" 2>/dev/null && { [ -z "$engine" ] || kill -0 "$engine" 2>/dev/null; }; do
+  requests
+  sleep 2 &
+  wait $! || true
+done
+kill -0 "$page" 2>/dev/null || wait "$page" || outcome=$?
+[ -z "$engine" ] || kill -0 "$engine" 2>/dev/null || wait "$engine" || outcome=$?
 echo "Lastcopy: a service stopped, closing the container" >&2
 stop || true
 exit $((outcome ? outcome : 1))

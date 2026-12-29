@@ -83,6 +83,8 @@ def build(brain, now):
             "updated": _iso(now),
             "vpn": vpn,
             "is_on": ready,
+            "engine": brain.connection.state() if brain.connection else None,
+            "engine_locked": bool(committed or links or brain.jobs()),
             "from_outside": json.loads(a.note("from_outside", "null")) if brain.wants_port() else None,
             "mode": "automatic" if conf.automatic else "propose",
             "topics": brain.sources.topics(),

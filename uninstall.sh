@@ -2,13 +2,15 @@
 # Stops and removes Lastcopy, only its own things: sudo sh /opt/lastcopy/uninstall.sh
 # Messages: in Italian if the terminal is in Italian, otherwise in English.
 say() { case "${LC_ALL:-${LANG:-}}" in it*) echo "$2" ;; *) echo "$1" ;; esac; }
-systemctl disable --now lastcopy lastcopy-download lastcopy-padding.timer lastcopy-backup.timer
+for u in lastcopy-transmission.path lastcopy lastcopy-download lastcopy-padding.timer lastcopy-backup.timer; do
+  systemctl disable --now "$u" 2>/dev/null  # lastcopy-download is missing if you connected your own app
+done
 if command -v ufw >/dev/null && [ -e /etc/lastcopy/firewall ]; then
   read -r network address port < /etc/lastcopy/firewall
   ufw delete allow proto tcp from "$network" to "$address" port "$port"
 fi
 disk=$(sed -n 's/^disk *= *//p' /etc/lastcopy/lastcopy.conf)
-rm -f /etc/systemd/system/lastcopy.service /etc/systemd/system/lastcopy-download.service /etc/systemd/system/lastcopy-padding.* /etc/systemd/system/lastcopy-backup.* /etc/systemd/system/lastcopy-disk@.service /etc/udev/rules.d/99-lastcopy.rules
+rm -f /etc/systemd/system/lastcopy.service /etc/systemd/system/lastcopy-download.service /etc/systemd/system/lastcopy-padding.* /etc/systemd/system/lastcopy-backup.* /etc/systemd/system/lastcopy-disk@.service /etc/systemd/system/lastcopy-transmission.* /etc/udev/rules.d/99-lastcopy.rules
 if [ -e /etc/systemd/system/lastcopy-download.service.d/vpn.conf ]; then
   rm -f /etc/systemd/system/lastcopy-download.service.d/vpn.conf
   rmdir /etc/systemd/system/lastcopy-download.service.d

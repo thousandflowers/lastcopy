@@ -149,6 +149,8 @@ def create_server(address, brain, password, networks):
                     message = brain.save_settings(d if action == "save" else None, now)
                 elif action in ("preferences", "reset_preferences", "source", "source_priority", "source_name", "add_source", "topics"):
                     message = brain.change_sources(action, d, now)
+                elif action in ("engine_connect", "engine_disconnect", "engine_add", "engine_remove"):
+                    message = brain.change_engine(action, d)
                 elif action in ("mine_look", "mine_stop", "mine_use", "mine_start", "mine_sent", "mine_dismiss"):
                     {"mine_look": lambda: brain.mine.look(d.get("path", "")), "mine_stop": brain.mine.stop,
                      "mine_use": lambda: brain.mine.use(hash_, d.get("way", "")), "mine_start": lambda: brain.mine.start_upload(hash_),
@@ -159,7 +161,7 @@ def create_server(address, brain, password, networks):
             except MineError as e:
                 code, message = 400, str(e)
             except ConfigError as e:
-                code, message = 400, f"Not saved: {e}"
+                code, message = 400, str(e) if action.startswith("engine_") else f"Not saved: {e}"
             ok = code == 200 and message not in (NOT_FOUND, "Unknown command")
             self._reply(code, json.dumps({"ok": ok, "message": message,
                                           "state": state.build(brain, now)}, ensure_ascii=False), JSON)
