@@ -2,6 +2,11 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## Not released yet
+
+- **A VPN in Docker.** `compose-vpn.yaml` puts Lastcopy behind Gluetun: if the VPN drops, nothing gets out. At each start Lastcopy checks that it cannot get out without the VPN, otherwise it does not start. See [Network and VPN](docs/network.md#with-a-vpn-in-docker).
+- **Docker says whether Lastcopy is well.** `docker ps` shows `healthy` when the page answers, and `docker compose up -d --wait` ends with an error when it does not.
+
 ## 0.8.0
 
 - **Gentler with the sites.** The `.torrent` files are asked one at a time, at least 2 seconds apart for each site. After a refusal (error 429) only that site is left alone, for as long as it asks, and longer each time.
