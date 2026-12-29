@@ -43,7 +43,8 @@ def progress(brain):
         return {"free": brain.free(), "torrent": {}}
 
 
-def build(brain, now):
+def build(brain, now, locked=False):
+    """locked: whoever asks did not give the password. The paths of the files and the address of the torrent program are left out."""
     with brain.lock:
         a, ready, conf = brain.store, brain.engine_ready(), brain.conf  # only once: conf is recomputed at every use
         live = progress(brain)["torrent"]
@@ -55,13 +56,15 @@ def build(brain, now):
                     **_source(t), "seeders": a.last_seeders(t["hash"]),
                     "waiting": latest.get(t["hash"], {}).get("waiting", 0), **other}
         program = brain.connection.state() if brain.connection else None
+        if program and locked:
+            program = {**program, "address": "", "user": "", "folder": ""}
         vpn = ("your app" if program and program["kind"] == "app" else "active" if brain.engine.vpn else "no VPN") if ready else ("inactive" if brain.engine.configured else "not chosen yet")
         before = a.one("SELECT MIN(ts) ts, COUNT(*) n FROM readings")
         last = a.last_reading()
         links, absent = brain.links(), brain.absent()
         committed = [s for s in a.choices("approved", "kept") if s["hash"] not in links]
         kept = [_entry(s, since=_iso(s["since"]), days=int((now - s["since"]) / 86400),
-                       link=links.get(s["hash"]), lost=s["hash"] in absent,
+                       link=s["hash"] in links or None if locked else links.get(s["hash"]), lost=s["hash"] in absent,
                        completed=bool(s["completed"]), other_keepers=brain.other_keepers(s, now),
                        missing=live.get(s["hash"], {}).get(
                                "missing", s["size"] if s["missing"] is None else s["missing"]),
@@ -82,6 +85,7 @@ def build(brain, now):
         candidates = brain.candidates(now, unlimited, provisional=brain.short_history()) if brain.fresh_data(now) else []
         return {
             "updated": _iso(now),
+            "locked": locked,
             "vpn": vpn,
             "is_on": ready,
             "engine": program,

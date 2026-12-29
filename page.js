@@ -148,7 +148,7 @@ function drawFace(v) {
   shown = { key, n, paused: S.paused };
 }
 const sinceDays = t => t.days ? T`On the disk for ${pl(t.days, 'day', 'days')}.` : T`On the disk since today.`;
-const linkText = t => t.lost ? T`Its disk is not connected. Sharing goes on when you connect it again.` : t.missing ? T`The files on your disk have changed, so it is no longer shared. They are untouched.`
+const linkText = t => t.link === true ? T`Shared from your own files, which stay where they are` : t.lost ? T`Its disk is not connected. Sharing goes on when you connect it again.` : t.missing ? T`The files on your disk have changed, so it is no longer shared. They are untouched.`
   : T`Shared from your own files, which stay where they are: ${esc(t.link)}`;
 const reasonText = t => st.conf === t.id && t.link ? T`Lastcopy stops sharing it. Your files stay where they are.` : st.conf === t.id
   ? [T`The files of ${esc(t.name)} are deleted from the disk right away.`, t.copies === 1 ? T`1 complete copy remains online.` : T`${t.copies} complete copies remain online.`, t.copies < 3 ? T`It is among the last copies left.` : ''].join(' ')
@@ -607,19 +607,21 @@ function drawPreferences() {
 const PROGRAMS = { transmission: ['Transmission', 9091], qbittorrent: ['qBittorrent', 8080] };
 $('#engine summary').insertAdjacentHTML('beforeend', ARROW);
 let engineShown = '';
+/* Paths and addresses are shown only after the password. The browser asks for it, and then sends it by itself. */
+const SHOW = () => `<button class="b" data-show>${T`Show`}</button>`;
 function drawEngine() {
   const m = S.engine;
   $('#engine').hidden = !m;
   if (!m) return;
-  const name = PROGRAMS[m.program]?.[0], locked = S.engine_locked, key = JSON.stringify([m, locked]);
+  const name = PROGRAMS[m.program]?.[0], locked = S.engine_locked, key = JSON.stringify([m, locked, S.locked]);
   if (key === engineShown) return;  // the form is not wiped while somebody is writing in it
   engineShown = key;
-  $('#engineNow').textContent = m.doing ? T`One moment, it takes a few minutes` : { own: T`Lastcopy's own Transmission`, app: T`Your ${name}, at ${m.address}`, none: T`None yet: nothing is downloaded or shared` }[m.kind];
+  $('#engineNow').textContent = m.doing ? T`One moment, it takes a few minutes` : { own: T`Lastcopy's own Transmission`, app: m.address ? T`Your ${name}, at ${m.address}` : T`Your ${name}`, none: T`None yet: nothing is downloaded or shared` }[m.kind];
   const row = (h, p, button) => `<div class="field"><div><h2>${h}</h2><p class="m">${p}</p></div>${button}</div>`;
   const button = (action, text) => `<button class="b" data-engine="${action}"${locked ? ' disabled' : ''}>${text}</button>`;
   const field = (k, h, p, value, more = '') => `<div class="field wide"><div><h2 id="e-${k}">${h}</h2><p class="m">${p}</p></div><label><input class="typed" name="${k}" value="${esc(value)}" aria-labelledby="e-${k}" autocomplete="off" spellcheck="false" ${more}></label></div>`;
   const keeps = T`It is keeping archives: let them go first.`;
-  const form = `<form id="engineForm">
+  const form = S.locked ? row(T`Your program`, T`Transmission 4 or qBittorrent 5, or later`, SHOW()) : `<form id="engineForm">
     <div class="field"><div><h2 id="e-program">${T`Your program`}</h2><p class="m">${T`Transmission 4 or qBittorrent 5, or later`}</p></div><select name="program" aria-labelledby="e-program">${Object.entries(PROGRAMS).map(([k, [n]]) => `<option value="${k}"${k === m.program ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`
     + field('address', T`Address`, T`The one of its web page`, m.address, 'required placeholder="127.0.0.1:9091"') + field('user', T`User`, T`Empty if it does not ask`, m.user)
     + field('password', T`Password`, m.kind === 'app' ? T`Empty: it stays the same` : T`It stays on this machine`, '', 'type="password"') + field('folder', T`Lastcopy's folder`, T`As your program sees it. It must be able to write there`, m.folder)
@@ -720,7 +722,7 @@ function draw() {
   $('#next').hidden = !move?.press; $('#next').textContent = move?.press ?? ''; $('#all').hidden = !!move?.press;
   const trouble = !S.responding ? T`Lastcopy is not responding: this data may be old`
     : dead ? T`The disk is not responding: downloads and sharing are stopped, and the space cannot be changed`
-    : S.disk_errors ? T`The disk has recorded errors: it may be failing. Check it and keep a copy of what you need` : S.error ? T`Problem: ${S.error}` : '';
+    : S.disk_errors ? T`The disk has recorded errors: it may be failing. Check it and keep a copy of what you need` : S.error ? T`Problem: ${S.error.split('; ').map(translateServer).join('; ')}` : '';
   $('#trouble').textContent = trouble; $('#trouble').hidden = !trouble;
   $('#disk').hidden = dead;
   if (!dead) { const w = v.filter(t => !t.link); legend(w); drawDisk(w, new Set(w.map(t => t.id))); }
@@ -784,15 +786,31 @@ async function refresh() {
   draw();
 }
 /* One command at a time. In the end the state the server answers with always counts. */
+const GROUP = 300;  // archives in one request: the server refuses longer ones
+async function post(data) {
+  try {
+    const x = await fetch('/command', { method: 'POST', body: new URLSearchParams(data) });
+    if (x.status === 401) return { locked: true, problem: T`The password is needed, nothing was changed` };
+    return { r: await x.json() };
+  } catch { return { problem: T`Lastcopy is not responding, nothing was changed` }; }
+}
+/* Many archives go in groups. One that fails does not stop the others; without the password there is no point in asking again. */
+async function postGroups(data, ids) {
+  let last = {}, missed = 0, why = '', lost = false;
+  for (let i = 0; i < ids.length; i += GROUP) {
+    const group = ids.slice(i, i + GROUP), a = last.locked ? last : await post({ ...data, id: group.join(' ') });
+    if (!a.r?.ok) { missed += group.length; why = a.problem ?? translateServer(a.r.message); }
+    lost ||= !a.r;
+    last = a;
+  }
+  if (!missed) return last;
+  const problem = T`${missed} of ${ids.length} archives were not changed: try again. ${why}`;
+  return lost ? { problem } : { r: { ...last.r, ok: false, message: problem } };
+}
 function send(data, done) {
   inFlight++; frame++;
   queue = queue.then(async () => {
-    let r = null, problem = T`Lastcopy is not responding, nothing was changed`;
-    try {
-      const x = await fetch('/command', { method: 'POST', body: new URLSearchParams(data) });
-      if (x.status === 401) problem = T`The password is needed, nothing was changed`;
-      else r = await x.json();
-    } catch { /* problem is already set */ }
+    const ids = data.id?.split(' ') ?? [], { r, problem } = await (ids.length > GROUP ? postGroups(data, ids) : post(data));
     inFlight--;
     if (/source|preferences|topics/.test(data.action)) loadSources();
     if (r) r.message = translateServer(r.message);
@@ -818,6 +836,7 @@ D.addEventListener('click', e => {
   if (e.target.closest('a') || (!b && (!r || e.target.closest('.detail')))) return;
   const d = b ? b.dataset : { go: r.dataset.r };
   if (sourceClick(d)) return;
+  if ('show' in d) { send({ action: 'login' }, () => loadMine()); return; }
   if (d.yes) { hush(); decide('approve', [d.yes]); }
   else if ('all' in d) {
     const ids = S.suggested.map(t => t.id);

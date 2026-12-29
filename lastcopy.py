@@ -55,10 +55,10 @@ def ntfy(channel):
 
 
 def read_site(brain, host, wanted, now):
-    """(torrents, collections, what answered, errors). A list that does not answer does not stop the others of the same site."""
+    """(torrents, collections, what answered, errors, lists missing). A list that does not answer does not stop the others of the same site."""
     if host == sites.SCIOP:
-        return *sciop.read(), {host}, []
-    entries, collections, read, errors = [], [], set(), []
+        return *sciop.read(), {host}, [], []
+    entries, collections, read, errors, missing = [], [], set(), [], []
     for n, slug in enumerate(wanted):
         if n:
             time.sleep(DELAY)
@@ -66,16 +66,19 @@ def read_site(brain, host, wanted, now):
             entries += brain.sources.fetch_collection(slug, now)
         except academic.Gone as e:  # nothing to read there any more: it is not asked again until the next reading
             log.warning("skipped, it no longer exists: %s", e)
+            missing.append(slug)
         except academic.AcademicError as e:
             log.warning("%s not read: %s", slug, e)
             errors.append(e)
-            if refusal(e):
+            missing.append(slug)
+            if refusal(e) is not None:  # 0 = refused without saying for how long
+                missing += wanted[n + 1:]
                 break
             continue
         read.add(slug)
         t = brain.store.one("SELECT title FROM catalog WHERE slug=?", slug)
         collections.append({"slug": slug, "title": t["title"] if t else academic.title(slug) if host == academic.PREFIX else slug})
-    return entries, collections, read, errors
+    return entries, collections, read, errors, missing
 
 
 def read_sites(brain, now):
@@ -83,13 +86,14 @@ def read_sites(brain, now):
     uploads, collections, read = [], [], set()
     for host, wanted in brain.due(now).items():
         try:
-            entries, groups, answered, errors = read_site(brain, host, wanted, now)
+            entries, groups, answered, errors, missing = read_site(brain, host, wanted, now)
         except sciop.SciopError as e:
-            entries, groups, answered, errors = [], [], set(), [e]
+            entries, groups, answered, errors, missing = [], [], set(), [e], []
         if errors:
             brain.reading_failed(now, "; ".join(sorted({str(e) for e in errors})), host, next(filter(None, map(refusal, errors)), None))
         else:
             brain.site_answered(host)
+        brain.lists_missing(answered, missing)
         # The same torrent can be on several sites: the first one wins. SciOp comes first because it checks more trackers.
         already = {u["hash"] for u in uploads}
         uploads += [u for u in entries if u["hash"] not in already]

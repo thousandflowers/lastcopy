@@ -96,7 +96,7 @@ The page always shows the current state. You get a phone alert if:
 - It never goes below the space you want to keep free (50 GB by default). If space runs out, it stops downloading.
 - It does not work on an unhealthy disk: if it is unplugged or read-only it stops everything, and if the system has recorded errors it warns you.
 - It does not download if its data about copies is old.
-- By itself it removes at most one archive a day, and never a complete one if fewer than 3 other complete copies exist.
+- By itself it removes at most one complete archive a day, and never one with fewer than 3 other complete copies. Downloads that never finished can all go together.
 
 It shows torrents with zero complete copies but does not take them: there is nobody to download them from in full.
 
@@ -355,7 +355,7 @@ If you report a problem, include the version: `journalctl -u lastcopy | grep "La
 ## Security
 
 - **No VPN by default.** As with any torrent, the people taking part see your IP address. You can [use a VPN](#using-a-vpn).
-- The page only answers your home network. Anyone there can look, but every change asks for the password.
+- The page only answers your home network. Anyone there can look, but every change asks for the password, and so do the paths of your files and the address of your torrent program.
 - The page uses HTTP, not HTTPS: do not expose it to the internet.
 - Both services can write only in the `lastcopy` folder on the disk. USB disks that Lastcopy mounts by itself are read-only for everybody.
 - Passwords and keys are only in `/etc/lastcopy/secrets.conf`, outside the repository.
@@ -395,7 +395,7 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 | `padding.py` | Recovers the space used by all-zero files in some torrents |
 | `docker/`, `compose.yaml` | The Docker image, and how to start it |
 
-`/state.json` holds everything the page shows, for your own scripts. It is read-only, and its fields can change: the [changelog](CHANGELOG.md) says when.
+`/state.json` holds everything the page shows, for your own scripts. Paths are there only with the password. It is read-only, and its fields can change: the [changelog](CHANGELOG.md) says when.
 
 To add a site, write a new class in `sites.py` and add it to the `SITES` list. To change the topics, edit `topics.json`.
 

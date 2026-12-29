@@ -436,19 +436,6 @@ class SwingingSeeders(Base):
         s = self.brain.store.choices("kept")[0]
         self.assertFalse(self.brain._release(s, now + 6 * HOUR + 300, "released"))
 
-    def test_gives_up_stalled_downloads_one_a_day(self):
-        now = self.readings(*[[up("a", 1), up("b", 1)]] * 5)
-        for h in "ab":
-            self.brain.command("approve", h, now)
-        stopped = []
-        for i in range(8 * 24 * 12 + 12):
-            self.brain.tick(now + i * 300)
-            if len(self.m.removed) > len(stopped):
-                stopped.append(i * 300)
-        self.assertEqual(len(stopped), 2)
-        self.assertGreaterEqual(stopped[0], 7 * DAY)
-        self.assertGreaterEqual(stopped[1] - stopped[0], DAY)
-
 
 class GoneFromSciop(Base):
     def test_proposal_withdrawn(self):
@@ -1101,17 +1088,18 @@ class AcademicTest(Base):
         self.assertEqual(academic.normalize(row, "academic/x")["name"], "NASA's & others")
 
     def test_reads_only_its_own_and_discards_broken_rows(self):
-        entries, collections, answered, errors = self.read("academic/nasa")
+        entries, collections, answered, errors, _ = self.read("academic/nasa")
         self.assertEqual((answered, errors), ({"academic/nasa"}, []))
         self.assertEqual([(v["hash"], v["seeders"], v["waiting"], v["name"]) for v in entries],
                          [(self.H, 3, 2, "Mars, mosaic"), ("8b202f57d4bf3304c10fcd11bdee224c3a9ff16f", None, 0, "no number")])
         self.assertEqual([r["slug"] for r in collections], ["academic/nasa"])
 
     def test_error_if_missing_or_format_changes(self):
-        entries, _, answered, errors = self.read("academic/absent", "academic/nasa")  # deleted: it is skipped, and not asked again at once
+        entries, _, answered, errors, missing = self.read("academic/absent", "academic/nasa")  # deleted: it is skipped, and not asked again at once
         self.assertEqual((len(entries), answered, errors), (2, {"academic/absent", "academic/nasa"}, []))
+        self.assertEqual(missing, ["academic/absent"])
         self.pages["/collection/nasa.csv"] = "<html>maintenance</html>"
-        entries, _, answered, errors = self.read("academic/nasa")
+        entries, _, answered, errors, _ = self.read("academic/nasa")
         self.assertEqual((entries, answered, len(errors)), ([], set(), 1))
 
     def test_together_with_sciop(self):
@@ -2189,6 +2177,9 @@ class Settings(Base):
                 self.m = FakeEngine()
                 self.brain = self.new(self.m, replace(CONF, automatic=auto))
                 now, less = self.keep_three(), values(60, torrent=50)
+                for t in self.m.inside.values():
+                    t["missing"] = 0
+                self.brain.tick(now)
                 self.assertEqual([s["hash"] for s in self.brain.to_release(now, replace(self.brain.conf, max_total=60 * GB))], ["c", "b"])
                 self.assertIn("waiting for your OK", self.brain.save_settings(less, now))
                 for i in range(1, 600):

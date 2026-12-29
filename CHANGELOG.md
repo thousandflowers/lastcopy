@@ -8,6 +8,10 @@ Versions are the tags of this repository. This file mostly lists what changes in
 - **One site down does not stop the others.** Each list has its own age. An archive is let go only when its own site has recent numbers. Before, with SciOp down for about 13 hours, everything stopped.
 - **The page no longer waits** while archives are being added.
 - "Archives have more copies" counts only the copies of other people. The number may go down after the update.
+- **"Approve all" works with thousands of archives.** They are sent in groups. If one fails, the page says how many are missing.
+- **The page says which list was not read.** The others go on, and nothing is let go from the missing one. After a refusal without a time (error 429) the site is really left alone.
+- Only complete archives leave one a day. Downloads that never finished are given up together, and the days without internet no longer count.
+- **Paths need the password.** `/mine.json` answers 401 without it, and `/state.json` leaves out the paths of your files, and the address, user and folder of your torrent program. Press Show on the page to see them. New fields: `locked`, and `link` is `true` instead of the path.
 - **Your own torrent program.** Transmission is now optional: you can connect your own Transmission 4 or qBittorrent 5 from the page. Lastcopy touches only its own torrents. Existing installations stay as they are.
 - New source, on from the start: `joes-recommended-mirror-list` of Academic Torrents. If you already have a `lastcopy.conf`, turn it on from the page.
 

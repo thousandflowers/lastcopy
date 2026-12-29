@@ -94,7 +94,7 @@ La pagina mostra sempre lo stato. Sul telefono arriva un avviso se:
 - Non scende sotto lo spazio da lasciare libero (50 GB in partenza): se manca posto, ferma i download.
 - Non lavora su un disco che non sta bene: se è staccato o in sola lettura ferma tutto, se il sistema ha segnato errori ti avvisa.
 - Non scarica se i dati sulle copie sono vecchi.
-- Da solo toglie al massimo un archivio al giorno, e mai un archivio completo se ci sono meno di altre 3 copie complete.
+- Da solo toglie al massimo un archivio completo al giorno, e mai se ci sono meno di altre 3 copie complete. I download mai finiti possono andarsene tutti insieme.
 
 I torrent con zero copie complete li mostra, ma non li prende: non c'è nessuno da cui scaricarli per intero.
 
@@ -352,7 +352,7 @@ Se segnali un problema, scrivi la versione: `journalctl -u lastcopy | grep "Last
 ## Sicurezza
 
 - **Senza VPN, in partenza.** Come con ogni torrent, chi partecipa vede il tuo indirizzo IP. Si può [usare una VPN](#usare-una-vpn).
-- La pagina risponde solo alla rete di casa. Guardare è libero, ogni modifica chiede la password.
+- La pagina risponde solo alla rete di casa. Guardare è libero, ma ogni modifica chiede la password, e così i percorsi dei tuoi file e l'indirizzo del tuo programma torrent.
 - La pagina usa HTTP, non HTTPS: non esporla su internet.
 - I due servizi possono scrivere solo nella cartella `lastcopy` del disco. I dischi USB che Lastcopy monta da solo sono in sola lettura per tutti.
 - Password e chiavi stanno solo in `/etc/lastcopy/secrets.conf`, fuori dalla repo.
@@ -392,7 +392,7 @@ Due servizi separati: `lastcopy` decide e mostra la pagina, `lastcopy-download` 
 | `padding.py` | Recupera lo spazio dei file di soli zeri in alcuni torrent |
 | `docker/`, `compose.yaml` | L'immagine Docker, e come avviarla |
 
-`/state.json` contiene tutto quello che mostra la pagina, per i tuoi script. Si può solo leggere, e i suoi campi possono cambiare: il [changelog](CHANGELOG.md), in inglese, dice quando.
+`/state.json` contiene tutto quello che mostra la pagina, per i tuoi script. I percorsi ci sono solo con la password. Si può solo leggere, e i suoi campi possono cambiare: il [changelog](CHANGELOG.md), in inglese, dice quando.
 
 Per aggiungere un sito si scrive una nuova classe in `sites.py` e la si mette nell'elenco `SITES`. Per cambiare gli argomenti basta modificare `topics.json`.
 

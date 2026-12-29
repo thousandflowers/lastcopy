@@ -13,7 +13,7 @@ from itertools import zip_longest
 import contents
 import pauses
 import sites
-from academic import PREFIX
+from academic import PREFIX, title
 from config import GB, ConfigError, check_space
 from sources import FROM_CONF, Sources, rank
 from languages import translate
@@ -147,8 +147,26 @@ class Brain:
             self.store.set_note("failed:" + host, failures + 1)
             self.store.set_note("retry:" + host, now + waiting * (1 + self.chance(f"retry {now}")))
 
+    def lists_missing(self, read, missing):
+        """Remembers which lists did not answer, until they do."""
+        with self.lock:
+            self.store.write_each("DELETE FROM notes WHERE key=?", [("missing:" + c,) for c in read])
+            self.store.write_each("INSERT OR REPLACE INTO notes VALUES(?,'yes')", [("missing:" + c,) for c in missing])
+
     def errors(self):
-        return "; ".join(r["value"] for r in self.store.rows("SELECT value FROM notes WHERE key LIKE 'error:%' ORDER BY key='error:sciop' DESC, key"))
+        """What was not read, for the page: the name of each list, or the whole site if none of its lists answered."""
+        missing, said = {r["key"][8:] for r in self.store.rows("SELECT key FROM notes WHERE key LIKE 'missing:%'")}, []
+        for host, lists in self._wanted().items():
+            absent, error = [c for c in lists if c in missing], self.store.note("error:" + host)
+            if absent and (len(absent) < len(lists) or not error):
+                said.append(f"Not read: {', '.join(map(self._list_name, absent))}. What you keep from there stays")
+            elif error:
+                said.append(error)
+        return "; ".join(said)
+
+    def _list_name(self, slug):
+        known = self.store.one("SELECT title FROM catalog WHERE slug=?", slug)
+        return self.conf.names.get(slug) or (known and known["title"]) or (title(slug) if slug.startswith(PREFIX) else slug)
 
     def is_fresh(self, ts, now):
         return ts is not None and now - ts <= self.max_age()
@@ -369,8 +387,8 @@ class Brain:
                 self.store.set_note("begun", "yes")
                 return "Started"
             if action == "approve":
-                ok = sum(self.store.write("UPDATE choices SET state='approved', since=? WHERE hash=? AND state='proposed'",
-                                          now, h) for h in hash_.split())
+                ok = self.store.write_each("UPDATE choices SET state='approved', since=? WHERE hash=? AND state='proposed'",
+                                           [(now, h) for h in hash_.split()])
                 if not ok:
                     return NOT_FOUND
                 return "Approved" if self.engine_ready() else "Approved: it starts when downloads are on"
@@ -380,8 +398,8 @@ class Brain:
                 self.propose(now)
                 return "Rejected" if ok else NOT_FOUND
             if action == "undo":
-                ok = sum(self.store.write("DELETE FROM choices WHERE hash=? AND state IN ('approved','rejected')", h)
-                         for h in hash_.split())
+                ok = self.store.write_each("DELETE FROM choices WHERE hash=? AND state IN ('approved','rejected')",
+                                           [(h,) for h in hash_.split()])
                 self.propose(now)
                 return "Undone" if ok else NOT_FOUND
             if action == "release":
@@ -478,7 +496,8 @@ class Brain:
                                      + [s["hash"] for s in kept if s["hash"] in links and s["verifying"]])
                     self.engine.limits(self.conf.upload_kbs(time.localtime(now).tm_hour), self.conf.max_peers,
                                        self.sources.preferences()["download"])
-                    self._update_kept(now, 0 if low_space or self.is_paused() else elapsed)
+                    # Without internet nothing advances: that is not a reason to give up.
+                    self._update_kept(now, 0 if low_space or self.is_paused() or not self.fresh_data(now) else elapsed)
                     # Stopping it interrupts the verification: that one does not count and is done again.
                     self.store.write("UPDATE choices SET verifying=NULL WHERE verifying AND (paused OR ?)", int(fault or self.is_paused()))
                     if not (fault or self.is_paused()):
@@ -745,9 +764,11 @@ class Brain:
                 self.store.write("UPDATE choices SET asks_release=0 WHERE hash=?", s["hash"])
 
     def _release(self, s, now, state, on_its_own=True):
-        changes = self.store.one("SELECT COUNT(*) n FROM choices WHERE state IN ('released','given_up') AND ended>?",
-                                 now - DAY)["n"]
-        if changes or not self.engine_ready():
+        """One complete archive a day. Those never completed are nobody's copy: they can all go together."""
+        if s["completed"] and self.store.one("SELECT COUNT(*) n FROM choices WHERE state IN ('released','given_up') AND completed AND ended>?",
+                                             now - DAY)["n"]:
+            return False
+        if not self.engine_ready():
             return False
         if on_its_own and s["completed"]:
             others = self.confirmed_copies(s, now)

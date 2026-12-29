@@ -47,6 +47,11 @@ class Store:
         with self.db:
             return self.db.execute(sql, a).rowcount
 
+    def write_each(self, sql, rows):
+        """The same change for many, in one go: with 2000 archives one write each would keep the page waiting."""
+        with self.db:
+            return self.db.executemany(sql, rows).rowcount
+
     def note(self, key, default=None):
         r = self.one("SELECT value FROM notes WHERE key=?", key)
         return r["value"] if r else default
