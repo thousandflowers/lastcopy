@@ -2,6 +2,7 @@
 import base64
 import http.client
 import json
+import logging
 import os
 import re
 import socket
@@ -17,6 +18,9 @@ from config import VERSION
 SOCKET = "/run/lastcopy-download/rpc.sock"
 MAX_TORRENT = 50_000_000  # bytes of the .torrent file
 STEP, TRIES = 0.25, 8  # the program answers first and deletes later
+
+
+log = logging.getLogger("lastcopy")
 
 
 class EngineError(Exception):
@@ -41,6 +45,9 @@ class NoVPN:
         return {}
 
     def stop(self, download, everything, stopped=(), leave=()):
+        pass
+
+    def wake(self):
         pass
 
     def limits(self, upload_kbs, peer, download_kbs=0):
@@ -278,6 +285,18 @@ class Transmission:
             self._ask("torrent-stop", ids=stopped)
         if to_start:
             self._ask("torrent-start", ids=to_start)
+
+    def wake(self):
+        """Announces again the active torrents that no tracker was ever told about, and that are not waiting to.
+        Transmission 4.1 beta can leave many like that after a start: they look fine, but nobody can find them."""
+        def each(x):  # a tracker becomes True if it was told, or is about to be
+            return bool(x["hasAnnounced"] or x["announceState"] or x["nextAnnounceTime"]) if "hasAnnounced" in x else x
+        active = {t["hashString"] for t in self._torrents() if t["status"] in (4, 6)}
+        silent = [t["hashString"] for t in self._ask("torrent-get", each, fields=["hashString", "trackerStats"])["torrents"]
+                  if t["hashString"] in active and t["trackerStats"] and not any(t["trackerStats"])]
+        if silent:
+            log.warning("%d torrents were never announced: announcing them now", len(silent))
+            self._ask("torrent-reannounce", ids=silent)
 
     def sign(self, hash_):
         """Adds the tracker with the user's account. True done, False it is not there, None no account connected."""

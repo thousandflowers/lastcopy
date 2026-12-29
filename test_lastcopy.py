@@ -104,6 +104,9 @@ class FakeEngine:
     def stop(self, download, everything, stopped=(), leave=()):
         self.stopped, self.by_hand, self.left = (download, everything), list(stopped), list(leave)
 
+    def wake(self):
+        self.woken = getattr(self, "woken", 0) + 1
+
     def hold(self, h):
         self.held = h
 
@@ -1002,6 +1005,18 @@ class RealTransmission(unittest.TestCase):
         self.torrent = [t("fetch", 5, 0), t("shares", 0, 6)]
         self.m.stop(download=False, everything=False)
         self.assertEqual(self.asked[-1], ("torrent-start", {"ids": ["fetch"]}))
+
+    def test_announces_what_no_tracker_was_told_about(self):
+        def t(h, status, *told):
+            return {"hashString": h, "status": status, "trackerStats": [{"hasAnnounced": a, "announceState": s, "nextAnnounceTime": n} for a, s, n in told]}
+        never = (False, 0, 0)
+        self.torrent = [t("silent", 6, never, never), t("told", 6, never, (True, 1, 9)), t("queued", 6, (False, 2, 0)),
+                        t("stopped", 0, never), t("no trackers", 6)]
+        self.m.wake()
+        self.assertEqual(self.asked[-1], ("torrent-reannounce", {"ids": ["silent"]}))
+        self.torrent = self.torrent[1:]
+        self.m.wake()
+        self.assertEqual(self.asked[-1][0], "torrent-get")
 
     def test_signs(self):
         self.assertIsNone(self.m.sign("a"))

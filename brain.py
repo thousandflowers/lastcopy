@@ -504,6 +504,8 @@ class Brain:
                                      stopped=[s["hash"] for s in kept if s["paused"] or s["hash"] in absent or (s["hash"] in links and s["missing"]) or s["hash"] in not_whole],
                                      leave=[h for h, j in self.jobs().items() if j["step"] in ("files", "check")]
                                      + [s["hash"] for s in kept if s["hash"] in links and s["verifying"]])
+                    if not (fault or self.is_paused()):
+                        self.engine.wake()
                     self.engine.limits(self.conf.upload_kbs(time.localtime(now).tm_hour), self.conf.max_peers,
                                        self.sources.preferences()["download"])
                     # Without internet nothing advances: that is not a reason to give up.
