@@ -1823,6 +1823,17 @@ class Dodo(unittest.TestCase):
         self.assertTrue(same and unknown)  # the missing pieces are drawn too, as a shadow
         self.assertEqual(new, whole - count[3])
 
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_it_fills_from_the_eye_and_hops_three_different_times(self):
+        js = ("const { PIECES, hop, HOPPING } = require('./dodo.js'); const at = Array.from({ length: 1000 }, (_, i) => hop(i / 1000 * HOPPING));"
+              "const tops = at.filter((h, i) => h.air && !at[i - 1].air).map((h, i) => { let n = at.indexOf(h), top = 0; while (at[n].air) top = Math.max(top, at[n++].high); return top.toFixed(2); });"
+              "console.log(JSON.stringify([PIECES[0].y < 4, PIECES.at(-1).y > 5, tops, hop(0), hop(HOPPING), hop(99)]))")
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True, cwd=HERE)
+        head_first, body_last, tops, *still = json.loads(r.stdout)
+        self.assertTrue(head_first and body_last)
+        self.assertEqual(tops, ["1.20", "1.75", "0.85"])
+        self.assertEqual(still, [{"high": 0, "tall": 1, "air": False}] * 3)
+
 
 class Translations(Base):
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
