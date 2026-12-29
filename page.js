@@ -474,13 +474,46 @@ const ROWS = [5, 10, 25, 50, 100], FIRST_ROWS = { leaving: 0, over: 0, safe: 0, 
 const extra = { list: 0, fresh: 0, queue: 0 };
 let rowsMax = 10;
 try { rowsMax = ROWS.find(n => n === +localStorage.getItem('rows')) ?? rowsMax; } catch { /* storage is off: the starting value stays */ }
+/* Search and filters on your archives, when they are more than a glance. A filter with nothing inside does not appear. */
+const FEW = 10, finder = { search: '', kind: '' };
+const KINDS = [['release', T`To let go`, t => ['safe', 'over', 'leaving'].includes(t.state)], ['queue', T`In the queue`, inQueue],
+  ['trouble', T`With problems`, t => t.lost || t.damaged && t.missing > 0 || t.link && t.missing > 0]];
+const finding = () => !!(finder.search.trim() || finder.kind);
+function findable(v) {
+  const words = fold(finder.search).split(/\s+/).filter(Boolean);
+  return v.filter(t => words.every(w => fold([t.name, t.file, tr(t.collection), t.source].join(' ')).includes(w)));
+}
+const chosen = v => findable(v).filter(KINDS.find(([id]) => id === finder.kind)?.[2] ?? (() => true));
+/* The numbers next to the filters follow the search, like those of the topics. */
+function drawFinder(v) {
+  const named = findable(v), kinds = KINDS.map(([id, name, is]) => [id, name, named.filter(is).length]).filter(([id, , n]) => n || id === finder.kind);
+  const found = chosen(v);
+  $('#finder').hidden = isFirst() || (v.length <= FEW && !finding());
+  const e = $('#kinds'), focused = e.contains(D.activeElement) ? D.activeElement.dataset.kind : null;
+  setText(e, kinds.length ? [['', T`All archives`, named.length], ...kinds].map(([id, name, n]) => `<button data-kind="${id}" aria-pressed="${finder.kind === id}">${name}<span>${n}</span></button>`).join('') : '');
+  if (focused !== null) e.querySelector(`[data-kind="${focused}"]`)?.focus();
+  e.hidden = !kinds.length;
+  const typed = finder.search.trim();  // a filter alone already has its number
+  $('#lfound').hidden = !typed;
+  setText($('#lfound'), typed ? `${found.length ? `${pl(found.length, 'archive found', 'archives found')}, ${G(sum(found))}` : T`No archive of yours matches`}<button class="bq" data-lclear>${T`Clear filters`}</button>` : '');
+  return found;
+}
+/* Whoever looks for something wants to see it: the queue opens if it is there. */
+function applyFinder(changes) {
+  Object.assign(finder, changes); Object.assign(extra, { list: 0, fresh: 0, queue: 0 });
+  if (finding() && findable(entries()).some(inQueue)) queueBox.open = true;
+  draw();
+}
+/* A row asked for from elsewhere is never hidden by a filter. */
+function bring(id) { if (finding() && !chosen(entries()).some(t => t.id === id)) clearFinder(); }
+function clearFinder() { $('#lq').value = ''; Object.assign(finder, { search: '', kind: '' }); }
 /* The first n rows: those that need an answer come before the others, then the downloads. The open one is always there. */
 function shorten(v, n, open) {
   const order = t => FIRST_ROWS[t.state] ?? 2;
   return [...v].sort((a, b) => order(a) - order(b)).filter((t, i) => i < n || t.id === open);
 }
 function drawList(v) {
-  const first = isFirst(), all = Object.fromEntries(Object.entries(LISTS).map(([k, is]) => [k, v.filter(is)]));
+  const first = isFirst(), found = drawFinder(v), all = Object.fromEntries(Object.entries(LISTS).map(([k, is]) => [k, found.filter(is)]));
   const shown = Object.fromEntries(Object.entries(all).map(([k, l]) => [k, k === 'queue' && !queueBox.open ? [] : shorten(l, first ? PEEK : rowsMax + extra[k], st.sel)]));
   const alive = new Set(Object.values(shown).flat().map(t => t.id));
   animateMoves(() => {
@@ -493,7 +526,7 @@ function drawList(v) {
     }
     $('#freshName').hidden = first || !all.fresh.length || !all.list.length;
     queueBox.hidden = !all.queue.length;
-    $('.heading').hidden = first || (v.length > 0 && all.queue.length === v.length);
+    $('.heading').hidden = first || (v.length > 0 && all.queue.length === found.length);
     $('#actsHead').textContent = all.fresh.length ? T`Your choice` : T`Status`;
     $('#queueCount').textContent = `${pl(all.queue.length, 'archive', 'archives')}, ${G(sum(all.queue))}`;
     $('#queueWhy').textContent = queueText(all.queue);
@@ -685,6 +718,7 @@ function changeSource(id, changes, data) {
 }
 D.addEventListener('input', e => {
   if (e.target.id === 'fq') applyFilter({ search: e.target.value });
+  if (e.target.id === 'lq') applyFinder({ search: e.target.value });
 });
 D.addEventListener('change', e => {
   const { p, fpriority, fname } = e.target.dataset, v = e.target.value;
@@ -719,6 +753,8 @@ function sourceClick(d) {
   else if ('fall' in d) Object.assign(filterState, { all: !!d.fall, count: 12 });
   else if ('topicbar' in d) applyFilter({ topic: filterState.topic === d.topicbar ? '' : d.topicbar });
   else if ('fclear' in d) { $('#fq').value = ''; Object.assign(filterState, { search: '', topic: '', site: '', rare: false, count: 12 }); $('#fq').focus(); }
+  else if ('kind' in d) { applyFinder({ kind: finder.kind === d.kind ? '' : d.kind }); return true; }
+  else if ('lclear' in d) { clearFinder(); draw(); $('#lq').focus(); return true; }
   else if ('fmore' in d) filterState.count += 24;
   else if ('prefreset' in d) send({ action: 'reset_preferences' }, say);
   else if (d.source) { const enabled = !F.find(f => f.id === d.source).enabled; changeSource(d.source, { enabled }, { action: 'source', enabled: enabled ? 'yes' : 'no' }); }
@@ -892,7 +928,7 @@ D.addEventListener('click', e => {
   else if ('next' in d) {
     if (S.engine?.kind === 'none') { openEngine(); return; }
     const m = nextMove();
-    if (m?.open) { st.sel = m.open; queueBox.open ||= entries().some(t => t.id === m.open && inQueue(t)); } else if (m?.tot) { st.tot = m.tot; st.max = m.max; }
+    if (m?.open) { bring(m.open); st.sel = m.open; queueBox.open ||= entries().some(t => t.id === m.open && inQueue(t)); } else if (m?.tot) { st.tot = m.tot; st.max = m.max; }
     draw();
     if (m?.open) rowsById.get(m.open)?.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
     return;
@@ -910,6 +946,7 @@ D.addEventListener('click', e => {
     const id = d.go || d.s;
     if (inside.get(id) && !inside.get(id).files) inside.delete(id);  // opening it again asks again
     st.conf = null; st.sel = st.sel === id && !d.s ? null : id;
+    if (d.s) bring(id);
     if (d.s && entries().some(t => t.id === id && inQueue(t))) queueBox.open = true;
     draw();
     if (d.s) rowsById.get(id)?.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
