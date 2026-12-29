@@ -572,6 +572,7 @@ async function loadSources() {
     A = await a.json(); F = prepare((await f.json()).map(translated));
     setText($('#fsite'), `<option value="">${T`All sites`}</option>` + [...new Set(F.map(x => x.site))].sort().map(x => `<option>${esc(x)}</option>`).join(''));
     drawSources();
+    if (S) draw();  // the summary uses the names of the topics
   } catch { /* refresh() reports it if Lastcopy is off */ }
 }
 const RULES = [
