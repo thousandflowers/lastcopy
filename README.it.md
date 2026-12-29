@@ -98,12 +98,17 @@ Per leggere la password della pagina:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa vuoi salvare:
+Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede come scegliere: uno di questi cinque modi. Sceglie sempre tra archivi con poche copie rimaste, e a ogni persona ne toccano di diversi:
 
-- **Quello che sta per sparire:** Lastcopy parte da 22 fonti scelte tra clima, scienza, storia e dati pubblici.
-- **Solo certi argomenti:** usa solo le fonti sugli argomenti che scegli, e aggiunge quelle nuove quando compaiono. Le fonti segnate come sensibili non si accendono mai da sole, e da LinuxTracker ne prende al massimo 40, per non sovraccaricare il sito.
+- **Misto** (di partenza): uno alla volta da ognuno dei tre successivi.
+- **Difficili da rifare:** archivi scelti a mano, ognuno con il perché, chi l'ha scelto e lo studio, se c'è. [Puoi proporne uno](CONTRIBUTING.md).
+- **Utili alla ricerca:** molti studi li citano, ma restano poche copie. Con il link allo studio.
+- **Più rari:** i più vicini all'ultima copia.
+- **Argomenti di interesse:** solo gli argomenti che spunti, prima i più rari.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/first-dark.png"><img src="images/it/first.png" alt="La prima schermata: quello che sta per sparire, o solo certi argomenti"></picture>
+Parte da 22 fonti scelte tra clima, scienza, storia e dati pubblici. Se scegli **Argomenti di interesse**, usa solo le fonti sugli argomenti che scegli, e aggiunge quelle nuove quando compaiono. Le fonti segnate come sensibili non si accendono mai da sole, e da LinuxTracker ne prende al massimo 40, per non sovraccaricare il sito.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/first-dark.png"><img src="images/it/first.png" alt="La prima schermata: quattro modi di scegliere, oppure gli argomenti che ti interessano"></picture>
 
 Scegli quanto spazio dare e premi **Avvia**. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
 
@@ -174,10 +179,13 @@ Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
 Si sceglie dalla pagina, anche fonte per fonte:
 
-- **Più rari** (di partenza): prima i torrent con una sola copia. Tra questi si tira a sorte, e chi ha più persone in attesa esce più spesso.
+- **Misto** (di partenza): a turno un archivio scelto a mano, uno utile alla ricerca e uno raro. Anche da dove si comincia è sorteggiato.
+- **Difficili da rifare**: prima gli archivi scelti a mano, poi i più rari.
+- **Più rari**: prima i torrent con una sola copia. Tra questi si tira a sorte, e chi ha più persone in attesa esce più spesso.
 - **Più richiesti:** più spesso chi ha più persone in attesa, anche se ha due o tre copie.
 - **Prima i più piccoli:** per tenere più archivi possibile nello spazio che hai.
 - **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.
+- **Utili alla ricerca:** prima i dati la cui pubblicazione è più citata da altre ricerche, poi i più rari. Il numero si conosce per pochi archivi: solo quelli che sulla pagina indicano una pubblicazione.
 
 Ogni Lastcopy ha il suo sorteggio, così tanti Lastcopy salvano archivi diversi.
 
@@ -299,6 +307,7 @@ Se segnali un problema, scrivi la versione: `journalctl -u lastcopy | grep "Last
 - La pagina risponde solo alla rete di casa. Guardare è libero, ma ogni modifica chiede la password, e così i percorsi dei tuoi file e l'indirizzo del tuo programma torrent.
 - La pagina usa HTTP, non HTTPS: non esporla su internet.
 - I due servizi possono scrivere solo nella cartella `lastcopy` del disco. I dischi USB che Lastcopy monta da solo sono in sola lettura per tutti.
+- Una volta al giorno legge da GitHub liste più nuove: fonti consigliate, argomenti e citazioni. Non manda niente su di te, e si può [spegnere](docs/it/configuration.md).
 - Password e chiavi stanno solo in `/etc/lastcopy/secrets.conf`, fuori dalla repo.
 
 ## Disinstallazione

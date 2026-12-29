@@ -30,12 +30,14 @@ import topics
 import account
 import backup
 import contents
+import count_citations
 import lastcopy
 import mine
 import disk
 import prepare
 import sciop
 import sites
+import sources
 import state
 import tracker
 from topics import TOPICS
@@ -51,7 +53,7 @@ from engine import EngineError, NoVPN, Transmission, personal_announce, fetch_to
 from web import FILES, create_server
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONF = read_conf(f"{HERE}/lastcopy.conf")
+CONF = replace(read_conf(f"{HERE}/lastcopy.conf"), updates=False)  # the lists that renew themselves are tried in test_lists
 COLL = "chronicling-america"
 T0 = 1_800_000_000
 
@@ -104,6 +106,9 @@ class FakeEngine:
     def stop(self, download, everything, stopped=(), leave=()):
         self.stopped, self.by_hand, self.left = (download, everything), list(stopped), list(leave)
 
+    def wake(self):
+        self.woken = getattr(self, "woken", 0) + 1
+
     def hold(self, h):
         self.held = h
 
@@ -143,6 +148,7 @@ class Base(unittest.TestCase):
 
     def new(self, engine, conf=CONF):
         a = Store(":memory:")
+        a.set_note("first_priority", "rare")  # the exact order is easier to check than a mix
         brain = Brain(a, engine, lambda t: self.alerts.append(t) or True, lambda: (self.free, 1000 * GB), conf)
 
         def close():
@@ -1012,13 +1018,26 @@ class RealTransmission(unittest.TestCase):
         self.m.stop(download=False, everything=False)
         self.assertEqual(self.asked[-1], ("torrent-start", {"ids": ["fetch"]}))
 
+    def test_announces_what_no_tracker_was_told_about(self):
+        def t(h, status, *told):
+            return {"hashString": h, "status": status, "trackerStats": [{"hasAnnounced": a, "announceState": s, "nextAnnounceTime": n} for a, s, n in told]}
+        never = (False, 0, 0)
+        self.torrent = [t("silent", 6, never, never), t("told", 6, never, (True, 1, 9)), t("queued", 6, (False, 2, 0)),
+                        t("stopped", 0, never), t("no trackers", 6)]
+        self.m.wake()
+        self.assertEqual(self.asked[-1], ("torrent-reannounce", {"ids": ["silent"]}))
+        self.torrent = self.torrent[1:]
+        self.m.wake()
+        self.assertEqual(self.asked[-1][0], "torrent-get")
+
     def test_signs(self):
         self.assertIsNone(self.m.sign("a"))
         base, url = "https://at.example/announce.php", "https://at.example/announce.php?passkey=" + "k" * 32
         self.torrent = [{"trackerList": f"udp://one/announce\n\n{base}\nudp://two/announce\n"}]
         self.m.announce = lambda h: url
         self.assertTrue(self.m.sign("a"))
-        method, data = self.asked[-1]
+        self.assertEqual(self.asked[-1], ("torrent-reannounce", {"ids": ["a"]}))  # without it, nobody finds the archive any more
+        method, data = self.asked[-2]
         self.assertEqual((method, data["ids"]), ("torrent-set", ["a"]))
         self.assertEqual(data["trackerList"].split(), ["udp://one/announce", "udp://two/announce", url])
         self.m.announce = lambda h: None
@@ -1217,6 +1236,68 @@ class SourcesAndModes(Base):
         for wrong in ({"priority": "x"}, {"seed": ""}, {"goal": "0"}, {"goal": "nan"}, {"goal": "101"}, {"automatic": "1"}):
             self.assertRaises(ConfigError, self.change, "preferences", **wrong)
 
+    def test_most_cited_first_then_the_rarest(self):
+        known = {"some": [40, "10.1/a"], "many": [900, "10.1/b"]}
+        with unittest.mock.patch.dict("sources.CITATIONS", known, clear=True):
+            self.change("preferences", priority="cited")
+            now = self.ready_with(up("one copy", 1, 9), up("some", 3, 8), up("many", 3, 9), up("two copies", 2, 1))
+            self.assertEqual(self.chosen(), ["many", "some", "one copy", "two copies"])  # not known is not zero: the usual order
+            shown = {t["id"]: t["cited"] for t in state.build(self.brain, now)["suggested"]}
+        self.assertEqual(shown, {"many": known["many"], "some": known["some"], "one copy": None, "two copies": None})
+
+    def test_chosen_by_hand_only_when_asked_and_only_those(self):
+        why = ["Rare", "Raro", "x", "y"]
+        hand = {"heart": {"from": "academic/med", "topics": ["health"], "by": "Ann", "paper": "10.1/a", "why": why}, "fish": {"from": "academic/sea", "topics": ["climate"], "by": "Bo", "why": why}}
+        lists = ("sciop", "academic/med", "academic/sea")
+        uploads = [up("one copy", 1), up("heart", 3, collection="academic/med"), up("other", 1, collection="academic/med"), up("fish", 2, collection="academic/sea")]
+        with unittest.mock.patch.dict("sources.CURATED", hand, clear=True):
+            for i in range(5):
+                self.brain.reading_done(now := T0 + i * 6 * HOUR, uploads, [], lists)
+            self.assertEqual(self.chosen(), ["one copy"])
+            self.assertNotIn("academic/med", [c for x in self.brain._wanted().values() for c in x])
+            self.change("preferences", priority="hard")
+            self.assertEqual(set(self.chosen()[:2]), {"heart", "fish"})
+            self.assertEqual(self.chosen()[2:], ["one copy"])  # "other" is in the same list, but nobody chose it
+            self.assertIn("academic/med", [c for x in self.brain._wanted().values() for c in x])
+            shown = {t["id"]: t["curated"] for t in state.build(self.brain, now)["suggested"]}
+            self.assertEqual(shown, {"heart": {"by": "Ann", "paper": "10.1/a", "why": why}, "fish": {"by": "Bo", "why": why}, "one copy": None})
+            self.change("topics", id="health")
+            self.assertEqual(self.chosen(), ["heart"])
+            self.brain.defaults = replace(self.brain.defaults, blocked=frozenset({"academic/med"}))
+            self.brain.propose(now)
+            self.assertEqual(self.chosen(), [])
+
+    def test_a_new_installation_starts_with_a_mix_and_an_old_one_stays_as_it_was(self):
+        new, old = Store(":memory:"), Store(":memory:")
+        old.save_reading(T0, [up("a", 1)], [], ("sciop",))
+        for a in (new, old):
+            self.addCleanup(a.db.close)
+        self.assertEqual(sources.Sources(new).preferences()["priority"], "mix")
+        self.assertEqual(sources.Sources(old).preferences()["priority"], "rare")
+        new.save_reading(T0, [up("a", 1)], [], ("sciop",))
+        self.assertEqual(sources.Sources(new).preferences()["priority"], "mix")  # after a restart
+
+    def test_changing_topics_keeps_what_was_chosen_by_hand(self):
+        self.catalog("academic/climate-data", "Climate data")
+        self.catalog("academic/chess", "Chess games")
+        self.catalog("academic/mine", "Something else")
+        self.change("source", id="academic/mine", enabled="yes")
+        self.change("topics", id="climate")
+        self.assertEqual(self.brain.conf.approved, {"academic/climate-data", "academic/mine"})
+        self.change("topics", id="games")
+        self.assertEqual(self.brain.conf.approved, {"academic/chess", "academic/mine"})
+        self.change("topics", id="")
+        self.assertIn("academic/mine", self.brain.conf.approved)
+        self.assertNotIn("academic/chess", self.brain.conf.approved)
+
+    def test_only_sure_publications_are_counted(self):
+        h, luna = "0" * 40, "e2a65577c143cea0cec9319a46dd4c85a90e9643"
+        datasets = [(h, "Data", "See https://doi.org/10.1000/ABC.1. Preprint arXiv:1234.56789"),
+                    ("1" * 40, "Review", "10.1000/a 10.1000/b 10.1000/c"),  # a list of other people's work
+                    ("2" * 40, "No code", "nothing"), (luna, "LUNA16-subset1", "")]
+        times = {"10.1000/abc.1": 7, "10.48550/arxiv.1234.56789": 9, "10.1000/a": 50, "10.1016/j.media.2017.06.015": 3}
+        self.assertEqual(count_citations.match(datasets, times), {h: [9, "10.48550/arxiv.1234.56789"], luna: [3, "10.1016/j.media.2017.06.015"]})
+
     def test_efficient_weighs_the_space(self):
         self.change("preferences", priority="efficient")
         # Same copies: the size decides. A single copy is worth twice as much as two. Below 1 GB the size no longer counts.
@@ -1254,6 +1335,16 @@ class SourcesAndModes(Base):
         self.assertIn(COLL, self.brain.conf.approved)
         self.assertNotIn("academic/climate-data", self.brain.conf.approved)
         self.assertRaises(ConfigError, self.change, "topics", id="invented")
+
+    def test_sources_one_by_one_start_all_off(self):
+        self.change("topics", id="hand")
+        self.assertEqual(self.brain.conf.approved, frozenset())
+        self.assertEqual(self.brain.sources.curated(frozenset()), frozenset())  # not even those of the archives chosen by hand
+        self.brain.sources._change(COLL, "enabled", 1)
+        self.assertEqual(self.brain.conf.approved, {COLL})
+        self.assertRaises(ConfigError, self.change, "topics", id="hand climate")
+        self.change("topics", id="")
+        self.assertGreater(len(self.brain.conf.approved), 0)
 
     def test_topics_chosen_before_the_catalog_and_changes_by_hand(self):
         self.change("topics", id="climate")
@@ -2019,6 +2110,24 @@ class ByChance(Base):
         self.assertEqual(a.chance("x"), reborn.chance("x"))
         self.assertTrue(all(0 <= a.chance(i) < 1 for i in range(1000)))
 
+    def test_a_mix_differs_in_every_installation(self):
+        hand = {f"h{i}": {"from": "academic/x", "topics": ["health"], "by": "Ann", "why": ["a"]} for i in range(10)}
+        cited = {f"c{i}": [100, "10.1/a"] for i in range(10)}
+        tick = [up(k, 3, 1, collection="academic/x") for k in hand] + [up(k, 3, 1) for k in cited] + [up(f"r{i}", 1, 1) for i in range(10)]
+        with unittest.mock.patch.dict("sources.CURATED", hand, clear=True), unittest.mock.patch.dict("sources.CITATIONS", cited, clear=True):
+            starts, taken = set(), set()
+            for brain in self.several(20):
+                brain.sources.save_preferences({"priority": "mix"})
+                for i in range(5):
+                    brain.reading_done(T0 + i * 6 * HOUR, tick, [], ("sciop", "academic/x"))
+                first = [s["hash"] for s in sorted(brain.store.choices("proposed"), key=lambda s: s["position"])]
+                self.assertEqual(len(first), len(set(first)))
+                self.assertEqual({h[0] for h in first[:3]}, {"h", "c", "r"}, first)  # a little of each
+                starts.add(first[0][0])
+                taken.add(frozenset(first[:6]))
+        self.assertEqual(len(starts), 3)
+        self.assertGreater(len(taken), 15)
+
     def test_they_choose_different_archives_but_single_copies_first(self):
         tick = [up(f"u{i}", 1, 40, waiting=i % 5) for i in range(20)] + [up(f"d{i}", 2, 1, waiting=90) for i in range(5)]
         taken = []
@@ -2437,7 +2546,7 @@ class Installation(unittest.TestCase):
         before = self.read("lastcopy.conf")
         prepare.complete(self.conf, lambda: self.fail("it is already complete"))
         self.assertEqual(self.read("lastcopy.conf"), before)
-        self.assertEqual(read_conf(self.conf), CONF)
+        self.assertEqual(read_conf(self.conf), replace(CONF, updates=True))
 
     def test_an_old_config_receives_home_and_keeps_the_rest(self):
         oldest = "# mine\n[collections]\napprovate =\n    one\n    # note\n[space]\nmax_total = 7\n"

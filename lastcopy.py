@@ -14,6 +14,7 @@ from functools import partial
 import academic
 import backup
 import disk as health
+import lists
 import sciop
 import sites
 import state
@@ -121,6 +122,7 @@ def run_once(brain):
     brain.send_alerts()
     brain.check_port(time.time())
     brain.sources.update_catalog(time.time())
+    lists.update(brain, DATA, time.time())
     with brain.lock:
         brain.sources.follow_topics(brain.conf)
 
@@ -130,6 +132,7 @@ def serve():
     secrets = read_secrets(f"{CONF}/secrets.conf")
     key = secrets["academic"]
     fetch, announce = partial(fetch_torrent, cookie=key), partial(personal_announce, cookie=key) if key else None
+    lists.load(DATA)
     connection = Connection(CONF, DATA, home.folder, Transmission(SOCKET, home.folder, fetch=fetch, announce=announce, vpn=home.vpn), fetch, announce)
     brain = Brain(Store(f"{DATA}/lastcopy.db"), connection.engine(), ntfy(secrets["ntfy_channel"]), partial(space, home.disk),
                   read_conf(f"{CONF}/lastcopy.conf"), disk_errors=partial(health.errors, home.disk),

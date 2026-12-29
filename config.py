@@ -5,7 +5,7 @@ import os
 import re
 from dataclasses import dataclass
 
-VERSION = "0.7.2"  # the same as the tag and CHANGELOG.md
+VERSION = "0.8.0"  # the same as the tag and CHANGELOG.md
 GB = 10**9
 MIN_FREE_GB = 10  # GB: below this, the disk risks filling up
 
@@ -50,6 +50,7 @@ class Conf:
     automatic: bool
     paused: bool
     names: dict
+    updates: bool = True  # the lists are renewed from GitHub
 
     def night(self, hour):
         start, end = self.night_from, self.night_to  # the night can cross midnight, for example from 23 to 6
@@ -108,6 +109,9 @@ def read_conf(path):
         paused = c["mode"]["paused"].strip().lower()
         if paused not in ("yes", "no"):
             raise ValueError("paused must be yes or no")
+        updates = c["collections"].get("updates", "yes").strip().lower()
+        if updates not in ("yes", "no"):
+            raise ValueError("updates must be yes or no")
         numbers = {k: c["space"].getfloat(k) for k in ("max_total", "max_per_torrent", "min_free")}
         schedule = {k: c["schedule"].getint(k) for k in
                     ("upload_day", "upload_night", "night_from", "night_to", "max_peers")}
@@ -115,7 +119,7 @@ def read_conf(path):
             if v is None or not 0 <= v < 1e6:
                 raise ValueError(f"{k} is missing or not valid")
         return Conf(approved=frozenset(set(c["collections"]["approved"].split()) - blocked),
-                    blocked=frozenset(blocked),
+                    blocked=frozenset(blocked), updates=updates == "yes",
                     automatic=mode == "automatic", paused=paused != "no",
                     names=dict(c["names"]) if c.has_section("names") else {},
                     **{k: int(v * GB) for k, v in numbers.items()}, **schedule)

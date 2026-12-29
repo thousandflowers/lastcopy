@@ -129,6 +129,6 @@ $('#mine').addEventListener('click', e => {
   else if (d.minedone) command('mine_dismiss', { id: d.minedone }, () => {});
   else if (d.minesend) command('mine_start', { id: d.minesend }, () => sendFiles(d.minesend));
 });
-setInterval(() => { if (!D.hidden && (M?.search && !M.search.done || M?.jobs.some(j => j.step === 'files' || j.step === 'check'))) loadMine(); }, 3000);
+setInterval(() => { if (!D.hidden && (M?.search && !M.search.done || M?.jobs?.some(j => j.step === 'files' || j.step === 'check'))) loadMine(); }, 3000);
 setInterval(() => { if (!D.hidden) loadMine(); }, 30000);  // a disk just connected
 loadMine();

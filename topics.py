@@ -8,6 +8,13 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "topics.json"
     TOPICS = json.load(f)
 
 
+def renew(newer):
+    """Newer words for the topics this version knows. An unknown topic is skipped: the page could not translate its name."""
+    words = {t["id"]: t["words"] for t in newer if t["id"] in RULES}
+    RULES.update({k: _rule(w) for k, w in words.items()})
+    of.cache_clear()
+
+
 def _rule(words):
     """'climat*' matches every word that starts that way. A hyphen also stands for a space."""
     pieces = [re.escape(p.rstrip("*")).replace(r"\-", "[ -]") + (r"\w*" if p.endswith("*") else "") for p in words.split()]
