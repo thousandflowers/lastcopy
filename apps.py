@@ -10,14 +10,15 @@ import secrets
 import shutil
 import time
 import urllib.parse
+from contextlib import suppress
 
 import sites
-from engine import EngineError, Transmission, check_chosen, fetch_torrent, to_change
+from engine import STEP, TRIES, EngineError, Transmission, check_chosen, fetch_torrent, to_change
 
 TIMEOUT = 10
 REST = 30          # after no answer it is not asked again for a while: the page must not wait for it every time
 WRONG_KEY = 3600   # qBittorrent locks an address out after 5 wrong passwords
-APPEARS, STEP, TRIES = 5, 0.25, 8  # a torrent just added to qBittorrent takes a moment to be in the list
+APPEARS = 5        # a torrent just added to qBittorrent takes a moment to be in the list
 
 
 class App:
@@ -53,11 +54,25 @@ class App:
             c.close()
 
     def _open_folder(self, hash_):
-        """A folder already there belongs to Lastcopy: without this the app could not write in it."""
+        """What is already there belongs to Lastcopy: without this the app could not write in it, or repair a damaged copy.
+        Links are never followed: the user's files keep their permissions."""
+        with suppress(FileNotFoundError):  # usually the app makes it
+            for _, _, files, folder in os.fwalk(os.path.join(self.own_folder, hash_)):
+                for name in (".", *files):
+                    with suppress(OSError):  # a link, or made by the app itself
+                        f = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+                        try:
+                            os.fchmod(f, 0o1777 if name == "." else 0o666)
+                        finally:
+                            os.close(f)
+
+    def _its_files(self, hash_):
+        """Not if Lastcopy made the folder (copies, and links to the user's files): the app may not be able to, and would keep
+        the torrent with an error. _clean does it."""
         try:
-            os.chmod(os.path.join(self.own_folder, hash_), 0o1777)
+            return os.stat(os.path.join(self.own_folder, hash_)).st_uid != os.getuid()
         except OSError:
-            pass  # not there, or made by the app itself
+            return True
 
     def _clean(self, hash_):
         """The files made by Lastcopy (copies and links): the app may not have the permission to delete them. Links are not followed."""
@@ -93,11 +108,6 @@ class UserTransmission(App, Transmission):
     def _torrents(self):
         return [t for t in super()._torrents() if self._is_ours(t)]
 
-    def state(self):
-        """After an error on the files (3) it still says 0 bytes are missing, even if it could not write any."""
-        broken = {t["hashString"] for t in self._torrents() if t.get("error") == 3}
-        return {h: {**t, "missing": t["total"]} if h in broken else t for h, t in super().state().items()}
-
     def _theirs(self, hash_):
         """True if the user has this torrent on their own account: it must not be touched."""
         return any(not self._is_ours(t) for t in self._ask("torrent-get", ids=[hash_], fields=["hashString", "downloadDir"])["torrents"])
@@ -124,7 +134,6 @@ class UserTransmission(App, Transmission):
         if self._theirs(hash_):
             raise EngineError("this torrent belongs to the user, it stays")
         super().remove(hash_)
-        self._clean(hash_)
 
 
 class QBittorrent(App):
@@ -228,7 +237,7 @@ class QBittorrent(App):
         if t and not self._is_ours(hash_, t):
             raise EngineError("this torrent belongs to the user, it stays")
         if t:
-            self._do("delete", [t["hash"]], deleteFiles="true")
+            self._do("delete", [t["hash"]], deleteFiles=str(self._its_files(hash_)).lower())
         self._clean(hash_)
 
     @staticmethod
@@ -236,9 +245,8 @@ class QBittorrent(App):
         return t["state"] in ("metaDL", "forcedMetaDL")
 
     def state(self):
-        def missing(t):
-            return None if self._no_listing(t) else t["size"] if t["state"] in ("error", "missingFiles") else t["amount_left"]
-        return {h: {"missing": missing(t), "uploaded": t["uploaded"], "speed": t["dlspeed"],
+        lost = lambda t: t["state"] in ("error", "missingFiles")
+        return {h: {"missing": None if self._no_listing(t) else t["size"] if lost(t) else t["amount_left"], "lost": lost(t), "uploaded": t["uploaded"], "speed": t["dlspeed"],
                     "total": t["size"], "verifying": t["state"].startswith("checking"), "peer": t["num_seeds"] + t["num_leechs"]}
                 for h, t in self._ours().items()}
 

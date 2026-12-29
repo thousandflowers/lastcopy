@@ -106,6 +106,80 @@ class NothingGoesByMistake(Base):
         self.assertEqual(self.chosen("kept"), ["a"])
 
 
+class FilesLost(Base):
+    """Seen on a virtual machine with real programs: the disk unplugged just after a download, before the files were safely on it."""
+    def complete(self):
+        now = self.keep()
+        self.m.inside["a"].update(missing=0)
+        self.brain.tick(now)
+        return now
+
+    def test_are_read_again_and_downloaded_again(self):
+        now = self.complete()
+        self.m.inside["a"].update(missing=GB, lost=True)
+        self.brain.tick(now + 300)
+        self.assertEqual(self.m.verified, ["a"])
+        self.m.inside["a"].update(verifying=False)
+        self.brain.tick(now + 600)
+        self.assertTrue(self.brain.store.choices("kept")[0]["damaged"])
+        self.assertIn("Lastcopy: I found damaged files, downloading them again", self.alerts)
+        self.brain.tick(now + 900)
+        self.assertEqual(self.m.verified, ["a"])  # not at every tick, if it does not help
+        self.brain.tick(now + 2 * HOUR)
+        self.assertEqual(self.m.verified, ["a", "a"])
+
+    def test_the_users_own_files_are_left_alone(self):
+        now = self.complete()
+        self.brain.store.set_note("link:a", HERE)
+        self.m.inside["a"].update(missing=GB, lost=True)
+        self.brain.tick(now + 300)
+        self.brain.tick(now + 600)
+        self.assertFalse(getattr(self.m, "verified", []))
+        self.assertIn("a", self.m.by_hand)
+
+    def test_a_check_just_asked_is_not_already_over(self):
+        """The program can take a moment to say it is checking: a click on the page in that moment must not end it."""
+        now = self.complete()
+        self.brain.store.set_note("link:a", HERE)
+        self.brain.store.set_note("away:a", "yes")
+        self.brain.tick(now + 300)
+        self.m.inside["a"].update(verifying=False)  # not started yet
+        self.brain.tick(now + 301)
+        self.assertTrue(self.brain.store.choices("kept")[0]["verifying"])
+        self.assertEqual(self.m.left, ["a"])
+
+    def test_the_users_files_do_not_start_with_something_missing(self):
+        now = self.complete()
+        self.brain.store.set_note("link:a", HERE)
+        self.m.inside["a"].update(missing=7)  # until now the history says 0
+        self.brain.tick(now + 300)
+        self.assertIn("a", self.m.by_hand)
+
+    def test_transmission_says_zero_missing_but_the_files_are_gone(self):
+        t = {"hashString": "a", "leftUntilDone": 0, "sizeWhenDone": 5, "uploadedEver": 1, "rateDownload": 0, "status": 0, "peersConnected": 0,
+             "metadataPercentComplete": 1, "downloadDir": "/c/a", "error": 3}
+
+        class Fake(Transmission):
+            def _ask(self, method, each=None, **a):
+                return {"torrents": [t]}
+        s = Fake("/x", "/c").state()["a"]
+        self.assertEqual((s["missing"], s["lost"]), (5, True))
+
+    def test_the_empty_folder_goes_too(self):
+        d = tempfile.mkdtemp()
+        for name in ("a", "b"):
+            os.mkdir(os.path.join(d, name))
+        with open(os.path.join(d, "b", "kept"), "w"):
+            pass
+
+        class Fake(Transmission):
+            def _ask(self, method, each=None, **a):
+                return {}
+        for name in ("a", "b", "c"):
+            Fake("/x", d).remove(name)
+        self.assertEqual(os.listdir(d), ["b"])  # whatever is still inside stays
+
+
 class TheWrongTorrent(unittest.TestCase):
     def setUp(self):
         self.calls = calls = []

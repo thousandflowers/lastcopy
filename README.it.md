@@ -117,7 +117,7 @@ Alla prima installazione lo script chiede: **Preparalo tu** (la scelta normale) 
 - Puoi cambiare idea dalla pagina, ma solo quando non custodisce archivi.
 - È nuovo, quindi consideralo sperimentale: provato su Debian 13 con Transmission 4.1 e qBittorrent 5.1, sulla stessa macchina di Lastcopy.
 
-Per far scrivere il tuo programma, Lastcopy apre la sua cartella a tutti gli utenti della macchina: possono aggiungere file, non cancellare quelli degli altri.
+Per far scrivere il tuo programma, Lastcopy apre la sua cartella a tutti gli utenti della macchina: possono aggiungere file e modificare le copie fatte da Lastcopy, non cancellare i file degli altri. I tuoi file tengono i loro permessi.
 
 ### Con Docker
 

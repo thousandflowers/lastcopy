@@ -117,7 +117,7 @@ At the first installation the script asks: **Set it up for me** (the usual choic
 - You can change your mind on the page, but only when no archive is in care.
 - It is new, so treat it as experimental: tested on Debian 13 with Transmission 4.1 and qBittorrent 5.1, on the same machine as Lastcopy.
 
-To let your program write there, Lastcopy opens its folder to every user of the machine: they can add files, not delete those of others.
+To let your program write there, Lastcopy opens its folder to every user of the machine: they can add files and change the copies made by Lastcopy, not delete the files of others. Your own files keep their permissions.
 
 ### With Docker
 

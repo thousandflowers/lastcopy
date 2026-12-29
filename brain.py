@@ -27,6 +27,7 @@ SPREAD = HOUR / 2               # each reading is delayed at random by up to thi
 EXIT_TIME = 3.5 * DAY          # how long, on average, a surplus copy takes to leave
 PORT_EVERY = 12 * HOUR
 OLD_BACKUP = 3 * DAY
+CHECK_STARTS = 60  # a program can take a moment to say that it is checking
 LISTINGS = 100  # contents of archives remembered while the service is on
 WINDOW = 36 * HOUR            # where low readings are searched
 SPAN = 23.5 * HOUR          # between the first and the last low reading ("over 24 hours")
@@ -496,9 +497,10 @@ class Brain:
                     links, absent = self.links(), self.absent()
                     if not (fault or self.is_paused()):
                         self._check_returned(now, links, absent)
-                    kept = self.store.choices("kept")
+                    kept, state = self.store.choices("kept"), self.engine.state()
+                    not_whole = {h for h in links if h in state and state[h]["missing"]}  # what the history says can be old
                     self.engine.stop(download=low_space, everything=fault or self.is_paused(),
-                                     stopped=[s["hash"] for s in kept if s["paused"] or s["hash"] in absent or (s["hash"] in links and s["missing"])],
+                                     stopped=[s["hash"] for s in kept if s["paused"] or s["hash"] in absent or (s["hash"] in links and s["missing"]) or s["hash"] in not_whole],
                                      leave=[h for h, j in self.jobs().items() if j["step"] in ("files", "check")]
                                      + [s["hash"] for s in kept if s["hash"] in links and s["verifying"]])
                     self.engine.limits(self.conf.upload_kbs(time.localtime(now).tm_hour), self.conf.max_peers,
@@ -570,15 +572,23 @@ class Brain:
             return
         for s in kept:
             if s["verifying"] and s["hash"] in state:
+                if abs(now - s["verifying"]) < CHECK_STARTS:  # abs: the clock can go back
+                    return
                 damaged = now if state[s["hash"]]["missing"] else None
                 if damaged:
                     log.error("damaged files: %s", s["hash"])
                 self.store.write("UPDATE choices SET verifying=NULL, verified_at=?, damaged=? WHERE hash=?", now, damaged, s["hash"])
                 return
+        links, absent = self.links(), self.absent()
+        # The files are gone, for example the disk was unplugged just after a download: once checked, they are downloaded again.
+        for s in kept:
+            if state.get(s["hash"], {}).get("lost") and s["hash"] not in links and not s["paused"] and abs(now - (s["damaged"] or 0)) >= HOUR:
+                self.engine.verify(s["hash"])
+                self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
+                return
         if not self.conf.night(time.localtime(now).tm_hour):  # it can keep the disk busy for hours
             return
         every = self.sources.preferences()["verify_days"] * DAY
-        links, absent = self.links(), self.absent()
         # The user may put a changed file back: those are checked again every night.
         due = [s for s in kept if every and s["completed"] and not s["paused"] and s["hash"] in state and s["hash"] not in absent
                and (s["missing"] == 0 or s["hash"] in links)

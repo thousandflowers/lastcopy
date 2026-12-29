@@ -5,6 +5,7 @@ import json
 import os
 import re
 import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -15,6 +16,7 @@ from config import VERSION
 
 SOCKET = "/run/lastcopy-download/rpc.sock"
 MAX_TORRENT = 50_000_000  # bytes of the .torrent file
+STEP, TRIES = 0.25, 8  # the program answers first and deletes later
 
 
 class EngineError(Exception):
@@ -202,7 +204,22 @@ class Transmission:
 
     def remove(self, hash_):
         """Removes the torrent and ONLY its files, which are in a folder of their own."""
-        self._ask("torrent-remove", ids=[hash_], **{"delete-local-data": True})
+        self._ask("torrent-remove", ids=[hash_], **{"delete-local-data": self._its_files(hash_)})
+        self._clean(hash_)
+
+    def _its_files(self, hash_):
+        """Whether the program is the one that deletes the files."""
+        return True
+
+    def _clean(self, hash_):
+        """Transmission leaves the folder there. rmdir removes it only if it is empty."""
+        for _ in range(TRIES):
+            try:
+                return os.rmdir(os.path.join(self.folder, hash_))
+            except FileNotFoundError:
+                return
+            except OSError:
+                time.sleep(STEP)
 
     @staticmethod
     def _no_listing(t):
@@ -210,8 +227,11 @@ class Transmission:
         return t.get("metadataPercentComplete", 1) < 1
 
     def state(self):
-        """missing is None if it is not known yet."""
-        return {t["hashString"]: {"missing": None if self._no_listing(t) else t["leftUntilDone"], "uploaded": t["uploadedEver"],
+        """missing is None if it is not known yet. lost: the program cannot find or write the files (error 3).
+        Transmission then still says that 0 bytes are missing, even if there is nothing left."""
+        lost = lambda t: t.get("error") == 3
+        return {t["hashString"]: {"missing": None if self._no_listing(t) else t["sizeWhenDone"] if lost(t) else t["leftUntilDone"],
+                                  "lost": lost(t), "uploaded": t["uploadedEver"],
                                   "speed": t["rateDownload"], "total": t["sizeWhenDone"],
                                   "verifying": t["status"] in (1, 2),
                                   "peer": t["peersConnected"]} for t in self._torrents()}

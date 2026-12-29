@@ -15,6 +15,10 @@ Versions are the tags of this repository. This file mostly lists what changes in
   - With the disk faulty, nothing is let go or removed.
   - Your own files are checked again when their disk comes back, before being shared.
   - A clock that jumps ahead no longer stops the readings.
+  - Files that disappear, for example because the disk was unplugged just after a download, are noticed and downloaded again. Before, the archive could still look complete.
+  - A check just started is no longer taken as finished if you click on the page in that moment.
+  - After the disk is plugged in again, Lastcopy really restarts by itself. Before, it kept looking at the old one until you restarted it.
+  - Archives let go no longer leave an empty folder behind.
 - **Safer installation.** It gets to the end without the disk, an interrupted first run no longer leaves a broken password file, and root no longer follows links left in Transmission's folder.
 - **"Approve all" works with thousands of archives.** They are sent in groups. If one fails, the page says how many are missing.
 - **The page says which list was not read.** The others go on, and nothing is let go from the missing one. After a refusal without a time (error 429) the site is really left alone.
