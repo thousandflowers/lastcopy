@@ -7,7 +7,7 @@ from dataclasses import replace
 from brain import DAY, HOUR
 import sites
 from academic import PREFIX
-from sources import FROM_CONF
+from sources import CITATIONS, FROM_CONF
 from engine import EngineError
 
 
@@ -53,7 +53,7 @@ def build(brain, now, locked=False):
         def _entry(t, **other):
             return {"id": t["hash"], "name": t["label"] or t["name"], "file": t["name"], "size": t["size"],
                     "collection": conf.names.get(t["collection"]) or t["title"] or t["collection"],
-                    **_source(t), "seeders": a.last_seeders(t["hash"]),
+                    **_source(t), "seeders": a.last_seeders(t["hash"]), "cited": CITATIONS.get(t["hash"]),
                     "waiting": latest.get(t["hash"], {}).get("waiting", 0), **other}
         program = brain.connection.state() if brain.connection else None
         if program and locked:

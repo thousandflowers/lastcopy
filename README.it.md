@@ -178,6 +178,7 @@ Si sceglie dalla pagina, anche fonte per fonte:
 - **Più richiesti:** più spesso chi ha più persone in attesa, anche se ha due o tre copie.
 - **Prima i più piccoli:** per tenere più archivi possibile nello spazio che hai.
 - **Più utili per GB:** conta quanto spazio costa ogni salvataggio. Un archivio da 5 GB passa davanti a uno da 60 GB con le stesse copie.
+- **Più citati:** prima i dati la cui pubblicazione è più citata da altre ricerche, poi i più rari. Il numero si conosce per pochi archivi: solo quelli che sulla pagina indicano una pubblicazione.
 
 Ogni Lastcopy ha il suo sorteggio, così tanti Lastcopy salvano archivi diversi.
 

@@ -25,6 +25,7 @@ Versions are the tags of this repository. This file mostly lists what changes in
 - Only complete archives leave one a day. Downloads that never finished are given up together, and the days without internet no longer count.
 - **Paths need the password.** `/mine.json` answers 401 without it, and `/state.json` leaves out the paths of your files, and the address, user and folder of your torrent program. Press Show on the page to see them. New fields: `locked`, and `link` is `true` instead of the path.
 - **Your own torrent program (experimental).** Transmission is now optional: you can connect your own Transmission 4 or qBittorrent 5 from the page. Lastcopy touches only its own torrents. Existing installations stay as they are.
+- **New order: most cited.** Under "What it takes first" you can ask for the data that other research cites most. The numbers come from OpenAlex, are inside Lastcopy, and are renewed with each version: your computer asks nobody. Known for 177 datasets of Academic Torrents; the others follow, rarest first.
 - New source, on from the start: `joes-recommended-mirror-list` of Academic Torrents. If you already have a `lastcopy.conf`, turn it on from the page.
 
 ## 0.7.2

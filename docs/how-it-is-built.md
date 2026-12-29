@@ -19,6 +19,7 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 | `tracker.py` | Asks trackers how many copies exist |
 | `contents.py` | What is inside an archive |
 | `sources.py`, `topics.py`, `topics.json` | Catalogue, preferences and topics |
+| `citations.json`, `count_citations.py` | Times cited, and the program that counts them again before a version |
 | `store.py` | History and choices, in SQLite |
 | `web.py`, `state.py` | The page's server and the data it shows |
 | `page.*`, `adopt.*` | The two pages |

@@ -19,6 +19,7 @@ Due servizi separati: `lastcopy` decide e mostra la pagina, `lastcopy-download` 
 | `tracker.py` | Chiede ai tracker quante copie ci sono |
 | `contents.py` | Cosa c'è dentro un archivio |
 | `sources.py`, `topics.py`, `topics.json` | Catalogo, preferenze e argomenti |
+| `citations.json`, `count_citations.py` | Quante volte sono citati, e il programma che li riconta prima di una versione |
 | `store.py` | Storico e scelte, in SQLite |
 | `web.py`, `state.py` | Server della pagina e dati che mostra |
 | `page.*`, `adopt.*` | Le due pagine |

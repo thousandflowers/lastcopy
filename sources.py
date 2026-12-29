@@ -2,6 +2,7 @@
 import json
 import logging
 import math
+import os
 import re
 import urllib.parse
 
@@ -12,7 +13,10 @@ from academic import PREFIX
 from config import GB, ConfigError
 from languages import LANGUAGES
 
-PRIORITIES = ("rare", "wanted", "many", "efficient")
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "citations.json"), encoding="utf-8") as f:
+    CITATIONS = json.load(f)  # {hash: [times cited, doi]}, written by count_citations.py. Not there: unknown, not zero
+
+PRIORITIES = ("rare", "wanted", "many", "efficient", "cited")
 SEED = ("needed", "always", "goal")
 # Whole numbers: starting value (None = the one in lastcopy.conf), minimum, maximum.
 NUMBERS = {"upload_day": (None, 10, 100_000), "upload_night": (None, 10, 100_000), "night_from": (None, 0, 23),
@@ -42,10 +46,13 @@ def rank(torrent, priority, chance=lambda hash_: 0):
     so that many of them do not all take the same archive. With chance 0 the exact order remains."""
     def weighted(t, cost):
         return -math.log(1 - chance(t["hash"])) * cost
+    times = lambda t: CITATIONS[t["hash"]][0]
     keys = {"rare": lambda t: (t["seeders"] != 1, weighted(t, 1 / (1 + t["waiting"])), -t["waiting"], t["seeders"], t["size"], t["hash"]),
             "wanted": lambda t: (weighted(t, 1 / (1 + t["waiting"])), -t["waiting"], t["seeders"], t["size"], t["hash"]),
             "many": lambda t: (weighted(t, t["size"]), t["size"], t["seeders"], t["hash"]),
-            "efficient": lambda t: (weighted(t, _cost(t)), _cost(t), t["seeders"], t["hash"])}
+            "efficient": lambda t: (weighted(t, _cost(t)), _cost(t), t["seeders"], t["hash"]),
+            "cited": lambda t: (False, weighted(t, 1 / (1 + times(t))), -times(t), t["seeders"], t["hash"]) if t["hash"] in CITATIONS
+                     else (True, *keys["rare"](t))}
     return sorted(torrent, key=keys[priority])
 
 

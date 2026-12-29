@@ -29,6 +29,7 @@ import topics
 import account
 import backup
 import contents
+import count_citations
 import lastcopy
 import mine
 import disk
@@ -1206,6 +1207,23 @@ class SourcesAndModes(Base):
         self.assertEqual(self.chosen(), ["sought", "small", "is_rare"])  # 0.5 - 2 - 9 GB for each missing copy
         for wrong in ({"priority": "x"}, {"seed": ""}, {"goal": "0"}, {"goal": "nan"}, {"goal": "101"}, {"automatic": "1"}):
             self.assertRaises(ConfigError, self.change, "preferences", **wrong)
+
+    def test_most_cited_first_then_the_rarest(self):
+        known = {"some": [40, "10.1/a"], "many": [900, "10.1/b"]}
+        with unittest.mock.patch.dict("sources.CITATIONS", known, clear=True):
+            self.change("preferences", priority="cited")
+            now = self.ready_with(up("one copy", 1, 9), up("some", 3, 8), up("many", 3, 9), up("two copies", 2, 1))
+            self.assertEqual(self.chosen(), ["many", "some", "one copy", "two copies"])  # not known is not zero: the usual order
+            shown = {t["id"]: t["cited"] for t in state.build(self.brain, now)["suggested"]}
+        self.assertEqual(shown, {"many": known["many"], "some": known["some"], "one copy": None, "two copies": None})
+
+    def test_only_sure_publications_are_counted(self):
+        h, luna = "0" * 40, "e2a65577c143cea0cec9319a46dd4c85a90e9643"
+        datasets = [(h, "Data", "See https://doi.org/10.1000/ABC.1. Preprint arXiv:1234.56789"),
+                    ("1" * 40, "Review", "10.1000/a 10.1000/b 10.1000/c"),  # a list of other people's work
+                    ("2" * 40, "No code", "nothing"), (luna, "LUNA16-subset1", "")]
+        times = {"10.1000/abc.1": 7, "10.48550/arxiv.1234.56789": 9, "10.1000/a": 50, "10.1016/j.media.2017.06.015": 3}
+        self.assertEqual(count_citations.match(datasets, times), {h: [9, "10.48550/arxiv.1234.56789"], luna: [3, "10.1016/j.media.2017.06.015"]})
 
     def test_efficient_weighs_the_space(self):
         self.change("preferences", priority="efficient")

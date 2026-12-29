@@ -97,7 +97,7 @@ function firstChoices() {
   return T`First choices ${when.toDateString() === today.toDateString() ? T`today` : T`tomorrow`} after ${clock(S.first_choices_from)}`;
 }
 const CHANCE = ' ' + T`Partly by chance, so each Lastcopy saves different ones.`;
-const FIRST = { rare: T`Archives with a single copy come first, then the most wanted, as long as they fit.`, wanted: T`Archives with the most people waiting come first, as long as they fit.`, many: T`The smallest archives come first, so more of them fit.`, efficient: T`Archives that help most for each GB used come first.` };
+const FIRST = { rare: T`Archives with a single copy come first, then the most wanted, as long as they fit.`, wanted: T`Archives with the most people waiting come first, as long as they fit.`, many: T`The smallest archives come first, so more of them fit.`, efficient: T`Archives that help most for each GB used come first.`, cited: T`Archives most cited by other research come first, then the rarest.` };
 const goalTimes = () => S.preferences.goal.toLocaleString(LOCALE);
 const until = t => ({ needed: T`It stays until there are ${S.preferences.safe_copies} other complete copies online for ${pl(S.preferences.safe_days, 'day', 'days')} in a row, confirmed by the trackers.` + ' ' + T`Then it waits a little longer, so as not to leave together with other Lastcopys.`, always: T`It stays forever.`,
   goal: `${T`You have given back ${G(t.uploaded)} of ${G(t.size * S.preferences.goal)}.`}${S.preferences.keep_rare ? ' ' + T`If it is still rare, it stays anyway.` : ''}` })[S.preferences.seed];
@@ -364,7 +364,7 @@ function updateRow(e, t, i) {
     setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, t.link ? T`Stop sharing` : T`Remove from disk`, 'bq'));
   }
   if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t)); }
-  if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.page)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
+  if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.page)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>${t.cited ? `<p class="m"><a href="https://doi.org/${esc(encodeURI(t.cited[1]))}" target="_blank" rel="noreferrer">${T`Cited in other research: ${t.cited[0]}`}</a></p>` : ''}`);
 }
 function animateMoves(change) {
   const who = [...rowsById.values(), ...D.querySelectorAll('.below')].filter(e => !e._gone);
@@ -508,7 +508,7 @@ function drawBelow() {
 let F = null, A = [];                            // the catalog and the topics sent by the server
 const OTHER = 'other';
 const filterState = { search: '', all: false, count: 12, topic: '', site: '', rare: false };
-const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Smallest first`, efficient: T`Most useful per GB` };
+const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Smallest first`, efficient: T`Most useful per GB`, cited: T`Most cited` };
 const LINK = /(academictorrents\.com\/collection|sciop\.net\/datasets)\/./i;
 const fold = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const rarityText = f => f.rare === null ? T`Not counted yet` : f.rare ? (f.rare_gb ? `${pl(f.rare, 'rare', 'rare')}, ${f.rare_gb.toLocaleString(LOCALE)} GB` : T`${pl(f.rare, 'rare', 'rare')}, less than 0.1 GB`) : T`None rare`;
@@ -597,7 +597,7 @@ $('#rules').innerHTML = RULES.map(([name, below, entries]) => `<details class="g
   `<div class="field"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${choices ? `<select data-p="${k}" aria-labelledby="r-${k}">${choices.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
 function drawPreferences() {
   const p = S.preferences;
-  $('#psc').textContent = { rare: T`The ones with a single copy`, wanted: T`The ones with the most people waiting`, many: T`The smallest, to have many`, efficient: T`Few copies, many waiting and small size` }[p.priority];
+  $('#psc').textContent = { rare: T`The ones with a single copy`, wanted: T`The ones with the most people waiting`, many: T`The smallest, to have many`, efficient: T`Few copies, many waiting and small size`, cited: T`The ones most cited by other research, then the rarest` }[p.priority];
   $('#pse').textContent = { needed: T`Until there are ${p.safe_copies} other copies for ${pl(p.safe_days, 'day', 'days')}`, always: T`It never proposes letting them go`, goal: T`Up to ${goalTimes()} times its size` }[p.seed];
   for (const e of D.querySelectorAll('[data-p]')) if (e !== D.activeElement || e.tagName === 'SELECT') e.value = e.dataset.p === 'goal' ? goalTimes() : p[e.dataset.p];
   for (const e of D.querySelectorAll('[data-psw]')) e.setAttribute('aria-checked', p[e.dataset.psw]);

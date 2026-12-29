@@ -179,6 +179,7 @@ You choose this on the page, even source by source:
 - **Most wanted**: more often those with more people waiting, even if they have two or three copies.
 - **Smallest first**: to keep as many archives as possible in the space you have.
 - **Most useful per GB**: weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
+- **Most cited**: first the data whose publication other research cites most, then the rarest. The count is known for few archives: only those whose page names a publication.
 
 Each Lastcopy has its own draw, so many Lastcopys save different archives.
 
