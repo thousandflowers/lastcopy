@@ -33,8 +33,8 @@ Se vuoi scegliere ogni torrent a mano, basta un normale programma per torrent.
 1. **Legge.** Ogni 6 ore controlla quante copie complete ha ogni torrent delle fonti accese.
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
 3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. Con **Fai da solo** decide lui.
-4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno. Un giorno dopo il download, e poi ogni 30, rilegge i file di ogni archivio, uno alla volta e di notte: se qualcuno è rovinato ti avvisa e lo riscarica. Se un download non avanza per 7 giorni, rinuncia e lo spazio passa a un altro archivio.
-5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta. Poi tira a sorte a ogni lettura se tocca a lui uscire, per non farlo insieme agli altri Lastcopy: di solito servono pochi giorni, o qualche settimana se le copie sono appena sufficienti.
+4. **Custodisce.** Scarica e condivide. Ogni 30 giorni rilegge i file, per controllare che siano intatti.
+5. **Lascia.** Dopo almeno 14 giorni di custodia, e 7 giorni di fila con altre 5 copie complete, propone di togliere l'archivio.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
@@ -54,6 +54,20 @@ Ogni Lastcopy ha il suo sorteggio, così tanti Lastcopy salvano archivi diversi.
 - **Finché servono** (di partenza): fino a quando l'archivio è al sicuro, come al punto 5.
 - **Per sempre:** non propone mai di lasciarlo.
 - **Fino a un obiettivo:** fino a ridare un certo numero di volte il suo peso. In partenza tiene comunque gli archivi ancora rari.
+
+### Come custodisce
+
+- È più veloce di notte e più lento di giorno.
+- Il primo controllo è un giorno dopo il download. I controlli si fanno di notte, un archivio alla volta.
+- Se un file è rovinato, ti avvisa e lo riscarica.
+- Se un download non avanza per 7 giorni, rinuncia e lo spazio passa a un altro archivio.
+
+### Come lascia
+
+- Le copie devono essere confermate da almeno due tracker, o dall'unico che risponde: uno solo può gonfiare il numero.
+- Se nessuno risponde, l'archivio resta.
+- A ogni lettura tira a sorte, così tanti Lastcopy non escono insieme.
+- Di solito servono pochi giorni, o qualche settimana se le copie sono appena sufficienti.
 
 ### Quando ti avvisa
 

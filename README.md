@@ -33,8 +33,8 @@ If you want to choose every torrent yourself, a normal torrent program is enough
 1. **Reads.** Every 6 hours it checks how many complete copies each torrent has, for every source you turned on.
 2. **Chooses.** A torrent is rare if it has 1 to 3 complete copies. It must stay rare for at least 3 checks over about 24 hours, so a brief dip is not enough.
 3. **Proposes.** It shows the proposals that fit in the space you gave it and waits for your OK. With **Run on its own** it decides by itself.
-4. **Cares.** It downloads and shares, faster at night and slower during the day. One day after the download, and then every 30 days, it reads each archive again, one at a time and at night: if a file is damaged, it warns you and downloads it again. If a download makes no progress for 7 days, it gives up and the space goes to another archive.
-5. **Lets go.** It proposes removing an archive only when it is safe: after at least 14 days in care, and with at least 5 other complete copies for 7 days in a row. The number must be confirmed by at least two trackers, or by the only one that answers, because a single tracker can inflate it. If none answers, the archive stays. It then draws lots at each check to see whether it is its turn, so as not to leave together with other Lastcopys: usually a few days, or a few weeks if there are only just enough copies.
+4. **Cares.** It downloads and shares. Every 30 days it reads the files again, to check that they are intact.
+5. **Lets go.** After at least 14 days in care, and 7 days in a row with 5 other complete copies, it proposes removing the archive.
 
 These are the starting values. You can change them from the page.
 
@@ -54,6 +54,20 @@ Each Lastcopy has its own draw, so many Lastcopys save different archives.
 - **While needed** (the default): until the archive is safe, as in step 5.
 - **Forever**: it never proposes letting it go.
 - **Up to a target**: until it has given back its size a certain number of times. By default it still keeps archives that are rare.
+
+### How it cares
+
+- It is faster at night and slower during the day.
+- The first check is one day after the download. Checks run at night, one archive at a time.
+- If a file is damaged, it warns you and downloads it again.
+- If a download makes no progress for 7 days, it gives up and the space goes to another archive.
+
+### How it lets go
+
+- At least two trackers must confirm the copies, or the only one that answers: a single tracker can inflate the number.
+- If none answers, the archive stays.
+- It draws lots at each check, so that many Lastcopys do not leave together.
+- It usually takes a few days, or a few weeks if there are only just enough copies.
 
 ### When it alerts you
 

@@ -63,17 +63,14 @@ function nextMove() {
   if (freeSpace() === null || isChanged() || S.provisional || !S.candidates.length || fill().length) return null;
   const used = sum(S.waiting) + sum(S.kept), room = freeSpace() - toDownload() - st.free * GB, top = limits('tot')[1];
   const total = t => Math.max(st.tot, Math.ceil((used + t.size) / GB)), t = S.candidates.find(t => t.size <= room && total(t) <= top);
-  const online = t => pl(t.seeders, 'copy', 'copies');
   if (t) {
     const tot = total(t), max = Math.max(st.max, Math.ceil(t.size / GB));
-    const full = tot > st.tot ? T`Lastcopy's space is full, so there are no new proposals.` + ' ' : '';
-    return { tot, max, why: full + T`${t.name} has only ${online(t)} and takes ${G(t.size)}: it does not fit.`,
+    return { tot, max, left: t, why: tot > st.tot ? T`The space is full.` : T`A rare archive is over the size limit.`,
       press: tot > st.tot ? T`Raise the space to ${tot} GB` : T`Raise the limit to ${max} GB` };
   }
   const first = S.candidates[0], others = k => k.seeders - (k.completed ? 1 : 0), safest = [...S.kept].sort((a, b) => others(b) - others(a))[0];
-  const why = T`The disk is full: ${first.name}, with only ${online(first)}, does not fit.`;
-  if (!safest || others(safest) <= first.seeders) return { why };
-  return { why: `${why} ${T`The safest one you keep is ${safest.name}, with ${others(safest)} other copies.`}`, open: safest.id, press: T`Show me which` };
+  if (!safest || others(safest) <= first.seeders) return { left: first, why: T`The disk is full.` };
+  return { left: first, why: T`The disk is full. The safest archive can make room.`, open: safest.id, press: T`Show me which` };
 }
 
 /* ---------- words ---------- */
@@ -180,7 +177,7 @@ function drawSummary() {
   $('#impact').hidden = false;
   setText($('#impact'), tile(T`What it looks for`, esc(way() === 'topics' && topics.length ? topics.join(', ') : T`Whatever is about to disappear`), change, ' class="text"')
     + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change}`, ' class="text"')
-    + tile(T`Checks`, T`${S.readings} of ${5}`, `<span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span><p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p>`, ' class="text"'));
+    + tile(T`Checks`, T`${S.readings} of ${5}`, `<p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p><span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span>`, ' class="text"'));
 }
 function drawImpact() {
   if (begun()) { drawSummary(); return; }
@@ -188,9 +185,9 @@ function drawImpact() {
   const show = S.kept.length > 0 && (best || S.uploaded_total);
   $('#impact').hidden = !show;
   if (!show) return;
-  setText($('#impact'), (best ? `<div class="tile"><p>${esc(best.name)}</p>${beforeAndNow(copiesBefore(best), best.seeders)}<b>${T`From ${copiesBefore(best)} to ${best.seeders} copies`}</b><p class="m">${best.completed ? T`Complete copies online, yours included` : T`Complete copies online`}</p></div>` : '')
-    + `<div class="tile"><p>${T`Since you keep them`}</p><b>${T`${better.length} of ${S.kept.length}`}</b><p class="m">${T`archives have more copies than when you took them`}</p></div>`
-    + `<div class="tile"><p>${T`Given to others`}</p><b>${G(S.uploaded_total)}</b><p class="m">${T`Data that left from your disk`}</p></div>`);
+  setText($('#impact'), (best ? `<div class="tile"><p>${esc(best.name)}</p><b>${T`From ${copiesBefore(best)} to ${best.seeders} copies`}</b><p class="m">${best.completed ? T`copies online, with yours` : T`copies online`}</p>${beforeAndNow(copiesBefore(best), best.seeders)}</div>` : '')
+    + `<div class="tile"><p>${T`Archives now safer`}</p><b>${T`${better.length} of ${S.kept.length}`}</b><p class="m">${T`have more copies than before`}</p></div>`
+    + `<div class="tile"><p>${T`Given to others`}</p><b>${G(S.uploaded_total)}</b><p class="m">${T`sent from your disk`}</p></div>`);
 }
 
 /* ---------- first visit ---------- */
@@ -336,7 +333,7 @@ function updateRow(e, t, i) {
   e.className = `row item ${t.state} ${isOpen ? 'open' : ''} ${st.conf === t.id ? 'conf' : ''} ${st.fromBar && st.hov === t.id ? 'lit' : ''}`;
   e.style.setProperty('--i', st.wave ? Math.min(i, 8) : 0);
   q('.name span').textContent = t.name;
-  setText(q('.name small'), `${esc(tr(t.collection))}<em>, ${pl(t.waiting, 'person waiting', 'people waiting')}</em>`);
+  setText(q('.name small'), esc(tr(t.collection)));
   q('.name').setAttribute('aria-expanded', isOpen);
   e.querySelectorAll('.ticks i:not(.you)').forEach((x, n) => { x.className = n < t.copies ? 'yes' : ''; });
   const you = q('.you');
@@ -344,7 +341,7 @@ function updateRow(e, t, i) {
   you.style.setProperty('--p', t.share);
   q('.copies>span:last-child').textContent = pl(t.copies, 'copy', 'copies') + (t.percent === 100 ? ' ' + T`+ yours` : '');
   q('.wait').textContent = t.waiting;
-  q('.gb').textContent = G(t.size);
+  setText(q('.gb'), `${G(t.size)}<em>${pl(t.waiting, 'person waiting', 'people waiting')}</em>`);
   const acts = q('.acts'), h = actions(t);
   if (acts._text !== h) {
     const focused = acts.contains(D.activeElement);
@@ -497,7 +494,8 @@ function drawBelow() {
   [$('#outsideValue').textContent, $('#outsideNote').textContent] = reachability(S.from_outside);
   $('#let').textContent = S.next_reading ? T`One every ${S.preferences.reading_hours} hours, the next after ${clock(S.next_reading)}` : T`One every ${S.preferences.reading_hours} hours`;
   $('#letn').textContent = S.provisional ? T`${S.readings} of ${5}` : S.readings;
-  const groups = [[T`No complete copies`, T`They cannot be downloaded`, S.without_seeders], [T`Too big`, T`A single copy, but over the limit you chose`, S.too_large],
+  const left = nextMove()?.left;
+  const groups = [[T`Waiting for space`, T`The next rare archive, too big for now`, left ? [left] : []], [T`No complete copies`, T`They cannot be downloaded`, S.without_seeders], [T`Too big`, T`A single copy, but over the limit you chose`, S.too_large],
     [T`Released`, T`Safe by now`, S.released], [T`Given up`, T`Download stuck for ${pl(S.preferences.max_stall_days, 'day', 'days')} or bigger than expected`, S.given_up]];
   setText($('#lists'), groups.filter(g => g[2].length).map(([name, below, l]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="val">${l.length}</span>${ARROW}</summary><ul>${l.map(t => `<li><a href="${esc(t.page)}" target="_blank" rel="noreferrer">${esc(t.name)}</a><span>${G(t.size)}${l === S.released || l === S.given_up ? makeButton('reconsider', t, T`Put back`, 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
     + (S.uploaded_total ? `<div class="field"><div><h2>${T`Uploaded`}</h2><p class="m">${T`Data given to others so far`}</p></div><span class="val">${G(S.uploaded_total)}</span></div>` : ''));
