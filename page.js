@@ -391,7 +391,7 @@ function remove(e) {
 /* ---------- drawing ---------- */
 function drawDisk(v, alive) {
   // ponytail: to scale between the width of its name and 40%, otherwise the name or the handles would have no room; the number is always the real one
-  const others = otherFiles(), part = others < GB ? 0 : Math.min(.4, Math.max(100 / $('#disk').clientWidth, others / S.space.total));
+  const others = otherFiles(), part = others < GB ? 0 : Math.min(.4, Math.max(108 / $('#disk').clientWidth, others / S.space.total));
   $('#others').hidden = !part; $('#disk').style.setProperty('--o', part * 100 + '%');
   setText($('#others'), `<p>${T`Other files`}<b>${G(others)}</b></p>`);
   const total = diskSize(), L = bar.clientWidth, max = Math.floor(total / GB);
