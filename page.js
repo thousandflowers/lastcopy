@@ -414,8 +414,8 @@ function drawDisk(v, alive) {
   $('.reserve').style.width = (1 - xl) * 100 + '%';
   $('#disk').style.setProperty('--ours', xt * 100 + '%');
   // first start: only what is being decided, each number once
-  const zones = [...(part ? [['theirs', wholeGB(others), T`of other files`]] : []), ['ours', st.tot, T`at most for Lastcopy`], ['kept', st.free, T`that always stay free`]];
-  setText($('#zones'), zones.map(([cls, n, what]) => `<li class="${cls}"><b>${n} GB</b><span>${what}</span></li>`).join(''));
+  const zones = [...(part ? [['theirs', T`Other files`, wholeGB(others)]] : []), ['ours', T`At most for Lastcopy`, st.tot], ['kept', T`Always free`, st.free]];
+  setText($('#zones'), zones.map(([cls, what, n]) => `<li class="${cls}"><span>${what}</span><b>${n} GB</b></li>`).join(''));
   const hT = $('#hTot'), hL = $('#hFree');
   hT.max = hL.max = max;
   if (!dragging) { hT.value = st.tot; hL.value = max - st.free; }
