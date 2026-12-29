@@ -66,6 +66,14 @@ class Store:
         """{source: when it answered the last time}."""
         return {r["source"]: r["ts"] for r in self.rows("SELECT source, ts FROM lists")}
 
+    def forget_future(self, limit):
+        """What was written while the clock was ahead: it would count as recent until that day comes."""
+        with self.db:  # the numbers go too: SQLite gives the same id to the next reading
+            self.db.execute("DELETE FROM entries WHERE reading IN (SELECT id FROM readings WHERE ts>?)", (limit,))
+            self.db.execute("DELETE FROM readings WHERE ts>?", (limit,))
+            self.db.execute("DELETE FROM lists WHERE ts>?", (limit,))
+            self.db.execute("DELETE FROM notes WHERE (key LIKE 'retry:%' OR key LIKE 'quiet:%') AND CAST(value AS REAL)>?", (limit + 86400,))
+
     def save_reading(self, ts, uploads, collections, sources=()):
         """sources: the lists that answered. The others keep their numbers and their age."""
         with self.db:  # all or nothing

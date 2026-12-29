@@ -67,12 +67,15 @@ def parse(path):
 
 
 def rewrite(path, write):
-    """All or nothing, with the same owner and permissions. write(f) puts the new content in the file."""
+    """All or nothing, with the same owner and permissions. write(f) puts the new content in the file.
+    Root also uses it in a folder where the torrent program can write: a link left there must not lead it to another file."""
     old, new = os.stat(path), path + ".new"
-    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+    if os.path.lexists(new):
+        os.unlink(new)
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w", encoding="utf-8") as f:
         write(f)
-    os.chown(new, old.st_uid, old.st_gid)
-    os.chmod(new, old.st_mode & 0o777)
+        os.fchown(f.fileno(), old.st_uid, old.st_gid)
+        os.fchmod(f.fileno(), old.st_mode & 0o777)
     os.replace(new, path)
 
 

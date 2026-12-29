@@ -10,6 +10,7 @@ CHOICE_FILE=/etc/lastcopy/transmission-choice  # "yes", "package" = installed by
 say() { case "${LC_ALL:-${LANG:-}}" in it*) echo "$2" ;; *) echo "$1" ;; esac; }
 prepare() { python3 -B prepare.py "$@"; }
 
+[ "$PWD" != /opt/lastcopy ] || { say "Lastcopy is installed in /opt/lastcopy: download the code to another folder, and run this from there. Nothing was changed." "Lastcopy si installa in /opt/lastcopy: scarica il codice in un'altra cartella e lancia questo da lì. Non ho cambiato niente."; exit 1; }
 [ "$(id -u)" = 0 ] || { say "This needs sudo: sudo sh install.sh" "Serve sudo: sudo sh install.sh"; exit 1; }
 for p in systemctl apt-get ip mountpoint; do
   command -v "$p" >/dev/null || { say "$p is missing: Lastcopy needs a Linux with systemd and apt. Nothing was changed." "Manca $p: Lastcopy ha bisogno di un Linux con systemd e apt. Non ho cambiato niente."; exit 1; }
@@ -65,10 +66,11 @@ install -m 644 academic.py apps.py backup.py brain.py config.py connection.py co
 install -m 755 uninstall.sh plug.sh transmission.sh /opt/lastcopy/
 install -m 755 account.py /usr/local/sbin/lastcopy-key
 install -m 755 update.sh /usr/local/sbin/lastcopy-update
-if [ ! -e /etc/lastcopy/secrets.conf ]; then
-  (umask 077; prepare secrets > /etc/lastcopy/secrets.conf)
-  chgrp lastcopy /etc/lastcopy/secrets.conf
-  chmod 640 /etc/lastcopy/secrets.conf
+if [ ! -s /etc/lastcopy/secrets.conf ]; then  # it takes its name only when it is whole
+  (umask 077; prepare secrets > /etc/lastcopy/secrets.conf.new)
+  chgrp lastcopy /etc/lastcopy/secrets.conf.new
+  chmod 640 /etc/lastcopy/secrets.conf.new
+  mv /etc/lastcopy/secrets.conf.new /etc/lastcopy/secrets.conf
 fi
 # If you already use Transmission, yours is not touched. Otherwise the package would start one on its own: block that first.
 if [ "$CHOICE" != no ] && ! command -v transmission-daemon >/dev/null; then
@@ -84,7 +86,11 @@ chmod 644 "$CHOICE_FILE"
 NEW=$(mktemp -d)
 trap 'rm -rf "$NEW"' EXIT
 prepare generate "$CONF" "$NEW"
-[ "$CHOICE" = no ] || install -d -m 700 -o lastcopy -g lastcopy /var/lib/lastcopy-download /var/lib/lastcopy-download/torrents
+if [ "$CHOICE" != no ]; then
+  install -d -m 700 -o lastcopy -g lastcopy /var/lib/lastcopy-download
+  # Not as root: Transmission can write in there, and could have left a link to somewhere else.
+  runuser -u lastcopy -- install -d -m 700 /var/lib/lastcopy-download/torrents
+fi
 if [ "$CHOICE" = no ]; then
   :
 elif [ ! -e "$TRANSMISSION" ]; then
@@ -152,7 +158,8 @@ systemctl enable lastcopy
 systemctl enable --now lastcopy-padding.timer lastcopy-backup.timer lastcopy-transmission.path
 # Before the new version touches the history.
 systemctl start lastcopy-backup || say "Warning: the history backup failed. Check the disk: journalctl -u lastcopy-backup" "Attenzione: la copia dello storico non è riuscita. Controlla il disco: journalctl -u lastcopy-backup"
-[ "$CHOICE" = no ] || systemctl start lastcopy-download  # if it is already downloading, it is not interrupted
+# If it is already downloading, it is not interrupted. Without the disk it cannot start: that is not a reason to stop halfway.
+[ "$CHOICE" = no ] || systemctl start lastcopy-download || { ! mountpoint -q "$DISK" || exit 1; say "Warning: downloads are off until the disk is connected. Then: sudo systemctl start lastcopy-download" "Attenzione: i download restano spenti finché il disco non è collegato. Poi: sudo systemctl start lastcopy-download"; }
 systemctl restart lastcopy
 # The whole code stays here: if an update goes wrong, lastcopy-update goes back to this one.
 if [ "$PWD" != /opt/lastcopy/source ]; then

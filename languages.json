@@ -616,5 +616,6 @@
 "The password is needed to see them": ["Per vederli serve la password", "需要密码才能查看", "Чтобы их увидеть, нужен пароль"],
 "Shared from your own files, which stay where they are": ["Condiviso dai tuoi file, che restano dove sono", "从你自己的文件分享，文件保持原位", "Раздаётся из ваших файлов, они остаются на месте"],
 "{0} of {1} archives were not changed: try again. {2}": ["{0} archivi su {1} non sono cambiati: riprova. {2}", "{1} 个档案中有 {0} 个未更改：请重试。{2}", "Не изменено архивов: {0} из {1}. Попробуйте ещё раз. {2}"],
-"Not read: {0}. What you keep from there stays": ["Non letto: {0}. Quello che tieni da lì resta", "未读取：{0}。你从那里保存的内容会保留", "Не прочитано: {0}. То, что вы храните оттуда, остаётся"]
+"Not read: {0}. What you keep from there stays": ["Non letto: {0}. Quello che tieni da lì resta", "未读取：{0}。你从那里保存的内容会保留", "Не прочитано: {0}. То, что вы храните оттуда, остаётся"],
+"The disk is not responding, nothing was deleted": ["Il disco non risponde, non ho cancellato niente", "磁盘没有响应，未删除任何内容", "Диск не отвечает, ничего не удалено"]
 }

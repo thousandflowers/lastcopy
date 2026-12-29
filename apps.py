@@ -12,7 +12,7 @@ import time
 import urllib.parse
 
 import sites
-from engine import EngineError, Transmission, fetch_torrent, to_change
+from engine import EngineError, Transmission, check_chosen, fetch_torrent, to_change
 
 TIMEOUT = 10
 REST = 30          # after no answer it is not asked again for a while: the page must not wait for it every time
@@ -198,13 +198,7 @@ class QBittorrent(App):
     def add(self, choice, paused=False, data=None):
         h = choice["hash"]
         data = data or self.fetch(choice)
-        if not isinstance(data, str):
-            try:
-                received = sites.fingerprint(data)[0]
-            except (ValueError, IndexError) as e:
-                raise EngineError("invalid .torrent file") from e
-            if received != h:
-                raise EngineError("the torrent received is not the chosen one")
+        check_chosen(data, h)
         already = self._all().get(h)
         if already and not self._is_ours(h, already):
             raise EngineError("the app already has this torrent, in another folder")

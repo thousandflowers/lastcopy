@@ -402,12 +402,15 @@ class Brain:
                                            [(h,) for h in hash_.split()])
                 self.propose(now)
                 return "Undone" if ok else NOT_FOUND
+            if action in ("release", "remove") and self.free() is None:
+                return "The disk is not responding, nothing was deleted"
             if action == "release":
                 asked = {s["hash"]: s for s in self.to_release(now)
                          + [s for s in self.store.choices("kept") if s["asks_release"]]}
                 if hash_ not in asked:
                     return NOT_FOUND
-                self.store.write("UPDATE choices SET release_ok=1 WHERE hash=?", hash_)
+                others = self.other_keepers(asked[hash_], now)
+                self.store.write("UPDATE choices SET release_ok=? WHERE hash=?", 1 if others is None else 2 + others, hash_)
                 if self._release(asked[hash_], now, "released", on_its_own=False):
                     return "It was let go"
                 return "Noted: I will let it go as soon as I can, at most one a day"
@@ -482,6 +485,7 @@ class Brain:
         with self.lock:
             elapsed = min(now - self._last_tick, 900) if self._last_tick else 0
             self._last_tick = now
+            self.store.forget_future(now + DAY)
             free, ready = self.free(), self.engine_ready()
             # One GB of margin before restarting, so it does not keep switching on and off.
             was_low = self.store.note("alert:space") == "yes"
@@ -489,7 +493,10 @@ class Brain:
             low_space = fault or free < self.conf.min_free + (GB if was_low else 0)
             if ready:
                 try:
-                    links, absent, kept = self.links(), self.absent(), self.store.choices("kept")
+                    links, absent = self.links(), self.absent()
+                    if not (fault or self.is_paused()):
+                        self._check_returned(now, links, absent)
+                    kept = self.store.choices("kept")
                     self.engine.stop(download=low_space, everything=fault or self.is_paused(),
                                      stopped=[s["hash"] for s in kept if s["paused"] or s["hash"] in absent or (s["hash"] in links and s["missing"])],
                                      leave=[h for h, j in self.jobs().items() if j["step"] in ("files", "check")]
@@ -502,7 +509,7 @@ class Brain:
                     self.store.write("UPDATE choices SET verifying=NULL WHERE verifying AND (paused OR ?)", int(fault or self.is_paused()))
                     if not (fault or self.is_paused()):
                         self._verify(now)
-                    if not self.is_paused():
+                    if not (fault or self.is_paused()):
                         if not low_space:
                             self._approve_all(now)
                         self._consider_releases(now)
@@ -512,6 +519,20 @@ class Brain:
             self._ready, self._low_space = ready, low_space
             self._alerts(now, low_space, ready, fault)
         self._work.set()
+
+    def _check_returned(self, now, links, absent):
+        """The user's files may have changed while their disk was away: they are read again before being shared.
+        ponytail: noticed only if a tick sees them absent. A disk away for less than 5 minutes waits for the usual check."""
+        for h in absent:
+            self.store.set_note("away:" + h, "yes")
+        state = self.engine.state()
+        for s in self.store.choices("kept"):
+            h = s["hash"]
+            if h in links and h not in absent and h in state and not s["paused"] and self.store.note("away:" + h):
+                self.engine.hold(h)  # stopped, or it could start writing over them
+                self.engine.verify(h)
+                self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, h)
+                self.store.write("DELETE FROM notes WHERE key=?", "away:" + h)
 
     def live(self):
         """The state of the engine, with what is missing in SciOp's measure, which does not count padding."""
@@ -527,7 +548,8 @@ class Brain:
             if not m:
                 continue
             site = sites.of(s["collection"])
-            if site and site.approximate_size and m.get("total", 0) > s["size"] * SIZE_TOLERANCE:
+            # Only while it downloads: that size is written by hand on a public page, and must not delete a complete copy.
+            if site and site.approximate_size and not s["completed"] and m.get("total", 0) > s["size"] * SIZE_TOLERANCE:
                 self.engine.remove(s["hash"])
                 self.store.write("UPDATE choices SET state='given_up', ended=?, reason=? WHERE hash=?",
                                  now, "larger than the page said", s["hash"])
@@ -745,10 +767,10 @@ class Brain:
     def _consider_releases(self, now):
         for_space = {s["hash"] for s in self.to_release(now)}
         for s in self.store.choices("kept"):
-            if s["release_ok"] and (s["hash"] in for_space or self.can_go(s, now)):
+            if s["release_ok"] and (s["hash"] in for_space or self.can_go(s, now)) and not self._fewer_than_agreed(s, now):
                 self._release(s, now, "released", on_its_own=False)
                 continue
-            if s["release_ok"]:  # the reason is gone, and so is the agreement
+            if s["release_ok"]:  # the reason is gone, or the copies are: and so is the agreement
                 self.store.write("UPDATE choices SET release_ok=0 WHERE hash=?", s["hash"])
             if not s["completed"] and s["stalled"] >= self.sources.preferences()["max_stall_days"] * DAY:
                 self._release(s, now, "given_up")
@@ -763,10 +785,16 @@ class Brain:
             elif s["asks_release"]:
                 self.store.write("UPDATE choices SET asks_release=0 WHERE hash=?", s["hash"])
 
+    def _fewer_than_agreed(self, s, now):
+        """A yes can wait for days, one archive a day. If meanwhile the archive became rare, the user is asked again.
+        release_ok is 2 + the copies of others when the user agreed, 1 if they were not known."""
+        others = self.other_keepers(s, now)
+        return bool(s["completed"]) and others is not None and others < min(3, s["release_ok"] - 2 if s["release_ok"] > 1 else 3)
+
     def _release(self, s, now, state, on_its_own=True):
         """One complete archive a day. Those never completed are nobody's copy: they can all go together."""
-        if s["completed"] and self.store.one("SELECT COUNT(*) n FROM choices WHERE state IN ('released','given_up') AND completed AND ended>?",
-                                             now - DAY)["n"]:
+        if s["completed"] and self.store.one("SELECT COUNT(*) n FROM choices WHERE state IN ('released','given_up') AND completed AND ended>? AND ended<?",
+                                             now - DAY, now + DAY)["n"]:
             return False
         if not self.engine_ready():
             return False
