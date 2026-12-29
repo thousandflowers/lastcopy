@@ -63,17 +63,14 @@ function nextMove() {
   if (freeSpace() === null || isChanged() || S.provisional || !S.candidates.length || fill().length) return null;
   const used = sum(S.waiting) + sum(S.kept), room = freeSpace() - toDownload() - st.free * GB, top = limits('tot')[1];
   const total = t => Math.max(st.tot, Math.ceil((used + t.size) / GB)), t = S.candidates.find(t => t.size <= room && total(t) <= top);
-  const online = t => pl(t.seeders, 'copy', 'copies');
   if (t) {
     const tot = total(t), max = Math.max(st.max, Math.ceil(t.size / GB));
-    const full = tot > st.tot ? T`Lastcopy's space is full, so there are no new proposals.` + ' ' : '';
-    return { tot, max, why: full + T`${t.name} has only ${online(t)} and takes ${G(t.size)}: it does not fit.`,
+    return { tot, max, left: t, why: tot > st.tot ? T`The space is full.` : T`A rare archive is over the size limit.`,
       press: tot > st.tot ? T`Raise the space to ${tot} GB` : T`Raise the limit to ${max} GB` };
   }
   const first = S.candidates[0], others = k => k.seeders - (k.completed ? 1 : 0), safest = [...S.kept].sort((a, b) => others(b) - others(a))[0];
-  const why = T`The disk is full: ${first.name}, with only ${online(first)}, does not fit.`;
-  if (!safest || others(safest) <= first.seeders) return { why };
-  return { why: `${why} ${T`The safest one you keep is ${safest.name}, with ${others(safest)} other copies.`}`, open: safest.id, press: T`Show me which` };
+  if (!safest || others(safest) <= first.seeders) return { left: first, why: T`The disk is full.` };
+  return { left: first, why: T`The disk is full. The safest archive can make room.`, open: safest.id, press: T`Show me which` };
 }
 
 /* ---------- words ---------- */
@@ -122,6 +119,8 @@ function title(v) {
   const inState = s => v.filter(t => t.state === s), newOnes = inState('fresh').length + inState('later').length, over = inState('over').length;
   const safe = inState('safe')[0], arrivals = inState('arriving'), arriving = arrivals[0], queue = inState('approved').length;
   if (S.paused) return [T`Paused`, T`Checks continue. Downloading and sharing are stopped.`];
+  if (S.engine?.doing) return [T`Preparing the torrent program`, T`It takes a few minutes. You can close the page.`];
+  if (S.engine?.kind === 'none') return [T`Connect a torrent program`, T`Without one, Lastcopy only watches.`, { press: T`Choose`, engine: true }];
   if (S.vpn === 'inactive') return [T`Downloads off`, T`Downloads and sharing are stopped. They restart by themselves as soon as the service responds.`];
   if (over && !isChanged()) return [pl(over, 'archive does not fit', 'archives do not fit'), T`Choose whether to let them go or give Lastcopy more space. Meanwhile everything stays on the disk.`];
   if (newOnes) return [pl(newOnes, 'archive to approve', 'archives to approve'), FIRST[S.preferences.priority] + CHANCE];
@@ -135,6 +134,18 @@ function title(v) {
   if (arriving) return [T`Looking after ${pl(complete, 'archive', 'archives')}`, [move?.why, T`Still to arrive: ${arrivals.length === 1 ? arrivalText(arrivals) : pl(arrivals.length, 'archive', 'archives')}, ${arrivalSpeed(arrivals)}.`].filter(Boolean).join(' '), move];
   if (S.kept.length) return [T`Looking after ${pl(S.kept.length, 'archive', 'archives')}`, move?.why ?? T`All complete and shared.`, move];
   return [T`No archives to approve`, move?.why ?? T`With this space and the current numbers, none is suitable.`, move];
+}
+/* The dodo says the same thing as the title: whole when nothing is missing, asleep when paused, a shadow when downloads are off. */
+let shown = null;
+function drawFace(v) {
+  const inState = s => v.filter(t => t.state === s), arriving = inState('arriving'), waits = inState('fresh').length + inState('later').length;
+  const first = arriving.length && !waits && !S.kept.some(t => !t.missing);  // with something already complete, the title no longer counts the download
+  const done = S.paused ? 1 : S.vpn === 'inactive' ? 0 : begun() ? S.readings / 5 : first ? sum(arriving, t => t.size - t.missing) / sum(arriving) : 1;
+  const all = !waits && !arriving.length && inState('approved').length, mood = S.paused ? 'asleep' : all && shown ? 'glad' : '';
+  const n = pieces(done), key = `${n} ${S.paused} ${all}`;
+  if (shown?.key === key) return;
+  $('#face').innerHTML = dodo(done, { mood, before: !shown || shown.paused || S.paused || shown.n === n ? Infinity : shown.n < n ? shown.n : 0 });  // less than before: something new has begun
+  shown = { key, n, paused: S.paused };
 }
 const sinceDays = t => t.days ? T`On the disk for ${pl(t.days, 'day', 'days')}.` : T`On the disk since today.`;
 const linkText = t => t.lost ? T`Its disk is not connected. Sharing goes on when you connect it again.` : t.missing ? T`The files on your disk have changed, so it is no longer shared. They are untouched.`
@@ -170,7 +181,7 @@ function drawSummary() {
   $('#impact').hidden = false;
   setText($('#impact'), tile(T`What it looks for`, esc(way() === 'topics' && topics.length ? topics.join(', ') : T`Whatever is about to disappear`), change, ' class="text"')
     + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change}`, ' class="text"')
-    + tile(T`Checks`, T`${S.readings} of ${5}`, `<span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span><p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p>`, ' class="text"'));
+    + tile(T`Checks`, T`${S.readings} of ${5}`, `<p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p><span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span>`, ' class="text"'));
 }
 function drawImpact() {
   if (begun()) { drawSummary(); return; }
@@ -178,9 +189,9 @@ function drawImpact() {
   const show = S.kept.length > 0 && (best || S.uploaded_total);
   $('#impact').hidden = !show;
   if (!show) return;
-  setText($('#impact'), (best ? `<div class="tile"><p>${esc(best.name)}</p>${beforeAndNow(copiesBefore(best), others(best))}<b>${T`From ${copiesBefore(best)} to ${others(best)} copies`}</b><p class="m">${T`Complete copies besides yours`}</p></div>` : '')
-    + `<div class="tile"><p>${T`Since you keep them`}</p><b>${T`${better.length} of ${S.kept.length}`}</b><p class="m">${T`archives have more copies than when you took them`}</p></div>`
-    + `<div class="tile"><p>${T`Given to others`}</p><b>${G(S.uploaded_total)}</b><p class="m">${T`Data that left from your disk`}</p></div>`);
+  setText($('#impact'), (best ? `<div class="tile"><p>${esc(best.name)}</p><b>${T`From ${copiesBefore(best)} to ${others(best)} copies`}</b><p class="m">${T`copies besides yours`}</p>${beforeAndNow(copiesBefore(best), others(best))}</div>` : '')
+    + `<div class="tile"><p>${T`Archives now safer`}</p><b>${T`${better.length} of ${S.kept.length}`}</b><p class="m">${T`have more copies than before`}</p></div>`
+    + `<div class="tile"><p>${T`Given to others`}</p><b>${G(S.uploaded_total)}</b><p class="m">${T`sent from your disk`}</p></div>`);
 }
 
 /* ---------- first visit ---------- */
@@ -326,7 +337,7 @@ function updateRow(e, t, i) {
   e.className = `row item ${t.state} ${isOpen ? 'open' : ''} ${st.conf === t.id ? 'conf' : ''} ${st.fromBar && st.hov === t.id ? 'lit' : ''}`;
   e.style.setProperty('--i', st.wave ? Math.min(i, 8) : 0);
   q('.name span').textContent = t.name;
-  setText(q('.name small'), `${esc(tr(t.collection))}<em>, ${pl(t.waiting, 'person waiting', 'people waiting')}</em>`);
+  setText(q('.name small'), esc(tr(t.collection)));
   q('.name').setAttribute('aria-expanded', isOpen);
   e.querySelectorAll('.ticks i:not(.you)').forEach((x, n) => { x.className = n < t.copies ? 'yes' : ''; });
   const you = q('.you');
@@ -334,7 +345,7 @@ function updateRow(e, t, i) {
   you.style.setProperty('--p', t.share);
   q('.copies>span:last-child').textContent = pl(t.copies, 'copy', 'copies') + (t.percent === 100 ? ' ' + T`+ yours` : '');
   q('.wait').textContent = t.waiting;
-  q('.gb').textContent = G(t.size);
+  setText(q('.gb'), `${G(t.size)}<em>${pl(t.waiting, 'person waiting', 'people waiting')}</em>`);
   const acts = q('.acts'), h = actions(t);
   if (acts._text !== h) {
     const focused = acts.contains(D.activeElement);
@@ -457,6 +468,7 @@ function drawList(v) {
     $('#freshName').hidden = first || !all.fresh.length || !all.list.length;
     queueBox.hidden = !all.queue.length;
     $('.heading').hidden = first || (v.length > 0 && all.queue.length === v.length);
+    $('#actsHead').textContent = all.fresh.length ? T`Your choice` : T`Status`;
     $('#queueCount').textContent = `${pl(all.queue.length, 'archive', 'archives')}, ${G(sum(all.queue))}`;
     $('#queueWhy').textContent = queueText(all.queue);
     $('#rowsLabel').hidden = first || Object.values(all).every(l => l.length <= ROWS[0]);
@@ -486,7 +498,8 @@ function drawBelow() {
   [$('#outsideValue').textContent, $('#outsideNote').textContent] = reachability(S.from_outside);
   $('#let').textContent = S.next_reading ? T`One every ${S.preferences.reading_hours} hours, the next after ${clock(S.next_reading)}` : T`One every ${S.preferences.reading_hours} hours`;
   $('#letn').textContent = S.provisional ? T`${S.readings} of ${5}` : S.readings;
-  const groups = [[T`No complete copies`, T`They cannot be downloaded`, S.without_seeders], [T`Too big`, T`A single copy, but over the limit you chose`, S.too_large],
+  const left = nextMove()?.left;
+  const groups = [[T`Waiting for space`, T`The next rare archive, too big for now`, left ? [left] : []], [T`No complete copies`, T`They cannot be downloaded`, S.without_seeders], [T`Too big`, T`A single copy, but over the limit you chose`, S.too_large],
     [T`Released`, T`Safe by now`, S.released], [T`Given up`, T`Download stuck for ${pl(S.preferences.max_stall_days, 'day', 'days')} or bigger than expected`, S.given_up]];
   setText($('#lists'), groups.filter(g => g[2].length).map(([name, below, l]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="val">${l.length}</span>${ARROW}</summary><ul>${l.map(t => `<li><a href="${esc(t.page)}" target="_blank" rel="noreferrer">${esc(t.name)}</a><span>${G(t.size)}${l === S.released || l === S.given_up ? makeButton('reconsider', t, T`Put back`, 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
     + (S.uploaded_total ? `<div class="field"><div><h2>${T`Uploaded`}</h2><p class="m">${T`Data given to others so far`}</p></div><span class="val">${G(S.uploaded_total)}</span></div>` : ''));
@@ -590,6 +603,45 @@ function drawPreferences() {
   for (const e of D.querySelectorAll('[data-psw]')) e.setAttribute('aria-checked', p[e.dataset.psw]);
   for (const e of D.querySelectorAll('[data-ob]')) e.hidden = p.seed !== 'goal';
 }
+/* ---------- the program that downloads and shares ---------- */
+const PROGRAMS = { transmission: ['Transmission', 9091], qbittorrent: ['qBittorrent', 8080] };
+$('#engine summary').insertAdjacentHTML('beforeend', ARROW);
+let engineShown = '';
+function drawEngine() {
+  const m = S.engine;
+  $('#engine').hidden = !m;
+  if (!m) return;
+  const name = PROGRAMS[m.program]?.[0], locked = S.engine_locked, key = JSON.stringify([m, locked]);
+  if (key === engineShown) return;  // the form is not wiped while somebody is writing in it
+  engineShown = key;
+  $('#engineNow').textContent = m.doing ? T`One moment, it takes a few minutes` : { own: T`Lastcopy's own Transmission`, app: T`Your ${name}, at ${m.address}`, none: T`None yet: nothing is downloaded or shared` }[m.kind];
+  const row = (h, p, button) => `<div class="field"><div><h2>${h}</h2><p class="m">${p}</p></div>${button}</div>`;
+  const button = (action, text) => `<button class="b" data-engine="${action}"${locked ? ' disabled' : ''}>${text}</button>`;
+  const field = (k, h, p, value, more = '') => `<div class="field wide"><div><h2 id="e-${k}">${h}</h2><p class="m">${p}</p></div><label><input class="typed" name="${k}" value="${esc(value)}" aria-labelledby="e-${k}" autocomplete="off" spellcheck="false" ${more}></label></div>`;
+  const keeps = T`It is keeping archives: let them go first.`;
+  const form = `<form id="engineForm">
+    <div class="field"><div><h2 id="e-program">${T`Your program`}</h2><p class="m">${T`Transmission 4 or qBittorrent 5, or later`}</p></div><select name="program" aria-labelledby="e-program">${Object.entries(PROGRAMS).map(([k, [n]]) => `<option value="${k}"${k === m.program ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`
+    + field('address', T`Address`, T`The one of its web page`, m.address, 'required placeholder="127.0.0.1:9091"') + field('user', T`User`, T`Empty if it does not ask`, m.user)
+    + field('password', T`Password`, m.kind === 'app' ? T`Empty: it stays the same` : T`It stays on this machine`, '', 'type="password"') + field('folder', T`Lastcopy's folder`, T`As your program sees it. It must be able to write there`, m.folder)
+    + `<div class="field wide"><div><p class="m">${T`Lastcopy touches only its own torrents. Its VPN and speed limits do not apply here: those of your program do.`}</p></div><button class="b p">${T`Try and connect`}</button></div></form>`;
+  $('#engineBody').innerHTML = m.doing ? '' : (m.error && (m.error !== 'busy' || locked) ? `<div class="field"><p class="why">${m.error === 'busy' ? keeps : T`It did not work, and nothing was changed. The reason is in: journalctl -u lastcopy-transmission`}</p></div>` : '')
+    + (m.kind === 'own' ? row(T`Lastcopy's own Transmission`, locked ? keeps : T`Remove it to connect your own program`, button('remove', T`Remove`))
+      : m.kind === 'app' ? row(T`Your ${name}`, locked ? keeps : T`Its own torrents stay as they are`, button('disconnect', T`Disconnect`)) + form
+        : row(T`Set it up for me`, T`A Transmission only for Lastcopy`, button('add', T`Add`)) + form);
+}
+function openEngine() {
+  $('#engine').open = true;
+  $('#engine').scrollIntoView({ block: 'start', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+}
+D.addEventListener('submit', e => {
+  if (e.target.id !== 'engineForm') return;
+  e.preventDefault();
+  say(T`Asking your program`);
+  send({ action: 'engine_connect', ...Object.fromEntries(new FormData(e.target)) }, say);
+});
+D.addEventListener('change', e => {
+  if (e.target.form?.id === 'engineForm' && e.target.name === 'program') e.target.form.elements.address.placeholder = `127.0.0.1:${PROGRAMS[e.target.value][1]}`;
+});
 function setPreference(changes, revert) {
   const before = S.preferences;
   S = { ...S, preferences: { ...before, ...changes } };
@@ -626,6 +678,7 @@ function addSource() {
 }
 function sourceClick(d) {
   if (d.pick) { pickTopic(d.pick); return true; }
+  if (d.engine) { send({ action: 'engine_' + d.engine }, say); return true; }
   if ('begin' in d) { begin(); return true; }
   if ('change' in d) { st.edit = true; draw(); return true; }
   if (d.way) { st.way = d.way; applyPicks(); draw(); return true; }
@@ -658,9 +711,10 @@ function draw() {
   $('#P').hidden = false;
   D.body.classList.toggle('live', live && !dragging);
   bar.parentElement.classList.toggle('moved', live && !dragging);
-  const [sx, sc] = S.paused ? [T`Paused`, ''] : { active: [T`VPN on`, 'ok'], 'no VPN': [T`On, without VPN`, 'ok'], inactive: [T`Downloads off`, 'no'] }[S.vpn] || [T`No VPN chosen`, ''];
+  const [sx, sc] = S.paused ? [T`Paused`, ''] : { active: [T`VPN on`, 'ok'], 'no VPN': [T`On, without VPN`, 'ok'], inactive: [T`Downloads off`, 'no'], 'your app': [T`On, with your program`, 'ok'] }[S.vpn] || [T`Only watching`, ''];
   $('#state').textContent = sx; $('#state').className = 'state ' + sc;
   $('#paused').textContent = S.paused ? T`Resume` : T`Pause`;
+  drawFace(v);
   setText($('#h'), esc(h), true); setText($('#hs'), esc(hs), !v.some(t => t.state === 'arriving'));
   $('#all').classList.toggle('gone', S.paused || isChanged() || v.filter(t => t.state === 'fresh').length < 2);
   $('#next').hidden = !move?.press; $('#next').textContent = move?.press ?? ''; $('#all').hidden = !!move?.press;
@@ -674,6 +728,7 @@ function draw() {
   drawList(v);
   drawBelow();
   drawPreferences();
+  drawEngine();
   drawSaveBar(v);
   st.wave = false;
 }
@@ -723,7 +778,7 @@ async function refresh() {
     accept(s);
   } catch {
     if (ticket !== frame) return;
-    if (!S) { $('#P').hidden = false; $('#h').textContent = T`Lastcopy is not responding`; $('#hs').textContent = T`I will try again in a minute.`; return; }
+    if (!S) { $('#P').hidden = false; $('#h').textContent = T`Lastcopy is not responding`; $('#hs').textContent = T`I will try again in a minute.`; $('#face').innerHTML = dodo(0); return; }
     S = { ...S, responding: false };
   }
   draw();
@@ -781,6 +836,7 @@ D.addEventListener('click', e => {
   else if (d.gone) { st.conf = st.sel = null; send({ action: 'remove', id: d.gone }, say); }
   else if ('revert' in d) { const f = toast; hush(); f?.(); }
   else if ('next' in d) {
+    if (S.engine?.kind === 'none') { openEngine(); return; }
     const m = nextMove();
     if (m?.open) { st.sel = m.open; queueBox.open ||= entries().some(t => t.id === m.open && inQueue(t)); } else if (m?.tot) { st.tot = m.tot; st.max = m.max; }
     draw();
@@ -867,6 +923,7 @@ const withoutMotion = f => { const x = live; live = false; f(); live = x; D.body
 new ResizeObserver(() => withoutMotion(draw)).observe(bar);
 D.addEventListener('visibilitychange', () => { if (!D.hidden) refresh(); });
 setInterval(() => { if (!D.hidden && !inFlight && !dragging && st.conf === null) refresh(); }, 60000);
+setInterval(() => { if (!D.hidden && !inFlight && !dragging && S?.engine?.doing) refresh(); }, 5000);
 /* During downloads it asks only for the numbers that change. */
 setInterval(async () => {
   if (D.hidden || inFlight || dragging || !S?.kept.some(t => !t.completed)) return;
@@ -880,4 +937,4 @@ setInterval(async () => {
 }, 3000);
 hush();
 loadSources();
-Promise.all([refresh(), D.fonts.ready]).then(() => { withoutMotion(draw); requestAnimationFrame(() => { live = true; D.body.classList.add('live'); }); });
+Promise.all([refresh(), D.fonts.ready]).then(() => { withoutMotion(draw); requestAnimationFrame(() => { live = true; D.body.classList.add('live'); }); if (location.hash === '#engine') openEngine(); });

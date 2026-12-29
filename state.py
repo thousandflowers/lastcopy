@@ -54,7 +54,8 @@ def build(brain, now):
                     "collection": conf.names.get(t["collection"]) or t["title"] or t["collection"],
                     **_source(t), "seeders": a.last_seeders(t["hash"]),
                     "waiting": latest.get(t["hash"], {}).get("waiting", 0), **other}
-        vpn = ("active" if brain.engine.vpn else "no VPN") if ready else ("inactive" if brain.engine.configured else "not chosen yet")
+        program = brain.connection.state() if brain.connection else None
+        vpn = ("your app" if program and program["kind"] == "app" else "active" if brain.engine.vpn else "no VPN") if ready else ("inactive" if brain.engine.configured else "not chosen yet")
         before = a.one("SELECT MIN(ts) ts, COUNT(*) n FROM readings")
         last = a.last_reading()
         links, absent = brain.links(), brain.absent()
@@ -83,6 +84,8 @@ def build(brain, now):
             "updated": _iso(now),
             "vpn": vpn,
             "is_on": ready,
+            "engine": program,
+            "engine_locked": brain.is_busy(),
             "from_outside": json.loads(a.note("from_outside", "null")) if brain.wants_port() else None,
             "mode": "automatic" if conf.automatic else "propose",
             "topics": brain.sources.topics(),

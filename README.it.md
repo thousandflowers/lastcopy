@@ -1,5 +1,7 @@
 # Lastcopy
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/header-dark.svg"><img src="images/it/header.svg" alt="Lastcopy: tiene in vita archivi pubblici rari, da un disco di casa"></picture>
+
 [![tests](https://github.com/thousandflowers/lastcopy/actions/workflows/tests.yml/badge.svg)](https://github.com/thousandflowers/lastcopy/actions/workflows/tests.yml) [English](README.md)
 
 Lastcopy tiene in vita archivi pubblici che rischiano di sparire. Cerca i torrent rimasti con pochissime copie complete, li scarica su un disco di casa e li condivide finché servono.
@@ -18,7 +20,7 @@ Vai subito a: [installazione](#installazione), [Docker](#con-docker), [aggiornar
 
 > **Prima di iniziare.** Chi condivide un torrent ne risponde. Lastcopy non può controllare le licenze: accendi solo fonti con contenuti che hai il diritto di condividere. Chi partecipa vede il tuo indirizzo IP, come con ogni torrent, a meno di [usare una VPN](#usare-una-vpn).
 
-![La pagina di Lastcopy con 335 archivi: cosa aspetta da te, lo spazio usato e le copie complete di ogni archivio](images/it/page.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/page-dark.png"><img src="images/it/page.png" alt="La pagina di Lastcopy con 335 archivi: cosa aspetta da te, lo spazio usato e le copie complete di ogni archivio"></picture>
 
 ## Perché non condividere e basta da SciOp?
 
@@ -30,13 +32,17 @@ Si può, e aiuta: apri [SciOp](https://sciop.net), prendi un torrent e lascialo 
 
 Se vuoi scegliere ogni torrent a mano, basta un normale programma per torrent.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/together-dark.svg"><img src="images/it/together.svg" alt="Sei Lastcopy e sei archivi con una sola copia: se tutti prendessero lo stesso, cinque resterebbero a rischio. Tirando a sorte, quattro sono più al sicuro"></picture>
+
 ## Come funziona
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/how-dark.svg"><img src="images/it/how.svg" alt="Cinque passi: legge, sceglie, propone, custodisce, lascia"></picture>
 
 1. **Legge.** Ogni 6 ore controlla quante copie complete ha ogni torrent delle fonti accese.
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
 3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. Con **Fai da solo** decide lui.
-4. **Custodisce.** Scarica e condivide, più veloce di notte e più piano di giorno. Un giorno dopo il download, e poi ogni 30, rilegge i file di ogni archivio, uno alla volta e di notte: se qualcuno è rovinato ti avvisa e lo riscarica. Se un download non avanza per 7 giorni, rinuncia e lo spazio passa a un altro archivio.
-5. **Lascia.** Propone di togliere un archivio solo quando è al sicuro: dopo almeno 14 giorni di custodia e con almeno altre 5 copie complete per 7 giorni di fila. Il numero deve essere confermato da almeno due tracker, o dall'unico che risponde: uno solo può gonfiarlo. Se nessuno risponde, resta. Poi tira a sorte a ogni lettura se tocca a lui uscire, per non farlo insieme agli altri Lastcopy: di solito servono pochi giorni, o qualche settimana se le copie sono appena sufficienti.
+4. **Custodisce.** Scarica e condivide. Ogni 30 giorni rilegge i file, per controllare che siano intatti.
+5. **Lascia.** Dopo almeno 14 giorni di custodia, e 7 giorni di fila con altre 5 copie complete, propone di togliere l'archivio.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
@@ -53,9 +59,25 @@ Ogni Lastcopy ha il suo sorteggio, così tanti Lastcopy salvano archivi diversi.
 
 ### Quanto condivide
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/life-dark.svg"><img src="images/it/life.svg" alt="La vita di un archivio, giorno per giorno: poche copie, il tuo OK, la tua copia, poi altre cinque e propone di lasciare"></picture>
+
 - **Finché servono** (di partenza): fino a quando l'archivio è al sicuro, come al punto 5.
 - **Per sempre:** non propone mai di lasciarlo.
 - **Fino a un obiettivo:** fino a ridare un certo numero di volte il suo peso. In partenza tiene comunque gli archivi ancora rari.
+
+### Come custodisce
+
+- È più veloce di notte e più lento di giorno.
+- Il primo controllo è un giorno dopo il download. I controlli si fanno di notte, un archivio alla volta.
+- Se un file è rovinato, ti avvisa e lo riscarica.
+- Se un download non avanza per 7 giorni, rinuncia e lo spazio passa a un altro archivio.
+
+### Come lascia
+
+- Le copie devono essere confermate da almeno due tracker, o dall'unico che risponde: uno solo può gonfiare il numero.
+- Se nessuno risponde, l'archivio resta.
+- A ogni lettura tira a sorte, così tanti Lastcopy non escono insieme.
+- Di solito servono pochi giorni, o qualche settimana se le copie sono appena sufficienti.
 
 ### Quando ti avvisa
 
@@ -96,7 +118,7 @@ A dicembre 2026 i 7 siti hanno in tutto circa 820 fonti. Si cercano per parola, 
 
 **Aggiungi solo contenuti che hai il diritto di condividere.** Lastcopy non può controllarlo, e chi condivide un torrent ne risponde.
 
-![La ricerca "clima" tra le fonti, con i filtri per argomento](images/it/sources.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/sources-dark.png"><img src="images/it/sources.png" alt="La ricerca &quot;clima&quot; tra le fonti, con i filtri per argomento"></picture>
 
 ## La pagina
 
@@ -137,7 +159,7 @@ Un disco USB collegato al Raspberry viene montato da solo, in sola lettura, a me
 
 La pagina `/adopt` fa tre domande (cosa ti interessa, quanto spazio hai, come vuoi aiutare) e propone fino a tre archivi. Chi non ha Lastcopy può aprire il sito originale e condividere il torrent con un programma qualsiasi.
 
-![Il risultato del test: tre archivi proposti](images/it/adopt.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/adopt-dark.png"><img src="images/it/adopt.png" alt="Il risultato del test: tre archivi proposti"></picture>
 
 ## Installazione
 
@@ -181,7 +203,7 @@ Lo script trova da solo l'indirizzo del computer e la sua rete, e li scrive in `
 | `torrent_port` | La porta su cui arrivano gli altri |
 | `vpn`, `vpn_dns`, `readings_vpn_only` | Facoltativi, vedi [Usare una VPN](#usare-una-vpn) |
 
-Lo script crea l'utente `lastcopy`, installa Transmission se manca, genera la password e avvia i servizi.
+Lo script crea l'utente `lastcopy`, chiede quale programma torrent usare, genera la password e avvia i servizi.
 
 **Se usi già Transmission:** il tuo non viene toccato. Lastcopy ne avvia uno suo, separato, con le sue impostazioni e la sua porta. Se non ce l'hai, lo script installa il pacchetto e blocca il suo servizio `transmission-daemon`, che altrimenti partirebbe per conto suo.
 
@@ -196,9 +218,21 @@ Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa vu
 - **Quello che sta per sparire:** Lastcopy parte da 22 fonti scelte tra clima, scienza, storia e dati pubblici.
 - **Solo certi argomenti:** usa solo le fonti sugli argomenti che scegli, e aggiunge quelle nuove quando compaiono. Le fonti segnate come sensibili non si accendono mai da sole, e da LinuxTracker ne prende al massimo 40, per non sovraccaricare il sito.
 
-![La prima schermata: quello che sta per sparire, o solo certi argomenti](images/it/first.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/first-dark.png"><img src="images/it/first.png" alt="La prima schermata: quello che sta per sparire, o solo certi argomenti"></picture>
 
 Scegli quanto spazio dare e premi **Avvia**. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
+
+### Il tuo programma torrent
+
+Alla prima installazione lo script chiede: **Preparalo tu** (la scelta normale) o **Collego la mia app**. Con la seconda non installa Transmission, e colleghi il tuo programma dalla pagina, alla voce **Programma torrent**.
+
+- Funziona con Transmission 4 e qBittorrent 5, o più recenti. Il programma deve poter scrivere nella cartella di Lastcopy.
+- Lastcopy tocca solo i suoi torrent, mai i tuoi, e mai le impostazioni del tuo programma.
+- Lì la VPN e i limiti di velocità di Lastcopy non valgono: valgono quelli del tuo programma.
+- Puoi cambiare idea dalla pagina, ma solo quando non custodisce archivi.
+- È nuovo: provato su Debian 13 con Transmission 4.1 e qBittorrent 5.1, sulla stessa macchina di Lastcopy.
+
+Per far scrivere il tuo programma, Lastcopy apre la sua cartella a tutti gli utenti della macchina: possono aggiungere file, non cancellare quelli degli altri.
 
 ### Con Docker
 
@@ -325,13 +359,18 @@ Se segnali un problema, scrivi la versione: `journalctl -u lastcopy | grep "Last
 
 ## Com'è fatto
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/parts-dark.svg"><img src="images/it/parts.svg" alt="Cosa gira dove: Lastcopy e il suo Transmission in casa, siti e tracker da un lato, le altre persone dall'altro"></picture>
+
 Due servizi separati: `lastcopy` decide e mostra la pagina, `lastcopy-download` è un Transmission dedicato che scarica e condivide.
 
 | File | Compito |
 |---|---|
 | `lastcopy.py` | Avvio e giro ogni 5 minuti |
 | `brain.py` | Tutte le decisioni: cosa prendere, tenere e lasciare |
-| `engine.py` | Parla con Transmission |
+| `engine.py` | Parla con il suo Transmission |
+| `apps.py` | Parla con il tuo Transmission o qBittorrent |
+| `connection.py` | Quale programma torrent è in uso |
+| `transmission.sh` | Aggiunge o toglie il suo Transmission quando lo chiede la pagina, e nient'altro |
 | `sciop.py`, `academic.py`, `sites.py` | Leggono i siti |
 | `pauses.py` | Quanto lasciare in pace un sito |
 | `tracker.py` | Chiede ai tracker quante copie ci sono |

@@ -15,8 +15,14 @@ function jobText(j) {
   if (j.step === 'upload') return sending?.id === j.id ? T`Sending: ${part(sending.done, j.size)}%. Keep this page open.` : T`Interrupted. Choose the same folder again and it goes on from there.`;
   return j.way === 'link' ? T`Getting ready` : T`Copying: ${part(j.done, j.size)}%. You can close the page.`;
 }
+/* It looks around while the search goes on, and holds what it has found. It is always there, so nothing moves when a search starts. */
+function drawMineFace() {
+  const s = M.search, mood = s && !s.done || here?.wait ? 'looking' : s?.found.length || here?.found?.length ? 'found' : '';
+  setText($('#mineFace'), dodo(1, { mood }));
+}
 function drawMine() {
   if (!M) return;
+  drawMineFace();
   const s = M.search, busy = s && !s.done;
   const jobs = M.jobs.map(j => mineRow(esc(j.name), `${jobText(j)}${j.from ? ` <span class="path">${esc(j.from)}</span>` : ''}`,
     `${sizeText(j.size)} ${j.step === 'ok' || j.step === 'bad' ? mineButton('minedone', j.id, T`OK`) : j.step === 'upload' && sending?.id !== j.id ? mineButton('minedone', j.id, T`Cancel`, 'bq') : ''}`, 'wide'));

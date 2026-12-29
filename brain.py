@@ -56,6 +56,7 @@ class Brain:
         self.sources = Sources(store)
         self.lock = threading.RLock()
         self.fetch, self._inside, self._looking = fetch_torrent, {}, threading.Lock()
+        self.connection = None  # which program downloads, see connection.py
         self.mine = None  # the files the user already has, see mine.py
         self._chance_seed = store.note("chance_seed") or secrets.token_hex(16)
         store.set_note("chance_seed", self._chance_seed)
@@ -415,6 +416,18 @@ class Brain:
                 return "Put back among the candidates" if ok else NOT_FOUND
             return "Unknown command"
 
+    def is_busy(self):
+        """There are archives in care: the program that holds them cannot be taken away."""
+        return bool(self.store.choices("approved", "kept") or self.jobs())
+
+    def change_engine(self, action, d):
+        app = self.connection.try_app(d) if action == "engine_connect" else None  # over the network: without the lock
+        with self.lock:
+            message = self.connection.command(action, app, self.is_busy())
+            self.engine = self.connection.engine()
+            self._port_after = 0
+            return message
+
     def is_paused(self):
         return self.conf.paused or self.store.note("paused") == "yes"
 
@@ -644,7 +657,7 @@ class Brain:
             self.store.write("UPDATE choices SET verifying=? WHERE hash=?", now, s["hash"])
         else:  # it verifies the files already on the disk by itself
             self.engine.add(s, data=data)
-        log.warning("Transmission had lost it, added again: %s", s["hash"])
+        log.warning("the torrent program had lost it, added again: %s", s["hash"])
 
     def _read_at(self, s):
         return self.store.read_at().get(sites.source(s["collection"]))

@@ -7,7 +7,8 @@ const language = (() => {
 })();
 const LOCALE = LANGUAGES[language][1], COLUMN = ['it', 'zh', 'ru'].indexOf(language), FORMS = new Intl.PluralRules(LOCALE);
 const tr = k => (COLUMN < 0 ? k : PHRASES[k]?.[COLUMN]) ?? k;
-const insert = (phrase, values) => phrase.replace(/\{(\d)\}/g, (_, i) => values[i]);
+/* A number never leaves its unit alone on the next line. */
+const insert = (phrase, values) => phrase.replace(/\{(\d)\}/g, (_, i) => values[i]).replace(/(\d) (?=[GM]B)/g, '$1\u00a0');
 /* T`Downloaded ${a} of ${b}` looks up "Downloaded {0} of {1}". */
 const T = (pieces, ...values) => insert(tr(pieces.reduce((a, p, i) => `${a}{${i - 1}}${p}`)), values);
 /* The number with the right word. English and Italian have two forms, Russian three, Chinese one. */

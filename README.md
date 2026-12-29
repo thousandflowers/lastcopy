@@ -1,5 +1,7 @@
 # Lastcopy
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/header-dark.svg"><img src="images/header.svg" alt="Lastcopy: keeps rare public archives alive, from a disk at home"></picture>
+
 [![tests](https://github.com/thousandflowers/lastcopy/actions/workflows/tests.yml/badge.svg)](https://github.com/thousandflowers/lastcopy/actions/workflows/tests.yml) [Italiano](README.it.md)
 
 Lastcopy keeps public archives alive when they are at risk of disappearing. It looks for torrents with very few complete copies left, downloads them to a disk at home, and shares them for as long as they are needed.
@@ -18,7 +20,7 @@ Go straight to: [installation](#installation), [Docker](#with-docker), [updating
 
 > **Before you start.** Whoever shares a torrent is responsible for it. Lastcopy cannot check licences: turn on only sources with content you have the right to share. The other people taking part see your IP address, as with any torrent, unless you [use a VPN](#using-a-vpn).
 
-![The Lastcopy page with 335 archives: what it needs from you, used space, and complete copies of each archive](images/page.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/page-dark.png"><img src="images/page.png" alt="The Lastcopy page with 335 archives: what it needs from you, used space, and complete copies of each archive"></picture>
 
 ## Why not just seed SciOp?
 
@@ -30,15 +32,21 @@ You can, and it helps: open [SciOp](https://sciop.net), take a torrent and leave
 
 If you want to choose every torrent yourself, a normal torrent program is enough.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/together-dark.svg"><img src="images/together.svg" alt="Six Lastcopys and six archives with one copy left: if all took the same one, five would stay at risk. By drawing lots, four become safer"></picture>
+
 ## How it works
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/how-dark.svg"><img src="images/how.svg" alt="Five steps: reads, chooses, proposes, cares, lets go"></picture>
 
 1. **Reads.** Every 6 hours it checks how many complete copies each torrent has, for every source you turned on.
 2. **Chooses.** A torrent is rare if it has 1 to 3 complete copies. It must stay rare for at least 3 checks over about 24 hours, so a brief dip is not enough.
 3. **Proposes.** It shows the proposals that fit in the space you gave it and waits for your OK. With **Run on its own** it decides by itself.
-4. **Cares.** It downloads and shares, faster at night and slower during the day. One day after the download, and then every 30 days, it reads each archive again, one at a time and at night: if a file is damaged, it warns you and downloads it again. If a download makes no progress for 7 days, it gives up and the space goes to another archive.
-5. **Lets go.** It proposes removing an archive only when it is safe: after at least 14 days in care, and with at least 5 other complete copies for 7 days in a row. The number must be confirmed by at least two trackers, or by the only one that answers, because a single tracker can inflate it. If none answers, the archive stays. It then draws lots at each check to see whether it is its turn, so as not to leave together with other Lastcopys: usually a few days, or a few weeks if there are only just enough copies.
+4. **Cares.** It downloads and shares. Every 30 days it reads the files again, to check that they are intact.
+5. **Lets go.** After at least 14 days in care, and 7 days in a row with 5 other complete copies, it proposes removing the archive.
 
 These are the starting values. You can change them from the page.
+
+![Six archives are proposed, and nothing is downloaded until you approve](images/approve.gif)
 
 ### What it takes first
 
@@ -53,9 +61,25 @@ Each Lastcopy has its own draw, so many Lastcopys save different archives.
 
 ### How long it shares
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/life-dark.svg"><img src="images/life.svg" alt="The life of one archive, day by day: few copies, your OK, your copy, then five others and it proposes to leave"></picture>
+
 - **While needed** (the default): until the archive is safe, as in step 5.
 - **Forever**: it never proposes letting it go.
 - **Up to a target**: until it has given back its size a certain number of times. By default it still keeps archives that are rare.
+
+### How it cares
+
+- It is faster at night and slower during the day.
+- The first check is one day after the download. Checks run at night, one archive at a time.
+- If a file is damaged, it warns you and downloads it again.
+- If a download makes no progress for 7 days, it gives up and the space goes to another archive.
+
+### How it lets go
+
+- At least two trackers must confirm the copies, or the only one that answers: a single tracker can inflate the number.
+- If none answers, the archive stays.
+- It draws lots at each check, so that many Lastcopys do not leave together.
+- It usually takes a few days, or a few weeks if there are only just enough copies.
 
 ### When it alerts you
 
@@ -96,7 +120,7 @@ As of December 2026 the 7 sites have about 820 sources in all. You can search th
 
 **Only add content you have the right to share.** Lastcopy cannot check this, and whoever shares a torrent is responsible for it.
 
-![Searching the sources for "climate", with topic filters](images/sources.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/sources-dark.png"><img src="images/sources.png" alt="Searching the sources for &quot;climate&quot;, with topic filters"></picture>
 
 ## The page
 
@@ -129,6 +153,8 @@ Maybe the rare archive is already on one of your disks. In **Files you already h
 
 If the disk is connected to your computer, use **Choose a folder**: the browser compares the files there, and sends only the archives you pick. The names of your files never leave the computer.
 
+![A paper with one copy left is found on an old disk, and shared from there](images/disk.gif)
+
 Your files are only read. Before sharing, everything is compared with the torrent, and whatever is not identical is discarded. Only the sources you turned on are searched.
 
 A USB disk plugged into the Raspberry is mounted by itself, read-only, unless something else already uses it. It works with ext4, exFAT, FAT, NTFS, XFS, Btrfs and HFS+. For a Mac disk in APFS, connect it to the Mac and use Choose a folder.
@@ -137,7 +163,7 @@ A USB disk plugged into the Raspberry is mounted by itself, read-only, unless so
 
 The `/adopt` page asks three questions (what interests you, how much space you have, how you want to help) and suggests up to three archives. People without Lastcopy can open the original site and share the torrent with any program.
 
-![The result of the test: three suggested archives](images/adopt.png)
+![The result of the test: three suggested archives](images/quiz.gif)
 
 ## Installation
 
@@ -181,7 +207,7 @@ The script finds the computer's address and network by itself and writes them to
 | `torrent_port` | The port other people connect to |
 | `vpn`, `vpn_dns`, `readings_vpn_only` | Optional, see [Using a VPN](#using-a-vpn) |
 
-The script creates the `lastcopy` user, installs Transmission if it is missing, generates the password and starts the services.
+The script creates the `lastcopy` user, asks which torrent program to use, generates the password and starts the services.
 
 **If you already use Transmission:** yours is not touched. Lastcopy starts its own, separate, with its own settings and port. If you do not have it, the script installs the package and blocks its `transmission-daemon` service, which would otherwise start on its own.
 
@@ -196,9 +222,21 @@ Then open the address the script prints at the end. The page asks what you want 
 - **Whatever is about to disappear:** Lastcopy starts with 22 sources chosen among climate, science, history and public data.
 - **Only certain topics:** it uses only the sources about the topics you pick, and adds new ones as they appear. Sources marked as sensitive are never turned on by themselves, and from LinuxTracker it takes at most 40, so as not to overload the site.
 
-![The first screen: whatever is about to disappear, or only certain topics](images/first.png)
+![The first screen: whatever is about to disappear, or only certain topics](images/topics.gif)
 
 Choose how much space to give and press **Start**. The first proposals arrive after about a day of checks, and each one waits for your OK.
+
+### Your own torrent program
+
+At the first installation the script asks: **Set it up for me** (the usual choice) or **I'll connect my own app**. With the second one it installs no Transmission, and you connect yours on the page, under **Torrent program**.
+
+- It works with Transmission 4 and qBittorrent 5, or later. The program must be able to write in Lastcopy's folder.
+- Lastcopy touches only its own torrents, never yours, and never the settings of your program.
+- Lastcopy's VPN and speed limits do not apply there: those of your program do.
+- You can change your mind on the page, but only when no archive is in care.
+- It is new: tested on Debian 13 with Transmission 4.1 and qBittorrent 5.1, on the same machine as Lastcopy.
+
+To let your program write there, Lastcopy opens its folder to every user of the machine: they can add files, not delete those of others.
 
 ### With Docker
 
@@ -324,13 +362,18 @@ If you report a problem, include the version: `journalctl -u lastcopy | grep "La
 
 ## How it is built
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/parts-dark.svg"><img src="images/parts.svg" alt="What runs where: Lastcopy and its Transmission at home, sites and trackers on one side, other people on the other"></picture>
+
 There are two separate services: `lastcopy` decides and shows the page, `lastcopy-download` is a dedicated Transmission that downloads and shares.
 
 | File | Job |
 |---|---|
 | `lastcopy.py` | Startup, and a round every 5 minutes |
 | `brain.py` | Every decision: what to take, keep and let go |
-| `engine.py` | Talks to Transmission |
+| `engine.py` | Talks to its own Transmission |
+| `apps.py` | Talks to your Transmission or qBittorrent |
+| `connection.py` | Which torrent program is in use |
+| `transmission.sh` | Adds or removes its own Transmission when the page asks, and nothing else |
 | `sciop.py`, `academic.py`, `sites.py` | Read the sites |
 | `pauses.py` | How long to leave a site alone |
 | `tracker.py` | Asks trackers how many copies exist |

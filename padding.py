@@ -16,7 +16,8 @@ def free_up(folder):
             f = os.path.join(where, name)
             before = os.lstat(f).st_blocks * 512
             if before > 2 * BLOCK:  # below this only the tail is left, which cannot be removed
-                subprocess.run(["fallocate", "-d", f], check=True)
+                if subprocess.run(["fallocate", "-d", f], check=False).returncode:  # written by the user's own app: not ours to change
+                    continue
                 freed += before - os.lstat(f).st_blocks * 512
     return freed
 

@@ -116,9 +116,31 @@ def _check(data):
     return data
 
 
+def to_change(torrents, download, everything, stopped, leave):
+    """torrents: (hash, still incomplete, stopped now). Returns those to stop and those to start."""
+    lists = {True: [], False: []}
+    for h, incomplete, is_stopped in torrents:
+        should_stop = everything or h in stopped or (download and incomplete)
+        if h not in leave and should_stop != is_stopped:
+            lists[should_stop].append(h)
+    return lists[True], lists[False]
+
+
 class Transmission:
     """Lastcopy's own Transmission (lastcopy-download.service), not one the user may already have."""
     configured = True
+    headers = {}
+
+    def _exchange(self, body, headers):
+        c = _UnixConnection(self.socket_path)
+        try:
+            c.request("POST", "/transmission/rpc", body, headers)
+            r = c.getresponse()
+            return r.status, r.read(), r.headers
+        except (OSError, http.client.HTTPException) as e:
+            raise EngineError(f"Transmission does not answer: {type(e).__name__}") from e
+        finally:
+            c.close()
 
     def __init__(self, socket_path, folder, fetch=fetch_torrent, announce=None, vpn=""):
         self.vpn = vpn
@@ -129,29 +151,21 @@ class Transmission:
         """each: what to keep of every object of the answer, so that a very long one takes little memory."""
         body = json.dumps({"method": method, "arguments": arguments})
         for _ in range(2):  # the first time it answers 409 with the session code to use
-            c = _UnixConnection(self.socket_path)
-            try:
-                c.request("POST", "/transmission/rpc", body, {"X-Transmission-Session-Id": self.session})
-                r = c.getresponse()
-                text = r.read()
-            except (OSError, http.client.HTTPException) as e:
-                raise EngineError(f"Transmission does not answer: {type(e).__name__}") from e
-            finally:
-                c.close()
-            if r.status != 409:
+            status, text, answer = self._exchange(body, {"X-Transmission-Session-Id": self.session, **self.headers})
+            if status != 409:
                 break
-            self.session = r.getheader("X-Transmission-Session-Id", "")
+            self.session = answer.get("X-Transmission-Session-Id", "")
         try:
             d = json.loads(text, object_hook=each)
         except ValueError as e:
-            raise EngineError(f"Transmission: answer {r.status}") from e
+            raise EngineError(f"Transmission: answer {status}") from e
         if d.get("result") != "success":
             raise EngineError(f"Transmission: {d.get('result')}")
         return d.get("arguments", {})
 
     def _torrents(self):
         return self._ask("torrent-get", fields=["hashString", "leftUntilDone", "sizeWhenDone", "uploadedEver",
-                                                "rateDownload", "status", "peersConnected", "metadataPercentComplete"])["torrents"]
+                                                "rateDownload", "status", "peersConnected", "metadataPercentComplete", "downloadDir", "error"])["torrents"]
 
     def ready(self):
         if self.vpn and not os.path.exists(f"/sys/class/net/{self.vpn}"):
@@ -222,13 +236,8 @@ class Transmission:
     def stop(self, download, everything, stopped=(), leave=()):
         """download=True stops only downloads, everything=True sharing too, stopped = those stopped by hand,
         leave = those being checked: stopping them would interrupt the check."""
-        by_hand, stopped, to_start = set(stopped), [], []
-        for t in self._torrents():
-            if t["hashString"] in leave:
-                continue
-            should_stop = everything or t["hashString"] in by_hand or (download and (t["leftUntilDone"] > 0 or self._no_listing(t)))
-            if should_stop != (t["status"] == 0):
-                (stopped if should_stop else to_start).append(t["hashString"])
+        stopped, to_start = to_change([(t["hashString"], t["leftUntilDone"] > 0 or self._no_listing(t), t["status"] == 0) for t in self._torrents()],
+                                      download, everything, stopped, leave)
         if stopped:
             self._ask("torrent-stop", ids=stopped)
         if to_start:

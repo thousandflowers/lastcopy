@@ -22,6 +22,7 @@ from brain import Brain, gb
 from config import VERSION, ConfigError, read_home, read_conf, read_secrets
 from languages import say
 from engine import SOCKET, NoVPN, Transmission, personal_announce, fetch_torrent
+from connection import Connection
 from pauses import refusal
 from mine import Mine
 from web import create_server
@@ -101,6 +102,7 @@ def read_sites(brain, now):
 
 def run_once(brain):
     now = time.time()
+    brain.engine = brain.connection.engine()  # the service, or start.sh, may have added or removed Transmission
     try:
         brain.defaults = read_conf(f"{CONF}/lastcopy.conf")
         brain.store.set_note("config_error", "")
@@ -120,12 +122,12 @@ def serve():
     home = read_home(f"{CONF}/lastcopy.conf")
     secrets = read_secrets(f"{CONF}/secrets.conf")
     key = secrets["academic"]
-    engine = Transmission(SOCKET, home.folder, fetch=partial(fetch_torrent, cookie=key),
-                          announce=partial(personal_announce, cookie=key) if key else None,
-                          vpn=home.vpn)
-    brain = Brain(Store(f"{DATA}/lastcopy.db"), engine, ntfy(secrets["ntfy_channel"]), partial(space, home.disk),
+    fetch, announce = partial(fetch_torrent, cookie=key), partial(personal_announce, cookie=key) if key else None
+    connection = Connection(CONF, DATA, home.folder, Transmission(SOCKET, home.folder, fetch=fetch, announce=announce, vpn=home.vpn), fetch, announce)
+    brain = Brain(Store(f"{DATA}/lastcopy.db"), connection.engine(), ntfy(secrets["ntfy_channel"]), partial(space, home.disk),
                   read_conf(f"{CONF}/lastcopy.conf"), disk_errors=partial(health.errors, home.disk),
                   last_backup=partial(backup.latest, home.copies))
+    brain.connection = connection
     brain.mine = Mine(brain, home.folder)
     threading.Thread(target=brain.mine.run, daemon=True).start()
     threading.Thread(target=brain.run_downloads, daemon=True).start()

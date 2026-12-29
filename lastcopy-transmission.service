@@ -1,0 +1,7 @@
+[Unit]
+Description=Lastcopy: adds or removes its own Transmission, and nothing else
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15min
+ExecStart=/opt/lastcopy/transmission.sh

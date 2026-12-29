@@ -4,6 +4,7 @@
 !*.html
 !*.js
 !*.woff2
+!icon.svg
 !*.service
 !lastcopy.conf
 !font-license.txt
