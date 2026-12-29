@@ -98,7 +98,7 @@ Per leggere la password della pagina:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa ti interessa, per argomento, e come scegliere. Sceglie sempre tra archivi con poche copie rimaste, e a ogni persona ne toccano di diversi:
+Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede come scegliere e, se vuoi, quali argomenti ti interessano. Sceglie sempre tra archivi con poche copie rimaste, e a ogni persona ne toccano di diversi:
 
 - **Misto** (di partenza): uno alla volta da ognuno dei tre qui sotto.
 - **Difficili da rifare:** archivi scelti a mano, ognuno con il perché, chi l'ha scelto e lo studio, se c'è. [Puoi proporne uno](CONTRIBUTING.md).
@@ -107,7 +107,7 @@ Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa ti
 
 Parte da 22 fonti scelte tra clima, scienza, storia e dati pubblici. Se scegli **solo certi argomenti**, usa solo le fonti sugli argomenti che scegli, e aggiunge quelle nuove quando compaiono. Le fonti segnate come sensibili non si accendono mai da sole, e da LinuxTracker ne prende al massimo 40, per non sovraccaricare il sito.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/first-dark.png"><img src="images/it/first.png" alt="La prima schermata: gli argomenti tra cui scegliere, e quanti archivi rari ci sono in ognuno"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/it/first-dark.png"><img src="images/it/first.png" alt="La prima schermata: quattro modi di scegliere, e gli argomenti da spuntare"></picture>
 
 Scegli quanto spazio dare e premi **Avvia**. Le prime proposte arrivano dopo circa un giorno di letture, e ognuna aspetta il tuo sì.
 

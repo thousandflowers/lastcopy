@@ -98,7 +98,7 @@ To read the page password:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Then open the address the script prints at the end. The page asks what interests you, by topic, and how to choose. It always chooses among archives with few copies left, and every person gets different ones:
+Then open the address the script prints at the end. The page asks how to choose and, if you want, which topics interest you. It always chooses among archives with few copies left, and every person gets different ones:
 
 - **A mix** (the default): one at a time from each of the three below.
 - **Hard to make again:** archives chosen by hand, each with the reason, who chose it and the study if there is one. [You can suggest one](CONTRIBUTING.md).
@@ -107,7 +107,7 @@ Then open the address the script prints at the end. The page asks what interests
 
 It starts with 22 sources chosen among climate, science, history and public data. If you pick **only certain topics**, it uses only the sources about the topics you pick, and adds new ones as they appear. Sources marked as sensitive are never turned on by themselves, and from LinuxTracker it takes at most 40, so as not to overload the site.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="images/first-dark.png"><img src="images/first.png" alt="The first screen: the topics to choose from, and how many rare archives each one has"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/first-dark.png"><img src="images/first.png" alt="The first screen: four ways of choosing, and the topics to tick"></picture>
 
 Choose how much space to give and press **Start**. The first proposals arrive after about a day of checks, and each one waits for your OK.
 

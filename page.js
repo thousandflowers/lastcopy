@@ -210,7 +210,7 @@ const begun = () => isFirst() && S.begun && !st.edit, choosing = () => isFirst()
 const isFirst = () => S.provisional && !S.kept.length && !S.waiting.length;
 const PEEK = 5, STEPS_FIRST = 3, step = () => st.step ?? 1, themeNames = () => A.filter(a => S.topics.includes(a.id)).map(a => tr(a.name));
 /* The topics first. The mix is the normal way, so it is not repeated. */
-const lookingFor = () => { const p = S.preferences.priority, t = themeNames(); return [...(t.length ? t : [T`Recommended sources`]), ...(p === 'mix' ? [] : [MODES[p].toLocaleLowerCase(LOCALE)])].join(', '); };
+const lookingFor = () => { const p = S.preferences.priority, t = themeNames(); return [...(S.topics.length ? t : [T`Recommended sources`]), ...(p === 'mix' ? [] : [MODES[p].toLocaleLowerCase(LOCALE)])].join(', '); };
 function drawFirst(v) {
   const first = isFirst();
   D.body.classList.toggle('first', first); D.body.classList.remove('begun'); D.body.classList.toggle('more', !!st.more);
@@ -603,10 +603,7 @@ function drawProfiles() {
   $('#themesBox').hidden = !st.themes && !choosing(); $('#themesOpen').setAttribute('aria-expanded', !!st.themes);
   setText($('#themesOpen'), `${chosen.length ? esc(chosen.length > 2 ? pl(chosen.length, 'topic', 'topics') : chosen.join(', ')) : T`Choose topics`}${ARROW}`);
   $('#themeNote').textContent = choosing() ? T`Pick as many as you like. None: it uses the recommended sources` : S.topics.length ? T`The sources you turned on by hand stay` : T`None chosen: Lastcopy looks in all the sources that are on`;
-  setText($('#themes'), A.map(a => {
-    const here = F?.filter(f => f.topics.includes(a.id)) ?? [], rare = sum(here, f => f.blocked ? 0 : f.rare ?? 0);
-    return `<button data-theme="${a.id}" aria-pressed="${S.topics.includes(a.id)}"${ready && !here.length ? ' disabled' : ''}><i></i><b>${esc(tr(a.name))}</b><span>${rare ? T`${rare} to save` : here.some(f => f.rare === null) ? T`Not counted yet` : T`None rare`}</span></button>`;
-  }).join(''));
+  setText($('#themes'), A.map(a => `<button data-theme="${a.id}" aria-pressed="${S.topics.includes(a.id)}"${ready && !F.some(f => f.topics.includes(a.id)) ? ' disabled' : ''}><i></i><b>${esc(tr(a.name))}</b></button>`).join(''));
   const names = S.candidates.slice(0, 3).map(t => tr(t.name)).join(', ');
   $('#nextUp').textContent = names && !isFirst() && !S.suggested.length ? T`Drawn for you: ${names}` : '';
 }
