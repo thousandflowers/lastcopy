@@ -142,8 +142,12 @@ class Base(unittest.TestCase):
 
     def new(self, engine, conf=CONF):
         a = Store(":memory:")
-        self.addCleanup(a.db.close)
         brain = Brain(a, engine, lambda t: self.alerts.append(t) or True, lambda: (self.free, 1000 * GB), conf)
+
+        def close():
+            with brain.lock:  # a download thread may still be reading: closing under its feet crashes Python
+                a.db.close()
+        self.addCleanup(close)
         brain.round = partial(Brain.tick, brain)
         brain.tick = partial(everything, brain)
         brain.chance = lambda what: 0  # no chance: order and times are the exact ones. Chance is tested in ByChance
