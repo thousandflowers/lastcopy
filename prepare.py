@@ -8,6 +8,8 @@ prepare.py is_blocked CONF [ADDRESS]   succeeds only if nothing can reach the ne
 prepare.py secrets                     prints a new secrets.conf
 prepare.py transmission CONF FILE      exits with 3 if Transmission's settings must be changed
 prepare.py transmission CONF FILE yes  changes them (with Transmission stopped: it rewrites the file when it quits)"""
+import contextlib
+import errno
 import ipaddress
 import json
 import os
@@ -150,6 +152,26 @@ def is_blocked(address=""):
     return False
 
 
+def is_blocked_6(vpn, table="/proc/net/if_inet6"):
+    """The same for IPv6, from each public address that is not the VPN's. Without one there is no way out to close."""
+    with contextlib.suppress(FileNotFoundError), open(table, encoding="ascii") as f:
+        for number, _, _, scope, _, card in map(str.split, f):
+            if scope != "00" or card in ("lo", vpn):
+                continue
+            with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
+                try:
+                    s.bind((str(ipaddress.IPv6Address(bytes.fromhex(number))), 0))
+                    s.sendto(b"x", ("2001:db8::1", 9))
+                except PermissionError:
+                    continue
+                except OSError as e:
+                    if e.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH):
+                        continue  # no road at all
+                    raise
+            return False
+    return True
+
+
 def update_transmission(settings, home):
     """The new settings, None if they are already right. Names use - or _ depending on the version."""
     new_entries = dict(settings)
@@ -180,7 +202,7 @@ def main(what, conf=None, *rest):
         card, address = docker_side(home.vpn)
         print(f"CARD={card} LISTEN={address}")
     elif what == "is_blocked":
-        sys.exit(0 if is_blocked(*rest) else 1)
+        sys.exit(0 if is_blocked(*rest) and (not rest or is_blocked_6(home.vpn)) else 1)
     elif what == "transmission":
         with open(rest[0], encoding="utf-8") as f:
             new_entries = update_transmission(json.load(f), home)

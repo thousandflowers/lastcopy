@@ -53,6 +53,6 @@ What to know:
 - **Never open port 8100 on your router.** On some systems Docker hides who is asking, so Lastcopy cannot tell a visitor from outside from one at home. Commands still ask for the password.
 - **The port must stay the same.** With providers that change it by themselves, such as Proton VPN and PIA, you still download and share, but fewer people can reach you.
 - **Your own torrent program** on another computer at home: Gluetun must let Lastcopy reach it. Add `FIREWALL_OUTBOUND_SUBNETS: 192.168.1.0/24`, with your network, under `environment` of `vpn`.
-- **If Gluetun stops**, Lastcopy waits for it and starts again by itself.
+- **If Gluetun stops**, Lastcopy waits for it and starts again by itself. If another program replaces Gluetun's container, for example to update it, run step 5 again.
 - **To go back:** `docker compose -f compose-vpn.yaml down`, empty `vpn` in `config/lastcopy.conf`, then `docker compose up -d`.
 - **Tried on:** an ARM virtual machine, with a WireGuard server of ours. Not with a commercial provider yet.

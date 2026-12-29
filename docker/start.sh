@@ -9,6 +9,8 @@ CHOICE_FILE=/config/transmission-choice  # "no" = the user connected another app
 cd /opt/lastcopy
 die() { echo "Lastcopy: $1" >&2; exit 1; }
 prepare() { python3 prepare.py "$@"; }
+# If the VPN container goes away during the checks, no road is left: closing now would use up Docker's only try, see the end of this file.
+wait_if_no_network() { while [ -z "$(ip route)" ] && [ "$started" = "$(stat -c %Y /etc/resolv.conf)" ]; do sleep 2; done; }
 
 if [ "$(id -u)" = 0 ]; then
   [[ "${PUID:=1000}" =~ ^[1-9][0-9]*$ && "${PGID:=1000}" =~ ^[1-9][0-9]*$ ]] || die "PUID and PGID must be numbers, and not 0"
@@ -20,10 +22,13 @@ if [ "$(id -u)" = 0 ]; then
   LISTEN='' CARD='' page_at=$ADDRESS
   if [ -n "$VPN" ]; then
     # compose-vpn.yaml: the network is the one of the VPN container, which closes every other way out. Test it instead of trusting it.
-    values=$(prepare docker_side "$CONF")
+    started=$(stat -c %Y /etc/resolv.conf)  # see the end of this file
+    export started
+    trap 'exit 0' TERM INT
+    values=$(prepare docker_side "$CONF") || { wait_if_no_network; exit 1; }
     eval "$values"
     page_at=${LISTEN%/*}
-    prepare is_blocked "$CONF" "$page_at" || die "vpn is set, but torrents could also get out without it. Start Lastcopy with compose-vpn.yaml, or empty vpn in lastcopy.conf"
+    prepare is_blocked "$CONF" "$page_at" || { wait_if_no_network; die "vpn is set, but torrents could also get out without it. Start Lastcopy with compose-vpn.yaml, or empty vpn in lastcopy.conf"; }
     # After a restart the VPN takes a few seconds: without it the first check of the sites would fail. If it is off, the page says so.
     for _ in {1..30}; do [ ! -e "/sys/class/net/$VPN" ] || break; sleep 1; done
   fi
@@ -89,14 +94,15 @@ stop() {
   wait $page $engine
 }
 trap 'stop || true; exit 0' TERM INT
-outcome=0 written=
+outcome=0 written=${started-}
+vpn_is_off() { [ -n "$CARD" ] && [ ! -e "/sys/class/net/$CARD" ] && [ "$written" = "$(stat -c %Y /etc/resolv.conf)" ]; }
 while kill -0 "$page" 2>/dev/null && { [ -z "$engine" ] || kill -0 "$engine" 2>/dev/null; }; do
   # If the VPN container stops, this one is left without a network, and has to start again to get the new one. But Docker tries only
   # once, and fails while the other is off: so wait here. When the other starts, Docker writes resolv.conf, which the two share.
   if [ -n "$CARD" ]; then
     if [ -e "/sys/class/net/$CARD" ]; then
       written=$(stat -c %Y /etc/resolv.conf)
-    elif [ "$written" != "$(stat -c %Y /etc/resolv.conf)" ]; then
+    elif ! vpn_is_off; then
       echo "Lastcopy: the VPN container is back, starting again" >&2
       sleep 3
       break
@@ -106,6 +112,8 @@ while kill -0 "$page" 2>/dev/null && { [ -z "$engine" ] || kill -0 "$engine" 2>/
   sleep 2 &
   wait $! || true
 done
+# A service can stop while the VPN container is off: closing now would use up Docker's only try.
+while vpn_is_off; do sleep 2 & wait $! || true; done
 kill -0 "$page" 2>/dev/null || wait "$page" || outcome=$?
 [ -z "$engine" ] || kill -0 "$engine" 2>/dev/null || wait "$engine" || outcome=$?
 echo "Lastcopy: a service stopped, closing the container" >&2

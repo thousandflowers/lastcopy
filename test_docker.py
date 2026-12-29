@@ -148,6 +148,18 @@ class WayOut(unittest.TestCase):
                 self.assertEqual(prepare.is_blocked("172.18.0.2"), expected)
                 s.bind.assert_called_once_with(("172.18.0.2", 0))
 
+    def test_ipv6_must_be_closed_too(self):
+        lines = {"public": "fd000000000000000000000000000002 02 40 00 80 eth0", "link": "fe800000000000000000000000000002 02 40 20 80 eth0",
+                 "vpn": "fd000000000000000000000000000009 03 40 00 80 tun0"}
+        for cards, error, expected in ((("public",), PermissionError(), True), (("public",), None, False), (("link", "vpn"), None, True),
+                                       (("vpn", "public"), None, False), (("public",), OSError(prepare.errno.ENETUNREACH, ""), True), ((), None, True)):
+            with self.subTest(cards=cards, error=error), tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(prepare.socket, "socket") as fake:
+                with open(f"{d}/table", "w", encoding="ascii") as f:
+                    f.write("".join(lines[c] + "\n" for c in cards))
+                fake.return_value.__enter__.return_value.sendto.side_effect = error
+                self.assertEqual(prepare.is_blocked_6("tun0", f"{d}/table"), expected)
+        self.assertTrue(prepare.is_blocked_6("tun0", "/nowhere/if_inet6"))
+
 
 if __name__ == "__main__":
     unittest.main()

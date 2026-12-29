@@ -19,7 +19,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    ports: ["8100:8100"]  # Lastcopy's page. Never open it on the router
+    ports: ["0.0.0.0:8100:8100"]  # Lastcopy's page. Never open it on the router
     restart: unless-stopped
   lastcopy:
     image: ghcr.io/thousandflowers/lastcopy:latest
