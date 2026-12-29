@@ -251,6 +251,16 @@ class DiskHealth(Base):
         for options in ("ro,errors=remount-ro", "rw,errors=remount-ro,emergency_ro"):
             self.assertIn("read-only", disk.fault(q, self.fake(options=options)))
 
+    def test_a_disk_plugged_in_again_is_not_the_one_the_service_sees(self):
+        """Seen on a virtual machine: the new mount is listed, but the running service still opens the old, dead one."""
+        q, mounted = "/srv/storage", self.fake()
+        for number, same in ((os.makedev(8, 1), False), (os.makedev(8, 0), True)):
+            self.assertEqual(disk.replaced(q, mounted, lambda p: number), same)
+        self.assertFalse(disk.replaced(q, self.fake(number="0:44"), lambda p: os.makedev(8, 0)))  # btrfs: the two never match
+        self.assertFalse(disk.replaced(q, self.fake(where="/srv/other"), lambda p: os.makedev(8, 0)))
+        with unittest.mock.patch("disk.fault", lambda d: None), unittest.mock.patch("disk.replaced", lambda d: True):
+            self.assertRaisesRegex(OSError, "again", lastcopy.space, "/")  # until the restart nothing is touched
+
     def test_errors(self):
         self.assertEqual([disk.errors("/srv/storage", self.fake(errors=n)) for n in (None, 0, 3)], [0, 0, 3])
         self.assertEqual(disk.errors("/srv/other", self.fake(errors=3)), 0)

@@ -82,6 +82,7 @@ class FakeApp(WithFolder):
             self.inside[OURS] = {"dir": a["download-dir"], "state": "downloading"}
             r = {"torrent-added": {"hashString": OURS}}
         elif what == "torrent-remove":
+            self.files_too = a["delete-local-data"]
             for k in a["ids"]:
                 del self.inside[k]
         h.answer(200, json.dumps({"result": result, "arguments": r}).encode())
@@ -102,7 +103,8 @@ class FakeApp(WithFolder):
             return h.answer(200, b"Ok.")
         d = dict(urllib.parse.parse_qsl(body.decode()))
         self.asked.append((what, d.get("hashes", d.get("hash"))))
-        if what == "torrents/delete" and d["deleteFiles"] == "true":
+        if what == "torrents/delete":
+            self.files_too = d["deleteFiles"] == "true"
             for k in d["hashes"].split("|"):
                 del self.inside[k[1:]]
         if what == "app/getDirectoryContent":
@@ -135,7 +137,7 @@ class UserApps(FakeApp):
                 self.assertTrue(m.ready())
                 self.assertEqual(m.state(), {})
                 m.add({"hash": OURS})
-                self.assertEqual(m.state(), {OURS: {"missing": 5, "uploaded": 1, "speed": 2, "total": 5, "verifying": False, "peer": 3}})
+                self.assertEqual(m.state(), {OURS: {"missing": 5, "lost": False, "uploaded": 1, "speed": 2, "total": 5, "verifying": False, "peer": 3}})
                 m.limits(1, 1, 1)
                 m.stop(download=False, everything=True)
                 m.stop(download=True, everything=True, stopped=[THEIRS])
@@ -162,6 +164,35 @@ class UserApps(FakeApp):
                 m.add({"hash": OURS})
                 self.assertEqual(os.stat(place).st_mode & 0o7777, 0o1777)
                 m.remove(OURS)
+
+    def test_the_app_can_repair_a_copy_but_not_the_users_files(self):
+        for program, m in self.each():
+            with self.subTest(program):
+                place, film = os.path.join(self.folder, OURS), os.path.join(self.folder, "film")
+                os.makedirs(place + "/n", 0o755)
+                for path in (film, place + "/n/copy"):
+                    with open(path, "w"):
+                        os.chmod(path, 0o644)
+                os.symlink(film, place + "/n/link")
+                os.symlink(self.folder_of_its_own(), place + "/outside")
+                m.add({"hash": OURS})
+                mode = lambda path: oct(os.stat(path).st_mode & 0o7777)
+                self.assertEqual([mode(p) for p in (place + "/n", place + "/n/copy", film, place + "/outside")], ["0o1777", "0o666", "0o644", "0o700"])
+                m.remove(OURS)
+
+    def test_the_app_never_deletes_what_lastcopy_put_there(self):
+        """Links to the user's files, or copies: the app could not delete them, and would keep the torrent with an error."""
+        for program, m in self.each():
+            for made_by_us in (True, False):
+                with self.subTest(program, made_by_us=made_by_us):
+                    m.add({"hash": OURS})
+                    place, film = os.path.join(self.folder, OURS), os.path.join(self.folder, "film")
+                    os.makedirs(place + "/n")
+                    with open(film, "w"):
+                        os.symlink(film, place + "/n/film")
+                    with unittest.mock.patch("os.getuid", lambda: os.stat(self.folder).st_uid + (not made_by_us)):
+                        m.remove(OURS)
+                    self.assertEqual((self.files_too, os.path.exists(place), os.path.exists(film)), (not made_by_us, False, True))
 
     def test_finished_with_an_error_on_the_files_is_not_complete(self):
         for program, m in self.each():  # Transmission says 0 bytes are missing even if it could not write any

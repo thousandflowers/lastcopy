@@ -34,6 +34,19 @@ def fault(disk, root=""):
     return None
 
 
+def replaced(disk, root="", device=lambda path: os.stat(path).st_dev):
+    """True if the disk was plugged in again but this process still sees the old mount: systemd gave it a view of its own,
+    with the folder it can write in held in place. Only a restart gives it the new one."""
+    m = _mounted(disk, root)
+    if not m or m[0].startswith("0:"):
+        return False
+    try:
+        d = device(disk)
+    except OSError:
+        return False
+    return m[0] != f"{os.major(d)}:{os.minor(d)}"
+
+
 def errors(disk, root=""):
     """How many errors ext4 has recorded since the last disk check. 0 if unknown."""
     m = _mounted(disk, root)

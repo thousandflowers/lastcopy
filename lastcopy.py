@@ -38,6 +38,8 @@ def space(disk):
     fault = health.fault(disk)
     if fault:
         raise OSError(f"the disk {fault}")
+    if health.replaced(disk):
+        raise OSError("the disk was plugged in again, a restart is needed to see it")
     s = os.statvfs(disk)
     return s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize
 
@@ -143,6 +145,8 @@ def serve():
             run_once(brain)
         except Exception:  # one bad run must not stop the service
             log.exception("run failed")
+        if not health.fault(home.disk) and health.replaced(home.disk):
+            sys.exit("the disk was plugged in again: restarting to see it")  # systemd starts it again
         time.sleep(EVERY)
 
 
