@@ -316,17 +316,6 @@ function setText(e, x, animated) {
   e._text = x; e.innerHTML = x;
   if (animated && canAnimate()) e.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
 }
-function countTo(e, x, f) {
-  const from = e._v ?? x;
-  e._v = x; cancelAnimationFrame(e._r);
-  if (!canAnimate() || from === x) { e.innerHTML = f(x); return; }
-  const t0 = performance.now();
-  (function frame() {
-    const p = Math.min(1, (performance.now() - t0) / 260), q = 1 - (1 - p) ** 3;
-    e.innerHTML = f(from + (x - from) * q);
-    if (p < 1) e._r = requestAnimationFrame(frame);
-  })();
-}
 const rowsById = new Map, segments = new Map, list = $('#list'), queueBox = $('#queueBox'), segs = $('.segs'), bar = $('.bar');
 function createRow(t) {
   const e = D.createElement('div');
@@ -420,17 +409,15 @@ function drawDisk(v, alive) {
     if (canAnimate()) e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }).onfinish = () => e.remove();
     else e.remove();
   }
-  const clamp = f => Math.max(0, Math.min(1, f)), xt = clamp(st.tot * GB / total), xl = clamp(1 - st.free * GB / total);
-  $('#mTot').style.left = xt * 100 + '%'; $('#mFree').style.left = xl * 100 + '%';
-  $('.reserve').style.width = (1 - xl) * 100 + '%';
-  const hT = $('#hTot'), hL = $('#hFree');
-  hT.max = hL.max = max;
-  if (!dragging) { hT.value = st.tot; hL.value = max - st.free; }
-  hT.setAttribute('aria-valuetext', st.tot + ' GB'); hL.setAttribute('aria-valuetext', st.free + ' GB');
+  const xt = Math.max(0, Math.min(1, st.tot * GB / total)), hT = $('#hTot');
+  $('#mTot').style.left = xt * 100 + '%'; $('.reserve').style.width = (1 - xt) * 100 + '%';
+  hT.max = max;
+  if (!dragging) hT.value = st.tot;
+  hT.setAttribute('aria-valuetext', st.tot + ' GB');
   const et = $('#eTot'), el = $('#eFree');
   et.innerHTML = T`<span class="long">Lastcopy up to </span><b>${st.tot} GB</b>`;
-  el.innerHTML = T`<b>${st.free} GB</b> <span class="long">always </span>free`;
-  const start = Math.min(L - el.offsetWidth, xl * L);
+  el.innerHTML = `<b>${Math.max(0, wholeGB(total) - st.tot)} GB</b> ${T`free`}`;
+  const start = L - el.offsetWidth;
   el.style.left = start + 'px';
   et.style.left = Math.max(0, Math.min(xt * L, start - 12) - et.offsetWidth) + 'px';
 }
@@ -742,9 +729,8 @@ function draw() {
 }
 function legend(v = entries().filter(t => !t.link)) {
   if (freeSpace() === null) return;
-  const t = st.fromBar && v.find(x => x.id === st.hov), a = $('#l1'), o = sum(v), downloads = v.some(x => !x.mine || x.missing);
-  a.innerHTML = t ? `<b>${esc(t.name)}</b>, ${G(t.size)}` : '';  // how much Lastcopy can use is under the bar: here only the name of the archive pointed at
-  countTo($('#l2'), diskSize() - o, x => `<b>${wholeGB(x)} GB</b> ${downloads ? T`would stay free` : T`free on the disk`}`);
+  const t = st.fromBar && v.find(x => x.id === st.hov);
+  $('#l1').innerHTML = t ? `<b>${esc(t.name)}</b>, ${G(t.size)}` : '';  // how much Lastcopy can use is under the bar: here only the name of the archive pointed at
 }
 
 /* ---------- messages at the bottom ---------- */
@@ -927,8 +913,8 @@ D.addEventListener('input', e => {
     const x = e.target.value.trim(), [a, b] = limits(k);
     if (!/^\d+$/.test(x)) st.hints[k] = x ? T`Whole numbers only` : '';
     else if (+x >= a && +x <= b) adjust(k, +x);
-  } else if (h === 'hTot' || h === 'hFree') {
-    adjust(h === 'hTot' ? 'tot' : 'free', h === 'hTot' ? +e.target.value : e.target.max - e.target.value);
+  } else if (h === 'hTot') {
+    adjust('tot', +e.target.value);
     st.hints = {}; dragging = true;
   } else return;
   draw();
