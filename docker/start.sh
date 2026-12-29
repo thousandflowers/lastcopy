@@ -17,17 +17,24 @@ if [ "$(id -u)" = 0 ]; then
   prepare complete "$CONF"
   values=$(prepare values "$CONF")
   eval "$values"
-  [ -z "$VPN" ] || die "vpn is not supported in Docker: nothing would be blocked if the VPN drops. Empty it in lastcopy.conf"
+  LISTEN='' CARD='' page_at=$ADDRESS
+  if [ -n "$VPN" ]; then
+    # compose-vpn.yaml: the network is the one of the VPN container, which closes every other way out. Test it instead of trusting it.
+    values=$(prepare docker_side "$CONF")
+    eval "$values"
+    page_at=${LISTEN%/*}
+    prepare is_blocked "$CONF" "$page_at" || die "vpn is set, but torrents could also get out without it. Start Lastcopy with compose-vpn.yaml, or empty vpn in lastcopy.conf"
+    # After a restart the VPN takes a few seconds: without it the first check of the sites would fail. If it is off, the page says so.
+    for _ in {1..30}; do [ ! -e "/sys/class/net/$VPN" ] || break; sleep 1; done
+  fi
+  export LISTEN CARD
+  echo "$page_at" > /run/lastcopy-listen  # for alive.py
   mountpoint -q "$DISK" || die "no disk at $DISK: mount yours there, in compose.yaml"
   # Docker happily mounts the empty folder of a disk that is missing: do not fill the system disk.
   [ ! -e "$DB" ] || [ -d "$DISK/lastcopy" ] || die "the lastcopy folder has disappeared from the disk. Is the right disk mounted? If you changed it on purpose, create the folder by hand"
   install -d -m 755 -o "$PUID" -g "$PGID" "$DISK/lastcopy"
   install -d -m 700 -o "$PUID" -g "$PGID" "$DISK/lastcopy-backups" "$TRANSMISSION" "$TRANSMISSION/torrents" /run/lastcopy-download
-  if [ ! -e "$TRANSMISSION/settings.json" ]; then
-    new=$(mktemp -d)
-    prepare generate "$CONF" "$new"
-    install -m 600 "$new/transmission.json" "$TRANSMISSION/settings.json"
-  fi
+  [ -e "$TRANSMISSION/settings.json" ] || install -m 600 transmission.json "$TRANSMISSION/settings.json"
   prepare transmission "$CONF" "$TRANSMISSION/settings.json" yes
   chown -R "$PUID:$PGID" /config
   export DISK HOME=/tmp
@@ -82,8 +89,19 @@ stop() {
   wait $page $engine
 }
 trap 'stop || true; exit 0' TERM INT
-outcome=0
+outcome=0 written=
 while kill -0 "$page" 2>/dev/null && { [ -z "$engine" ] || kill -0 "$engine" 2>/dev/null; }; do
+  # If the VPN container stops, this one is left without a network, and has to start again to get the new one. But Docker tries only
+  # once, and fails while the other is off: so wait here. When the other starts, Docker writes resolv.conf, which the two share.
+  if [ -n "$CARD" ]; then
+    if [ -e "/sys/class/net/$CARD" ]; then
+      written=$(stat -c %Y /etc/resolv.conf)
+    elif [ "$written" != "$(stat -c %Y /etc/resolv.conf)" ]; then
+      echo "Lastcopy: the VPN container is back, starting again" >&2
+      sleep 3
+      break
+    fi
+  fi
   requests
   sleep 2 &
   wait $! || true

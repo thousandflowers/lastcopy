@@ -1,0 +1,55 @@
+# Lastcopy behind a VPN, for a NAS or any Linux with Docker. Everything Lastcopy does on the internet goes through the VPN:
+# if it drops, nothing gets out. The connection and the block are made by Gluetun, another project: https://github.com/passteque/gluetun
+# 1. Put the WireGuard file of your VPN provider in vpn/wg0.conf, next to this file. Its Endpoint must be a number, not a name.
+# 2. Change the lines marked below. Then: docker compose -f compose-vpn.yaml up -d
+services:
+  vpn:
+    image: qmcgaw/gluetun:v3
+    container_name: lastcopy-vpn
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    environment:
+      VPN_SERVICE_PROVIDER: custom  # any provider, with its WireGuard file
+      VPN_TYPE: wireguard
+      FIREWALL_VPN_INPUT_PORTS: &port "51414"  # CHANGE THIS to the port your provider opens for you, if it gives you one
+    volumes:
+      - type: bind
+        source: ./vpn/wg0.conf
+        target: /gluetun/wireguard/wg0.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    ports: ["8100:8100"]  # Lastcopy's page. Never open it on the router
+    restart: unless-stopped
+  lastcopy:
+    image: ghcr.io/thousandflowers/lastcopy:latest
+    container_name: lastcopy
+    network_mode: service:vpn
+    depends_on:
+      vpn:
+        condition: service_healthy
+        restart: true
+    environment:
+      HOME_ADDRESS: 192.168.1.50/24  # CHANGE THIS: the address of this computer at home. /24 is right for almost every home
+      VPN_INTERFACE: tun0  # Gluetun's name for the VPN. Without the block, Lastcopy does not start
+      TORRENT_PORT: *port
+      PUID: 1000  # the user that owns the files: the command "id" shows yours
+      PGID: 1000
+      TZ: Etc/UTC  # for the night hours, for example Europe/Rome
+    volumes:
+      - ./config:/config  # settings, password and history
+      - type: bind
+        source: /path/to/your/disk  # CHANGE THIS. Lastcopy writes only in lastcopy and lastcopy-backups, inside it
+        target: /srv/storage
+        bind:
+          create_host_path: false
+      # Other disks where you may already have rare archives, only to read. One line for each, always with :ro
+      # - /path/to/another/disk:/disks/another:ro
+    restart: unless-stopped
+    stop_grace_period: 1m
+    mem_limit: 400m
+    read_only: true
+    tmpfs: [/run, /tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, KILL]

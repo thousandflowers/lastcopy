@@ -29,7 +29,8 @@ FILES = {"/": PAGE, "/command": PAGE, "/page.js": ("page.js", "text/javascript; 
 JSON = "application/json; charset=utf-8"
 
 
-def create_server(address, brain, password, networks):
+def create_server(address, brain, password, networks, host=None):
+    """host: the address:port written in the browser, if it is not the one the server listens on."""
     networks = [ipaddress.ip_network(r) for r in networks]
 
     class Handler(BaseHTTPRequestHandler):
@@ -51,7 +52,7 @@ def create_server(address, brain, password, networks):
 
         def _from_home(self):
             ip = ipaddress.ip_address(self.client_address[0])
-            name = "{}:{}".format(*self.server.server_address)
+            name = host or "{}:{}".format(*self.server.server_address)
             # Checking Host stops sites that pretend to be this address.
             if any(ip in r for r in networks) and self.headers.get("Host") == name:
                 return True

@@ -3,6 +3,7 @@
 
 lastcopy.py          starts the service
 lastcopy.py report   prints what it would choose now and why"""
+import ipaddress
 import logging
 import os
 import sys
@@ -141,7 +142,11 @@ def serve():
     brain.mine = Mine(brain, home.folder)
     threading.Thread(target=brain.mine.run, daemon=True).start()
     threading.Thread(target=brain.run_downloads, daemon=True).start()
-    server = create_server((home.address, home.port), brain, secrets["password"], [home.network])
+    # In the network of a VPN container the page is asked for through Docker, which has a network of its own: see docker/start.sh.
+    docker = os.environ.get("LISTEN")
+    listen = ipaddress.ip_interface(docker or home.address)
+    server = create_server((str(listen.ip), home.port), brain, secrets["password"], [home.network, *([listen.network] if docker else [])],
+                           f"{home.address}:{home.port}")
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log.info("Lastcopy %s, page at http://%s:%d", VERSION, home.address, home.port)
     while True:
