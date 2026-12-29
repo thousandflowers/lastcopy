@@ -240,13 +240,13 @@ class Sources:
                 # Marked before trying: if one cannot be read, it does not block the others until the following week.
                 self.store.write("UPDATE catalog SET read_at=? WHERE slug=?", now, oldest["slug"])
                 self._record(oldest["slug"], oldest["title"], oldest["description"],
-                             self._fetch_collection(oldest["slug"], now), now)
+                             self.fetch_collection(oldest["slug"], now), now)
         except academic.AcademicError as e:
             log.warning("catalog: %s", e)
             if str(e).startswith("catalog"):
                 self.store.set_note("catalog_read_at", max(float(self.store.note("catalog_read_at", 0)), now - CATALOG_EVERY + 3600))
 
-    def _fetch_collection(self, slug, now):
+    def fetch_collection(self, slug, now):
         site = sites.of(slug)
         return site.fetch_collection(self.store, slug, now) if site else academic.fetch_collection(slug)
 
