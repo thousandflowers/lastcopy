@@ -1233,6 +1233,41 @@ class SourcesAndModes(Base):
             shown = {t["id"]: t["cited"] for t in state.build(self.brain, now)["suggested"]}
         self.assertEqual(shown, {"many": known["many"], "some": known["some"], "one copy": None, "two copies": None})
 
+    def test_chosen_by_hand_only_when_asked_and_only_those(self):
+        why = ["Rare", "Raro", "x", "y"]
+        hand = {"heart": {"from": "academic/med", "topics": ["health"], "by": "Ann", "paper": "10.1/a", "why": why}, "fish": {"from": "academic/sea", "topics": ["climate"], "by": "Bo", "why": why}}
+        lists = ("sciop", "academic/med", "academic/sea")
+        uploads = [up("one copy", 1), up("heart", 3, collection="academic/med"), up("other", 1, collection="academic/med"), up("fish", 2, collection="academic/sea")]
+        with unittest.mock.patch.dict("sources.CURATED", hand, clear=True):
+            for i in range(5):
+                self.brain.reading_done(now := T0 + i * 6 * HOUR, uploads, [], lists)
+            self.assertEqual(self.chosen(), ["one copy"])
+            self.assertNotIn("academic/med", [c for x in self.brain._wanted().values() for c in x])
+            self.change("preferences", priority="hard")
+            self.assertEqual(set(self.chosen()[:2]), {"heart", "fish"})
+            self.assertEqual(self.chosen()[2:], ["one copy"])  # "other" is in the same list, but nobody chose it
+            self.assertIn("academic/med", [c for x in self.brain._wanted().values() for c in x])
+            shown = {t["id"]: t["curated"] for t in state.build(self.brain, now)["suggested"]}
+            self.assertEqual(shown, {"heart": {"by": "Ann", "paper": "10.1/a", "why": why}, "fish": {"by": "Bo", "why": why}, "one copy": None})
+            self.change("topics", id="health")
+            self.assertEqual(self.chosen(), ["heart"])
+            self.brain.defaults = replace(self.brain.defaults, blocked=frozenset({"academic/med"}))
+            self.brain.propose(now)
+            self.assertEqual(self.chosen(), [])
+
+    def test_changing_topics_keeps_what_was_chosen_by_hand(self):
+        self.catalog("academic/climate-data", "Climate data")
+        self.catalog("academic/chess", "Chess games")
+        self.catalog("academic/mine", "Something else")
+        self.change("source", id="academic/mine", enabled="yes")
+        self.change("topics", id="climate")
+        self.assertEqual(self.brain.conf.approved, {"academic/climate-data", "academic/mine"})
+        self.change("topics", id="games")
+        self.assertEqual(self.brain.conf.approved, {"academic/chess", "academic/mine"})
+        self.change("topics", id="")
+        self.assertIn("academic/mine", self.brain.conf.approved)
+        self.assertNotIn("academic/chess", self.brain.conf.approved)
+
     def test_only_sure_publications_are_counted(self):
         h, luna = "0" * 40, "e2a65577c143cea0cec9319a46dd4c85a90e9643"
         datasets = [(h, "Data", "See https://doi.org/10.1000/ABC.1. Preprint arXiv:1234.56789"),
@@ -2042,6 +2077,24 @@ class ByChance(Base):
         reborn = Brain(a.store, a.engine, a._alert, a._space, a.defaults)  # after a restart
         self.assertEqual(a.chance("x"), reborn.chance("x"))
         self.assertTrue(all(0 <= a.chance(i) < 1 for i in range(1000)))
+
+    def test_a_mix_differs_in_every_installation(self):
+        hand = {f"h{i}": {"from": "academic/x", "topics": ["health"], "by": "Ann", "why": ["a"]} for i in range(10)}
+        cited = {f"c{i}": [100, "10.1/a"] for i in range(10)}
+        tick = [up(k, 3, 1, collection="academic/x") for k in hand] + [up(k, 3, 1) for k in cited] + [up(f"r{i}", 1, 1) for i in range(10)]
+        with unittest.mock.patch.dict("sources.CURATED", hand, clear=True), unittest.mock.patch.dict("sources.CITATIONS", cited, clear=True):
+            starts, taken = set(), set()
+            for brain in self.several(20):
+                brain.sources.save_preferences({"priority": "mix"})
+                for i in range(5):
+                    brain.reading_done(T0 + i * 6 * HOUR, tick, [], ("sciop", "academic/x"))
+                first = [s["hash"] for s in sorted(brain.store.choices("proposed"), key=lambda s: s["position"])]
+                self.assertEqual(len(first), len(set(first)))
+                self.assertEqual({h[0] for h in first[:3]}, {"h", "c", "r"}, first)  # a little of each
+                starts.add(first[0][0])
+                taken.add(frozenset(first[:6]))
+        self.assertEqual(len(starts), 3)
+        self.assertGreater(len(taken), 15)
 
     def test_they_choose_different_archives_but_single_copies_first(self):
         tick = [up(f"u{i}", 1, 40, waiting=i % 5) for i in range(20)] + [up(f"d{i}", 2, 1, waiting=90) for i in range(5)]

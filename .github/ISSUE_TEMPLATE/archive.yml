@@ -1,0 +1,43 @@
+name: Suggest an archive
+description: A dataset that is hard to make or to get again, with few complete copies left
+body:
+  - type: markdown
+    attributes:
+      value: Only open data. No patient data that can identify someone, and nothing confidential. A person reads every suggestion.
+  - type: input
+    id: link
+    attributes:
+      label: Link to the torrent
+      placeholder: https://academictorrents.com/details/...
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it hard to make or to get again?
+      description: One or two sentences. They are shown to the people who will keep a copy.
+    validations:
+      required: true
+  - type: input
+    id: paper
+    attributes:
+      label: The study it comes from
+      description: The DOI, if there is one
+      placeholder: 10.1000/example
+  - type: input
+    id: licence
+    attributes:
+      label: Licence
+      placeholder: CC BY 4.0
+    validations:
+      required: true
+  - type: input
+    id: elsewhere
+    attributes:
+      label: Where else can it be downloaded?
+      placeholder: Nowhere that I know of
+  - type: input
+    id: by
+    attributes:
+      label: Name to show as curator
+      description: Yours or your group's. Leave it empty to stay unnamed.

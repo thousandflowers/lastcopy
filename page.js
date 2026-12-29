@@ -97,7 +97,8 @@ function firstChoices() {
   return T`First choices ${when.toDateString() === today.toDateString() ? T`today` : T`tomorrow`} after ${clock(S.first_choices_from)}`;
 }
 const CHANCE = ' ' + T`Partly by chance, so each Lastcopy saves different ones.`;
-const FIRST = { rare: T`Archives with a single copy come first, then the most wanted, as long as they fit.`, wanted: T`Archives with the most people waiting come first, as long as they fit.`, many: T`The smallest archives come first, so more of them fit.`, efficient: T`Archives that help most for each GB used come first.`, cited: T`Archives most cited by other research come first, then the rarest.` };
+const FIRST = { rare: T`Archives with a single copy come first, then the most wanted, as long as they fit.`, wanted: T`Archives with the most people waiting come first, as long as they fit.`, many: T`The smallest archives come first, so more of them fit.`, efficient: T`Archives that help most for each GB used come first.`, cited: T`Archives most cited by other research come first, then the rarest.`,
+  hard: T`Archives chosen by hand because they are hard to make again come first, then the rarest.`, mix: T`One chosen by hand, one much cited and one rare, in turn.` };
 const goalTimes = () => S.preferences.goal.toLocaleString(LOCALE);
 const until = t => ({ needed: T`It stays until there are ${S.preferences.safe_copies} other complete copies online for ${pl(S.preferences.safe_days, 'day', 'days')} in a row, confirmed by the trackers.` + ' ' + T`Then it waits a little longer, so as not to leave together with other Lastcopys.`, always: T`It stays forever.`,
   goal: `${T`You have given back ${G(t.uploaded)} of ${G(t.size * S.preferences.goal)}.`}${S.preferences.keep_rare ? ' ' + T`If it is still rare, it stays anyway.` : ''}` })[S.preferences.seed];
@@ -364,7 +365,7 @@ function updateRow(e, t, i) {
     setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, t.link ? T`Stop sharing` : T`Remove from disk`, 'bq'));
   }
   if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t)); }
-  if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.page)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>${t.cited ? `<p class="m"><a href="https://doi.org/${esc(encodeURI(t.cited[1]))}" target="_blank" rel="noreferrer">${T`Cited in other research: ${t.cited[0]}`}</a></p>` : ''}`);
+  if (isOpen) setText(d.firstChild, `${t.curated ? `<p>${esc(t.curated.why[COLUMN + 1] ?? t.curated.why[0])}</p><p class="m">${T`Chosen by ${esc(t.curated.by)}`}${t.curated.paper ? `, <a href="https://doi.org/${esc(encodeURI(t.curated.paper))}" target="_blank" rel="noreferrer">${T`read the study`}</a>` : ''}</p>` : ''}<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.page)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>${t.cited ? `<p class="m"><a href="https://doi.org/${esc(encodeURI(t.cited[1]))}" target="_blank" rel="noreferrer">${T`Cited in other research: ${t.cited[0]}`}</a></p>` : ''}`);
 }
 function animateMoves(change) {
   const who = [...rowsById.values(), ...D.querySelectorAll('.below')].filter(e => !e._gone);
@@ -508,7 +509,7 @@ function drawBelow() {
 let F = null, A = [];                            // the catalog and the topics sent by the server
 const OTHER = 'other';
 const filterState = { search: '', all: false, count: 12, topic: '', site: '', rare: false };
-const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Smallest first`, efficient: T`Most useful per GB`, cited: T`Most cited` };
+const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Smallest first`, efficient: T`Most useful per GB`, cited: T`Most cited`, hard: T`Hard to make again`, mix: T`A bit of everything` };
 const LINK = /(academictorrents\.com\/collection|sciop\.net\/datasets)\/./i;
 const fold = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const rarityText = f => f.rare === null ? T`Not counted yet` : f.rare ? (f.rare_gb ? `${pl(f.rare, 'rare', 'rare')}, ${f.rare_gb.toLocaleString(LOCALE)} GB` : T`${pl(f.rare, 'rare', 'rare')}, less than 0.1 GB`) : T`None rare`;
@@ -595,9 +596,26 @@ const phone = matchMedia('(max-width:860px)'), foldSources = () => { $('#fold').
 $('#fold summary').insertAdjacentHTML('beforeend', ARROW); phone.addEventListener('change', foldSources); foldSources();
 $('#rules').innerHTML = RULES.map(([name, below, entries]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div>${ARROW}</summary>${entries.map(([k, n, s, u, choices]) =>
   `<div class="field"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${choices ? `<select data-p="${k}" aria-labelledby="r-${k}">${choices.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
+/* What to save: a profile, some topics if you like, and whether it does it by itself. The draw is on the server. */
+function drawProfiles() {
+  $('#profiles').hidden = isFirst();
+  D.querySelectorAll('[data-profile]').forEach(b => b.setAttribute('aria-pressed', b.dataset.profile === S.preferences.priority));
+  const ready = F?.length;
+  $('#themeNote').textContent = S.topics.length ? T`The sources you turned on by hand stay` : T`None chosen: Lastcopy looks in all the sources that are on`;
+  setText($('#themes'), A.map(a => `<button data-theme="${a.id}" aria-pressed="${S.topics.includes(a.id)}"${ready && !F.some(f => f.topics.includes(a.id)) ? ' disabled' : ''}>${esc(tr(a.name))}</button>`).join(''));
+  const names = S.candidates.slice(0, 3).map(t => tr(t.name)).join(', ');
+  $('#nextUp').textContent = names ? T`Drawn for you: ${names}` : '';
+}
+function pickTheme(id) {
+  const topics = S.topics.includes(id) ? S.topics.filter(x => x !== id) : [...S.topics, id];
+  S = { ...S, topics };
+  send({ action: 'topics', id: topics.join(' ') }, say);
+  draw();
+}
 function drawPreferences() {
   const p = S.preferences;
-  $('#psc').textContent = { rare: T`The ones with a single copy`, wanted: T`The ones with the most people waiting`, many: T`The smallest, to have many`, efficient: T`Few copies, many waiting and small size`, cited: T`The ones most cited by other research, then the rarest` }[p.priority];
+  drawProfiles();
+  $('#psc').textContent = { rare: T`The ones with a single copy`, wanted: T`The ones with the most people waiting`, many: T`The smallest, to have many`, efficient: T`Few copies, many waiting and small size`, cited: T`The ones most cited by other research, then the rarest`, hard: T`Chosen by hand, then the rarest`, mix: T`A little from each list` }[p.priority];
   $('#pse').textContent = { needed: T`Until there are ${p.safe_copies} other copies for ${pl(p.safe_days, 'day', 'days')}`, always: T`It never proposes letting them go`, goal: T`Up to ${goalTimes()} times its size` }[p.seed];
   for (const e of D.querySelectorAll('[data-p]')) if (e !== D.activeElement || e.tagName === 'SELECT') e.value = e.dataset.p === 'goal' ? goalTimes() : p[e.dataset.p];
   for (const e of D.querySelectorAll('[data-psw]')) e.setAttribute('aria-checked', p[e.dataset.psw]);
@@ -680,6 +698,8 @@ function addSource() {
 }
 function sourceClick(d) {
   if (d.pick) { pickTopic(d.pick); return true; }
+  if (d.theme) { pickTheme(d.theme); return true; }
+  if (d.profile) { setPreference({ priority: d.profile }); return true; }
   if (d.engine) { send({ action: 'engine_' + d.engine }, say); return true; }
   if ('begin' in d) { begin(); return true; }
   if ('change' in d) { st.edit = true; draw(); return true; }

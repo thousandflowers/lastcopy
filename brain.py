@@ -95,7 +95,7 @@ class Brain:
     def _wanted(self):
         """The lists to read, by site. SciOp is always one of them: the page shows what it has."""
         by_host = {sites.SCIOP: [sites.SCIOP]}
-        for c in sorted(self.conf.approved):
+        for c in sorted(self.conf.approved | self.sources.curated(self.defaults.blocked)):
             if sites.host(c) != sites.SCIOP:
                 by_host.setdefault(sites.host(c), []).append(c)
         return by_host
@@ -176,7 +176,7 @@ class Brain:
     def fresh_data(self, now):
         """True if at least one of the lists turned on is recent."""
         read_at = self.store.read_at()
-        return any(self.is_fresh(read_at.get(sites.source(c)), now) for c in self.conf.approved)
+        return any(self.is_fresh(read_at.get(sites.source(c)), now) for c in self.conf.approved | self.sources.curated(self.defaults.blocked))
 
     # ---------- space ----------
     def free(self):
@@ -236,8 +236,12 @@ class Brain:
 
     # ---------- choice ----------
     def allowed(self):
-        approved = self.conf.approved  # only once: conf is recomputed at every use
-        return [t for t in self.store.current() if t["collection"] in approved]
+        return list(filter(self._chooser(), self.store.current()))
+
+    def _chooser(self):
+        """t -> whether it can be chosen: its source is on, or it was chosen by hand and the mode wants those."""
+        approved, curated = self.conf.approved, self.sources.curated(self.defaults.blocked)  # only once: conf is recomputed at every use
+        return lambda t: t["collection"] in approved or (t["collection"] in curated and self.sources.is_curated(t["hash"]))
 
     def short_history(self):
         """True until the readings cover 24 hours: nothing is proposed before that."""
@@ -277,8 +281,8 @@ class Brain:
         """Rebuilds the list of proposals. Those already decided by the user are not touched."""
         before = {s["hash"]: s for s in self.store.choices("proposed")}
         # From a site with old data nothing new is searched: what was already proposed stays, if it fits.
-        read_at, approved = self.store.read_at(), self.conf.approved
-        old = [s for s in before.values() if s["collection"] in approved and not self.is_fresh(read_at.get(sites.source(s["collection"])), now)]
+        read_at, can_choose = self.store.read_at(), self._chooser()
+        old = [s for s in before.values() if can_choose(s) and not self.is_fresh(read_at.get(sites.source(s["collection"])), now)]
         plan = self._fill([*self.candidates(now), *old], self.conf)
         with self.store.db:
             self.store.db.execute("DELETE FROM choices WHERE state='proposed'")
@@ -662,10 +666,10 @@ class Brain:
         for s in self.store.choices("kept"):
             if s["hash"] not in state and not s["paused"] and s["hash"] not in absent:
                 yield s
-        used = self._commitments("kept")
+        used, can_choose = self._commitments("kept"), self._chooser()
         for s in self.store.choices("approved"):
             t = next(iter(self.store.current(s["hash"])), None)
-            if (t and t["seeders"] and t["collection"] in conf.approved and self.is_fresh(t["read_at"], now) and s["hash"] not in jobs
+            if (t and t["seeders"] and can_choose(t) and self.is_fresh(t["read_at"], now) and s["hash"] not in jobs
                     and self._fits(t["size"], conf, *used)):
                 yield s
 

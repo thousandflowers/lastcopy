@@ -11,7 +11,8 @@ import topics
 from test_lastcopy import Base, HOUR, T0, up
 
 HASH = "a" * 40
-GOOD = {"citations.json": {HASH: [12, "10.1000/x"]}, "recommended.json": ["academic/new-list"],
+CHOSEN = {"from": "academic/x", "topics": ["health"], "by": "Ann", "paper": "10.1000/x", "why": ["Only in English"]}
+GOOD = {"curated.json": {HASH: CHOSEN}, "citations.json": {HASH: [12, "10.1000/x"]}, "recommended.json": ["academic/new-list"],
         "topics.json": [{**t, "words": t["words"] + " newword"} for t in topics.TOPICS] + [{"id": "later", "name": "Later", "words": "x"}]}
 
 
@@ -48,9 +49,9 @@ class ListsUpdate(Base):
     def test_once_a_day(self):
         self.renew()
         self.renew(T0 + 23 * HOUR)
-        self.assertEqual(len(self.asked), 3)
+        self.assertEqual(len(self.asked), 4)
         self.renew(T0 + 25 * HOUR)
-        self.assertEqual(len(self.asked), 6)
+        self.assertEqual(len(self.asked), 8)
 
     def test_offline_or_damaged_keeps_the_ones_there_are(self):
         good = dict(sources.CITATIONS)
@@ -64,6 +65,10 @@ class ListsUpdate(Base):
             self.assertRaises(ValueError, lists.check, "recommended.json", json.dumps(bad).encode())
         for bad in ([{"id": "health"}], [{"id": "health", "words": ""}], [{"id": "health", "words": "* a"}], [3], []):
             self.assertRaises(ValueError, lists.check, "topics.json", json.dumps(bad).encode())
+        for bad in ({"x": CHOSEN}, {HASH: {**CHOSEN, "why": []}}, {HASH: {**CHOSEN, "paper": "https://x"}}, {HASH: {**CHOSEN, "by": " "}}, {HASH: {**CHOSEN, "from": "../x y"}}, {HASH: {**CHOSEN, "topics": "health"}}, {HASH: 1}, {}):
+            self.assertRaises(ValueError, lists.check, "curated.json", json.dumps(bad).encode())
+        with open(os.path.join(lists.HERE, "curated.json"), "rb") as f:
+            self.assertTrue(all(set(c["topics"]) <= set(topics.RULES) for c in lists.check("curated.json", f.read()).values()))
 
     def test_your_choices_win(self):
         self.renew()

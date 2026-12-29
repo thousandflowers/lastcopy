@@ -54,7 +54,7 @@ def build(brain, now, locked=False):
         def _entry(t, **other):
             return {"id": t["hash"], "name": t["label"] or t["name"], "file": t["name"], "size": t["size"],
                     "collection": conf.names.get(t["collection"]) or t["title"] or t["collection"],
-                    **_source(t), "seeders": a.last_seeders(t["hash"]), "cited": sources.CITATIONS.get(t["hash"]),
+                    **_source(t), "seeders": a.last_seeders(t["hash"]), "cited": sources.CITATIONS.get(t["hash"]), "curated": {k: v for k, v in sources.CURATED[t["hash"]].items() if k in ("by", "paper", "why")} if t["hash"] in sources.CURATED else None,
                     "waiting": latest.get(t["hash"], {}).get("waiting", 0), **other}
         program = brain.connection.state() if brain.connection else None
         if program and locked:

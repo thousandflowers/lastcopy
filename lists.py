@@ -1,4 +1,4 @@
-"""The lists that change more often than the program: recommended sources, words of the topics, times cited.
+"""The lists that change more often than the program: recommended sources, words of the topics, times cited, archives chosen by hand.
 
 Each version brings its own. Once a day the ones on GitHub are read: if they are good they are kept in the data folder and used at once.
 They only say where to look and in which order. What is downloaded is still decided by you and by the rules."""
@@ -12,10 +12,11 @@ import urllib.request
 import sources
 import topics
 from config import VERSION
+from languages import LANGUAGES
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ONLINE = "https://raw.githubusercontent.com/thousandflowers/lastcopy/main/"
-NAMES = ("recommended.json", "topics.json", "citations.json")
+NAMES = ("recommended.json", "topics.json", "citations.json", "curated.json")
 EVERY = 86400
 MAX_BYTES = 2_000_000
 SLUG = re.compile(r"(?:academic/)?[\w.&-]{1,150}", re.ASCII)
@@ -34,6 +35,14 @@ def _is_topic(t):
             and t["words"].split() and all(WORD.fullmatch(w) for w in t["words"].split()))
 
 
+def _is_curated(h, v):
+    return (re.fullmatch(r"[0-9a-f]{40}", h) and isinstance(v, dict) and isinstance(v.get("from"), str) and SLUG.fullmatch(v["from"])
+            and all(isinstance(v.get(k), list) and all(isinstance(x, str) and 0 < len(x) <= 300 for x in v[k]) for k in ("topics", "why"))
+            and 0 < len(v["why"]) <= len(LANGUAGES)  # English is enough: a curator does not have to know the others
+            and isinstance(v.get("by"), str) and 0 < len(v["by"].strip()) <= 80
+            and ("paper" not in v or isinstance(v["paper"], str) and DOI.fullmatch(v["paper"])))
+
+
 def check(name, data):
     """The content of a list, or ValueError: nothing half good is ever used."""
     try:
@@ -42,7 +51,8 @@ def check(name, data):
         raise ValueError("too deep") from e
     good = {"recommended.json": lambda: isinstance(d, list) and all(isinstance(s, str) and SLUG.fullmatch(s) for s in d),
             "topics.json": lambda: isinstance(d, list) and all(map(_is_topic, d)),
-            "citations.json": lambda: isinstance(d, dict) and all(_is_citation(*x) for x in d.items())}[name]
+            "citations.json": lambda: isinstance(d, dict) and all(_is_citation(*x) for x in d.items()),
+            "curated.json": lambda: isinstance(d, dict) and all(_is_curated(*x) for x in d.items())}[name]
     if not d or not good():
         raise ValueError("in an unknown format")
     return d
@@ -53,6 +63,8 @@ def apply(name, d):
         sources.RECOMMENDED = frozenset(d)
     elif name == "citations.json":
         sources.CITATIONS = d
+    elif name == "curated.json":
+        sources.CURATED = d
     else:
         topics.renew(d)
 

@@ -8,6 +8,7 @@ Only sure matches: a DOI or arXiv code written on the page of the torrent, or a 
 Everything else is left out, which means "unknown", not zero."""
 import html
 import json
+import os
 import re
 import sys
 import time
@@ -33,6 +34,8 @@ BY_HAND = {  # checked one by one: the page of the torrent does not write the co
     "4cfa80e6d91e8c6c79bcc2f405dbd9255b5cf4e8": "10.1109/icra48506.2021.9561251",  # RELLIS-3D
     "defa6184c98663c94de97cb7e0952a54677e4aac": "10.48550/arxiv.1810.12247",  # MAESTRO
     **dict.fromkeys(("8649f33cf8d661cbf3290bd4216c6ac637b777e0", "0a3344160f3bb1b6a82f2552cf8503d25e1b6b48"), "10.1016/j.joule.2018.11.021")}  # DeepSolar
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "curated.json"), encoding="utf-8") as _f:
+    BY_HAND.update({h: c["paper"].lower() for h, c in json.load(_f).items() if "paper" in c})  # those the curators wrote
 
 
 def codes(text):
