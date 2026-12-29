@@ -223,7 +223,8 @@ function drawFirst(v) {
   $('.listing').hidden = first && !v.length;
   if (!first) return;
   D.body.classList.toggle('begun', begun());
-  $('#stepNow').textContent = T`${step()} of ${3}`;
+  $('#stepNow').setAttribute('aria-label', T`${step()} of ${3}`);
+  setText($('#stepNow'), [1, 2, 3].map(n => `<i${n <= step() ? ' class="yes"' : ''}></i>`).join(''));
   $('#goBack').hidden = step() === 1; $('#goNext').hidden = step() === 3;
   const plan = [[T`Now`, T`Lastcopy looks for the archives by itself`], [firstDay(), T`You see the first ones and choose`], [T`Then`, T`It downloads them and shares them with everyone`]];
   setText($('#plan'), plan.map(([when, what]) => `<li><b>${when}</b><span>${what}</span></li>`).join(''));
@@ -411,6 +412,10 @@ function drawDisk(v, alive) {
   const clamp = f => Math.max(0, Math.min(1, f)), xt = clamp(st.tot * GB / total), xl = clamp(1 - st.free * GB / total);
   $('#mTot').style.left = xt * 100 + '%'; $('#mFree').style.left = xl * 100 + '%';
   $('.reserve').style.width = (1 - xl) * 100 + '%';
+  $('#disk').style.setProperty('--ours', xt * 100 + '%');
+  // first start: only what is being decided, each number once
+  const zones = [...(part ? [['theirs', wholeGB(others), T`of other files`]] : []), ['ours', st.tot, T`at most for Lastcopy`], ['kept', st.free, T`that always stay free`]];
+  setText($('#zones'), zones.map(([cls, n, what]) => `<li class="${cls}"><b>${n} GB</b><span>${what}</span></li>`).join(''));
   const hT = $('#hTot'), hL = $('#hFree');
   hT.max = hL.max = max;
   if (!dragging) { hT.value = st.tot; hL.value = max - st.free; }

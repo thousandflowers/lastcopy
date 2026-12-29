@@ -158,6 +158,8 @@
 "After the next check": ["Dopo il prossimo controllo", "下次检查之后", "После следующей проверки"],
 "Today, after {0}": ["Oggi, dopo le {0}", "今天{0}之后", "Сегодня, после {0}"],
 "Tomorrow, after {0}": ["Domani, dopo le {0}", "明天{0}之后", "Завтра, после {0}"],
+"at most for Lastcopy": ["al massimo per Lastcopy", "Lastcopy 最多可用", "максимум для Lastcopy"],
+"that always stay free": ["che restano sempre liberi", "始终保持空闲", "всегда остаётся свободно"],
 "What you keep": ["Cosa tieni", "你保存的档案", "Что вы храните"],
 "topic|topics": ["argomento|argomenti", "个主题", "тема|темы|тем"],
 "Drawn for you: {0}": ["Sorteggiati per te: {0}", "为你抽到：{0}", "Выпали вам: {0}"],
