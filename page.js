@@ -391,11 +391,11 @@ function drawDisk(v, alive) {
     if (isNew) {
       e = D.createElement('button');
       e.dataset.s = t.id; e.tabIndex = -1;
-      e.innerHTML = '<i class="tr"></i><i class="ti"></i><i class="pi"></i>';
+      e.innerHTML = '<i class="tr"></i><i class="pi"></i>';
       segs.append(e); segments.set(t.id, e);
     }
     e.className = `seg ${t.mine || t.state === 'approved' ? 'taken' : ''} ${t.state === 'over' || t.state === 'leaving' ? 'over' : ''} ${t.state === 'arriving' ? 'arriving' : ''} ${st.hov === t.id || st.sel === t.id ? 'lit' : ''}`;
-    e.style.cssText = `left:${x / total * 100}%;width:${t.size / total * 100}%;--p:${t.share}`;
+    e.style.cssText = `left:${x / total * 100}%;width:${t.size / total * 100}%;--p:${t.share};--x:${-x / total * L % 8}px`;
     e.setAttribute('aria-label', `${t.name}, ${G(t.size)}`);
     x += t.size;
     if (isNew && canAnimate()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE });
