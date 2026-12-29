@@ -91,7 +91,7 @@ def build(brain, now):
             "error": a.note("config_error") or brain.errors() or None,
             "last_backup": _iso(brain.last_backup()),
             "disk_errors": brain.disk_errors(),
-            "readings": before["n"],
+            "readings": min(before["n"], 5) if brain.short_history() else before["n"],  # each site has its own times: they can be more than 5
             "last_reading": _iso(last and last["ts"]),
             "next_reading": _iso(brain.next_reading()),
             "first_choices_from": _iso(before["ts"] + 24 * HOUR) if before["ts"] and brain.short_history() else None,

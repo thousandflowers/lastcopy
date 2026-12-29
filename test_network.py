@@ -1,6 +1,7 @@
 """The requests to the sites: pauses, refusals, one site down, and the page that must keep answering."""
 import email.message
-import sqlite3
+import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -16,7 +17,7 @@ import state
 from academic import AcademicError
 from brain import DAY, HOUR
 from store import Store
-from test_lastcopy import CONF, GB, T0, Base, up
+from test_lastcopy import CONF, GB, HERE, T0, Base, up
 
 NASA, ARCH = "academic/nasa", "arch/versions"
 
@@ -228,6 +229,19 @@ class OneSiteDown(Base):
         self.brain.command("approve", "n", now)
         self.brain.tick(now + 20 * HOUR)
         self.assertEqual(self.chosen("kept"), [])
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class MoreCopies(unittest.TestCase):
+    def test_only_the_copies_of_other_people_count(self):
+        with open(f"{HERE}/page.js", encoding="utf-8") as f:
+            page = f.read()
+        code = page[page.index("function copiesBefore"):page.index("const beforeAndNow")]
+        t = "{since:'2027-01-01T00:00:00Z',network_history:[[1700000000,1]],seeders:%d,completed:%s}"
+        for seeders, completed, better in ((2, "true", "false"), (3, "true", "true"), (2, "false", "true"), (1, "false", "false")):
+            with self.subTest(seeders=seeders, completed=completed):
+                r = subprocess.run(["node", "-e", code + f";console.log(grew({t % (seeders, completed)}))"], capture_output=True, text=True, check=True)
+                self.assertEqual(r.stdout.strip(), better)
 
 
 class OldHistory(unittest.TestCase):

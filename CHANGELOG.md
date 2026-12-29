@@ -2,6 +2,14 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## Next
+
+- **Gentler with the sites.** The `.torrent` files are asked one at a time, at least 2 seconds apart for each site. After a refusal (error 429) only that site is left alone, for as long as it asks, and longer each time.
+- **One site down does not stop the others.** Each list has its own age. An archive is let go only when its own site has recent numbers. Before, with SciOp down for about 13 hours, everything stopped.
+- **The page no longer waits** while archives are being added.
+- "Archives have more copies" counts only the copies of other people. The number may go down after the update.
+- New source, on from the start: `joes-recommended-mirror-list` of Academic Torrents. If you already have a `lastcopy.conf`, turn it on from the page.
+
 ## 0.7.2
 
 - Fixed: since 0.7.0, "open on SciOp" and "open on Academic Torrents" led nowhere for the archives you keep.
