@@ -16,17 +16,16 @@ h1{font-size:31px;line-height:36px;font-weight:500;letter-spacing:-.01em;text-wr
 .top-line{display:flex;gap:33px;align-items:center;padding:56px 0 64px;min-height:120px}.top-line .b{height:48px;padding:0 24px;font-size:16px}.top-line div{flex:1}.mineTop{display:flex;gap:24px;align-items:center;min-height:76.5px;margin-bottom:8px}#mineFace{flex:none;width:81px}.mineActs .bq{margin-right:-12px}.mineTop div{flex:1}.top-line p{margin-top:8px;font-size:17px;line-height:26px;color:var(--s);max-width:80ch;text-wrap:pretty}
 #all{transition:opacity .15s var(--e),background-color .15s var(--e),transform .15s var(--e)}#all.gone{opacity:0;visibility:hidden}
 /* disk */
-.leg{position:relative;height:20px;margin-bottom:16px;font-size:14px;color:var(--s)}.leg b{font-weight:500;color:var(--t)}.leg span{position:absolute;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.leg i{display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:2px;vertical-align:-1px;background:repeating-linear-gradient(135deg,var(--g1) 0 1px,transparent 1px 4px);box-shadow:inset 0 0 0 1px var(--g1)}
+.leg{position:relative;height:20px;margin-bottom:16px;font-size:14px;color:var(--s)}.leg b{font-weight:500;color:var(--t)}.leg span{position:absolute;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.leg i{display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:2px;vertical-align:-1px;background:repeating-linear-gradient(135deg,var(--yours) 0 1px,transparent 1px 4px);box-shadow:inset 0 0 0 1px var(--yours)}
 .bar{--th:28px;position:relative;height:72px;contain:layout;touch-action:pan-y}.segs{position:absolute;inset:0;border-radius:8px;overflow:hidden;background:var(--up)}
 .reserve{position:absolute;right:0;top:0;bottom:0;background:var(--f);box-shadow:inset 0 0 0 1px var(--lc);border-radius:0 8px 8px 0}
 .others{position:relative;float:left;width:calc(var(--o) - 2px);height:72px;border-radius:8px 0 0 8px;background:var(--m);color:var(--f);font-size:13px;line-height:16px;white-space:nowrap}.others p{position:absolute;left:14px;top:12px;font-weight:500}.others b{display:block;font-weight:400}.others:not([hidden])+.bar .segs{border-radius:0 8px 8px 0}.bar,.belowbar{margin-left:var(--o,0)}
 .seg{position:absolute;top:0;bottom:0;padding:0;border-radius:0;cursor:pointer;transition:opacity .15s var(--e)}.seg:focus-visible{outline-offset:-3px;z-index:2}
 .seg i{position:absolute;inset:0 2px 0 0;transition:opacity .22s var(--e),clip-path .3s var(--e)}
-/* next: lines on a light ground. Downloaded: the same lines in negative, light on solid orange (your copy), from the left as it arrives. --x keeps one grid along the whole bar */
-.seg i{--one:linear-gradient(135deg,transparent calc(50% - .6px),var(--ln) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .6px));--ln:var(--c)}
-.seg{--c:var(--g1)}.seg.taken{--c:var(--yours)}
-.seg i{background-size:8px 8px;background-position:var(--x) 0}.seg .tr{background-image:var(--one);box-shadow:inset 0 0 0 1px var(--c)}
-.seg .pi{--ln:var(--up);background-image:var(--one);background-color:var(--c);clip-path:inset(0 calc(100% - 100% * var(--p)) 0 0)}.seg.over .pi{opacity:.35}
+/* next: orange lines. Downloaded: solid orange, from the left as it arrives. --x keeps one grid along the whole bar */
+.seg i{--one:linear-gradient(135deg,transparent calc(50% - .6px),var(--ln) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .6px));--ln:var(--yours)}
+.seg i{background-size:8px 8px;background-position:var(--x) 0}.seg .tr{background-image:var(--one);box-shadow:inset 0 0 0 1px var(--yours)}
+.seg .pi{background:var(--yours);clip-path:inset(0 calc(100% - 100% * var(--p)) 0 0)}.seg.over .pi{opacity:.35}
 .seg:after{content:"";position:absolute;inset:0 2px 0 0;box-shadow:inset 0 0 0 2px var(--t);opacity:0;transition:opacity .12s var(--e)}.seg.lit:after{opacity:1}
 .moved .seg{transition:opacity .15s var(--e),left .26s var(--e),width .26s var(--e)}.moved .handle,.moved .reserve,.moved .tag{transition:left .26s var(--e),width .26s var(--e)}
 .handle{position:absolute;top:-8px;bottom:-8px;width:2px;margin-left:-1px;background:var(--t);pointer-events:none;z-index:3}.handle:after{content:"";position:absolute;left:-4px;top:50%;width:10px;height:32px;margin-top:-16px;border-radius:5px;background:var(--t);box-shadow:0 0 0 2px var(--f);transition:transform .15s var(--e)}
