@@ -42,7 +42,7 @@ if [ -n "$VPN" ]; then
 fi
 
 install -d -m 755 /opt/lastcopy
-install -m 644 academic.py backup.py brain.py config.py contents.py disk.py engine.py languages.py lastcopy.py mine.py padding.py sciop.py sites.py sources.py state.py store.py topics.py tracker.py web.py languages.json topics.json \
+install -m 644 academic.py backup.py brain.py config.py contents.py disk.py engine.py languages.py lastcopy.py mine.py padding.py pauses.py sciop.py sites.py sources.py state.py store.py topics.py tracker.py web.py languages.json topics.json \
   page.html page.js mine.js adopt.html adopt.js language.js dodo.js icon.svg font.woff2 font-license.txt LICENSE /opt/lastcopy/
 install -m 755 uninstall.sh plug.sh /opt/lastcopy/
 install -m 755 account.py /usr/local/sbin/lastcopy-key

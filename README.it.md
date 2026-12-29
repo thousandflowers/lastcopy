@@ -4,7 +4,9 @@
 
 Lastcopy tiene in vita archivi pubblici che rischiano di sparire. Cerca i torrent rimasti con pochissime copie complete, li scarica su un disco di casa e li condivide finché servono.
 
-Gira su un Raspberry Pi 3B o [in Docker](#con-docker), in Python, senza librerie da installare. Si comanda da una pagina web visibile solo nella rete di casa.
+**Serve Linux, sempre acceso:** un Raspberry Pi, un NAS o un piccolo server, con Debian 13 o [Docker](#con-docker). Non gira su Mac o Windows: da lì si apre solo la pagina.
+
+È scritto in Python, senza librerie da installare. Si comanda da una pagina web visibile solo nella rete di casa.
 
 La pagina è in italiano, inglese, cinese e russo. I messaggi nel terminale sono in italiano o in inglese. Il codice e i nomi nel file di configurazione sono in inglese. Segnalazioni e modifiche sono benvenute, anche in italiano: vedi [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -322,7 +324,7 @@ Se il disco è montato altrove, cambia il percorso. Le copie non contengono pass
 - **Avvisi appena installato:** `systemctl status lastcopy-download` può dire che manca `queue.json`. Al primo avvio è normale.
 - **Nessuna proposta:** è normale nel primo giorno. Dopo, guarda il titolo: se lo spazio è pieno, lo dice. Altrimenti può darsi che le tue fonti ora non abbiano archivi rari: accendine altre.
 - **Un archivio resta allo 0%:** i siti possono contare copie su computer che ora sono spenti. Non devi fare niente: Lastcopy continua a provare, e rinuncia dopo 7 giorni senza progressi. Lo trovi in **Rinunciati**, da dove puoi rimetterlo.
-- **Centinaia di archivi approvati insieme:** Academic Torrents può rifiutare alcune richieste per un po' (errore 429). Qui è successo con 330 articoli: 329 sono arrivati da soli, uno non è partito e ho dovuto aggiungere il file a mano. Non so ancora perché.
+- **Centinaia di archivi approvati insieme:** partono uno alla volta, ad almeno 2 secondi l'uno dall'altro: per 330 servono circa 11 minuti. Se un sito rifiuta (errore 429), Lastcopy aspetta quanto chiede, e ogni volta di più. Gli altri siti vanno avanti.
 - **"apri su SciOp" non porta da nessuna parte:** hai la versione 0.7.0. [Aggiorna](#aggiornare).
 
 Se segnali un problema, scrivi la versione: `journalctl -u lastcopy | grep "Lastcopy [0-9]" | tail -1`.
@@ -345,6 +347,7 @@ Due servizi separati: `lastcopy` decide e mostra la pagina, `lastcopy-download` 
 | `brain.py` | Tutte le decisioni: cosa prendere, tenere e lasciare |
 | `engine.py` | Parla con Transmission |
 | `sciop.py`, `academic.py`, `sites.py` | Leggono i siti |
+| `pauses.py` | Quanto lasciare in pace un sito |
 | `tracker.py` | Chiede ai tracker quante copie ci sono |
 | `contents.py` | Cosa c'è dentro un archivio |
 | `sources.py`, `topics.py`, `topics.json` | Catalogo, preferenze e argomenti |

@@ -169,7 +169,9 @@ function copiesBefore(t) {
   const since = Date.parse(t.since) / 1000, h = t.network_history;
   return (h.filter(r => r[0] <= since).at(-1) ?? h[0])?.[1] ?? null;
 }
-const grew = t => copiesBefore(t) !== null && t.seeders > copiesBefore(t);
+/* Copies kept by other people: this one would make every archive look better. */
+const others = t => t.seeders - (t.completed ? 1 : 0);
+const grew = t => copiesBefore(t) !== null && others(t) > copiesBefore(t);
 const beforeAndNow = (from, to) => `<span class="ticks" aria-hidden="true">${Array.from({ length: Math.min(10, Math.max(5, to)) }, (_, i) => `<i class="${i < from ? 'yes' : i < to ? 'new' : ''}"></i>`).join('')}</span>`;
 const tile = (name, value, below, long = '') => `<div class="tile"><p>${name}</p>${value ? `<b${long}>${value}</b>` : ''}${below}</div>`;
 function drawSummary() {
@@ -181,11 +183,11 @@ function drawSummary() {
 }
 function drawImpact() {
   if (begun()) { drawSummary(); return; }
-  const better = S.kept.filter(grew), best = [...better].sort((a, b) => copiesBefore(a) - copiesBefore(b) || b.seeders - a.seeders)[0];
+  const better = S.kept.filter(grew), best = [...better].sort((a, b) => copiesBefore(a) - copiesBefore(b) || others(b) - others(a))[0];
   const show = S.kept.length > 0 && (best || S.uploaded_total);
   $('#impact').hidden = !show;
   if (!show) return;
-  setText($('#impact'), (best ? `<div class="tile"><p>${esc(best.name)}</p><b>${T`From ${copiesBefore(best)} to ${best.seeders} copies`}</b><p class="m">${best.completed ? T`copies online, with yours` : T`copies online`}</p>${beforeAndNow(copiesBefore(best), best.seeders)}</div>` : '')
+  setText($('#impact'), (best ? `<div class="tile"><p>${esc(best.name)}</p><b>${T`From ${copiesBefore(best)} to ${others(best)} copies`}</b><p class="m">${T`copies besides yours`}</p>${beforeAndNow(copiesBefore(best), others(best))}</div>` : '')
     + `<div class="tile"><p>${T`Archives now safer`}</p><b>${T`${better.length} of ${S.kept.length}`}</b><p class="m">${T`have more copies than before`}</p></div>`
     + `<div class="tile"><p>${T`Given to others`}</p><b>${G(S.uploaded_total)}</b><p class="m">${T`sent from your disk`}</p></div>`);
 }

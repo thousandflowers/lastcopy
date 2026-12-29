@@ -4,7 +4,9 @@
 
 Lastcopy keeps public archives alive when they are at risk of disappearing. It looks for torrents with very few complete copies left, downloads them to a disk at home, and shares them for as long as they are needed.
 
-It runs on a Raspberry Pi 3B or [in Docker](#with-docker), in Python, with no libraries to install. You control it from a web page that is only visible on your home network.
+**You need Linux, always on:** a Raspberry Pi, a NAS or a small server, with Debian 13 or [Docker](#with-docker). It does not run on Mac or Windows: from those you only open its page.
+
+It is written in Python, with no libraries to install. You control it from a web page that is only visible on your home network.
 
 The web page is in English, Italian, Chinese and Russian. Terminal messages are in English or Italian. Issues and pull requests in English are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -321,7 +323,7 @@ If your disk is mounted elsewhere, change the path. The copies contain no passwo
 - **Warnings right after installing:** `systemctl status lastcopy-download` may show that `queue.json` is missing. It is normal on the first start.
 - **No proposals:** this is normal on the first day. After that, look at the title: if the space is full, it says so. Otherwise your sources may have no rare archives right now: turn on others.
 - **An archive stays at 0%:** the sites may count copies on computers that are off now. You do not need to do anything: Lastcopy keeps trying, and gives up after 7 days without progress. You find it under **Given up**, where you can put it back.
-- **Hundreds of archives approved together:** Academic Torrents may refuse some requests for a while (error 429). It happened here with 330 papers: 329 arrived by themselves, one did not start and I had to add its file by hand. I do not know why yet.
+- **Hundreds of archives approved together:** they start one at a time, at least 2 seconds apart, so 330 take about 11 minutes. If a site refuses (error 429), Lastcopy waits as long as it asks, and longer each time. The other sites go on.
 - **"open on SciOp" leads nowhere:** you have version 0.7.0. [Update](#updating).
 
 If you report a problem, include the version: `journalctl -u lastcopy | grep "Lastcopy [0-9]" | tail -1`.
@@ -344,6 +346,7 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 | `brain.py` | Every decision: what to take, keep and let go |
 | `engine.py` | Talks to Transmission |
 | `sciop.py`, `academic.py`, `sites.py` | Read the sites |
+| `pauses.py` | How long to leave a site alone |
 | `tracker.py` | Asks trackers how many copies exist |
 | `contents.py` | What is inside an archive |
 | `sources.py`, `topics.py`, `topics.json` | Catalogue, preferences and topics |
