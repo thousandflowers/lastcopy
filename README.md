@@ -98,9 +98,9 @@ To read the page password:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Then open the address the script prints at the end. The page asks what interests you, by topic, and then how to choose. It always chooses among archives with few copies left, and every person gets different ones:
+Then open the address the script prints at the end. The page asks what interests you, by topic, and how to choose. It always chooses among archives with few copies left, and every person gets different ones:
 
-- **A bit of everything** (the default): one from each of the three lists below, in turn.
+- **A mix** (the default): one at a time from each of the three below.
 - **Hard to make again:** archives chosen by hand, each with the reason, who chose it and the study if there is one. [You can suggest one](CONTRIBUTING.md).
 - **Useful to research:** many studies cite them, but few copies are left. With the link to the study.
 - **Rarest:** the ones closest to their last copy.
@@ -179,7 +179,7 @@ These are the starting values. You can change them from the page.
 
 You choose this on the page, even source by source:
 
-- **A bit of everything** (the default): one archive chosen by hand, one much cited and one rare, in turn. Where it begins is drawn too.
+- **A mix** (the default): one archive chosen by hand, one useful to research and one rare, in turn. Where it begins is drawn too.
 - **Hard to make again**: first the archives chosen by hand, then the rarest.
 - **Rarest**: torrents with a single copy first. Among these it draws lots, and those with more people waiting come out more often.
 - **Most wanted**: more often those with more people waiting, even if they have two or three copies.

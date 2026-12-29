@@ -98,9 +98,9 @@ Per leggere la password della pagina:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa ti interessa, per argomento, e poi come scegliere. Sceglie sempre tra archivi con poche copie rimaste, e a ogni persona ne toccano di diversi:
+Infine apri l'indirizzo che lo script stampa alla fine. La pagina chiede cosa ti interessa, per argomento, e come scegliere. Sceglie sempre tra archivi con poche copie rimaste, e a ogni persona ne toccano di diversi:
 
-- **Un po' di tutto** (di partenza): uno a turno da ognuna delle tre liste qui sotto.
+- **Misto** (di partenza): uno alla volta da ognuno dei tre qui sotto.
 - **Difficili da rifare:** archivi scelti a mano, ognuno con il perché, chi l'ha scelto e lo studio, se c'è. [Puoi proporne uno](CONTRIBUTING.md).
 - **Utili alla ricerca:** molti studi li citano, ma restano poche copie. Con il link allo studio.
 - **Più rari:** i più vicini all'ultima copia.
@@ -178,7 +178,7 @@ Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 
 Si sceglie dalla pagina, anche fonte per fonte:
 
-- **Un po' di tutto** (di partenza): a turno un archivio scelto a mano, uno molto citato e uno raro. Anche da dove si comincia è sorteggiato.
+- **Misto** (di partenza): a turno un archivio scelto a mano, uno utile alla ricerca e uno raro. Anche da dove si comincia è sorteggiato.
 - **Difficili da rifare**: prima gli archivi scelti a mano, poi i più rari.
 - **Più rari**: prima i torrent con una sola copia. Tra questi si tira a sorte, e chi ha più persone in attesa esce più spesso.
 - **Più richiesti:** più spesso chi ha più persone in attesa, anche se ha due o tre copie.

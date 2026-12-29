@@ -134,10 +134,9 @@ function title(v) {
   if (newOnes) return [pl(newOnes, 'archive to approve', 'archives to approve'), FIRST[S.preferences.priority] + CHANCE];
   if (safe) return [S.preferences.seed === 'needed' ? T`${safe.name} has enough copies` : T`${safe.name} has reached the target`, T`You can let it go and make room for a rarer one.`];
   if (begun()) return [T`Lastcopy is looking`, T`${firstChoices()}. You can close the page.`];
-  if (isFirst() && step() === 2) return [T`How should it choose?`, T`Always among archives with few copies left. Every person gets different ones.`];
-  if (isFirst() && step() === 3) return [T`How much space`, T`Drag the two handles. You can change it whenever you like`];
-  if (isFirst() && step() === STEPS_FIRST) return [T`All set`, `${[MODES[S.preferences.priority], ...themeNames()].join(', ')}, ${T`up to ${st.tot} GB`}.`];
-  if (isFirst()) return [T`What interests you?`, T`Lastcopy keeps alive public archives that are about to disappear. It downloads nothing without your OK.`];
+  if (isFirst() && step() === 2) return [T`How much space`, T`Drag the two handles. You can change it whenever you like`];
+  if (isFirst() && step() === STEPS_FIRST) return [T`All set`, `${lookingFor()}, ${T`up to ${st.tot} GB`}.`];
+  if (isFirst()) return [T`What do you want to save?`, T`Lastcopy keeps alive public archives that are about to disappear. It downloads nothing without your OK.`];
   const complete = S.kept.filter(t => !t.missing).length;
   if (arriving && !complete) return [arrivalText(arrivals), T`${G(sum(arrivals, t => t.size - t.missing))} of ${G(sum(arrivals))}, ${arrivalSpeed(arrivals)}.`];
   if (queue && !arriving) return [T`Everything approved`, isOn() ? T`Downloads start within 5 minutes, if there is room.` : T`Downloads start as soon as the service is on.`];
@@ -188,10 +187,10 @@ const grew = t => copiesBefore(t) !== null && others(t) > copiesBefore(t);
 const beforeAndNow = (from, to) => `<span class="ticks" aria-hidden="true">${Array.from({ length: Math.min(10, Math.max(5, to)) }, (_, i) => `<i class="${i < from ? 'yes' : i < to ? 'new' : ''}"></i>`).join('')}</span>`;
 const tile = (name, value, below, long = '') => `<div class="tile"><p>${name}</p>${value ? `<b${long}>${value}</b>` : ''}${below}</div>`;
 function drawSummary() {
-  const topics = themeNames(), change = n => `<button class="bq" data-change="${n}">${T`Change`}</button>`;
+  const change = n => `<button class="bq" data-change="${n}">${T`Change`}</button>`;
   $('#impact').hidden = false;
-  setText($('#impact'), tile(T`What it looks for`, esc([MODES[S.preferences.priority], ...topics].join(', ')), change(1), ' class="text"')
-    + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change(3)}`, ' class="text"')
+  setText($('#impact'), tile(T`What it looks for`, esc(lookingFor()), change(1), ' class="text"')
+    + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change(2)}`, ' class="text"')
     + tile(T`Checks`, T`${S.readings} of ${5}`, `<p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p><span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span>`, ' class="text"'));
 }
 function drawImpact() {
@@ -209,7 +208,9 @@ function drawImpact() {
 /* After Start the choices become a summary, until someone presses Change. */
 const begun = () => isFirst() && S.begun && !st.edit, choosing = () => isFirst() && !begun();
 const isFirst = () => S.provisional && !S.kept.length && !S.waiting.length;
-const PEEK = 5, STEPS_FIRST = 4, step = () => st.step ?? 1, themeNames = () => A.filter(a => S.topics.includes(a.id)).map(a => tr(a.name));
+const PEEK = 5, STEPS_FIRST = 3, step = () => st.step ?? 1, themeNames = () => A.filter(a => S.topics.includes(a.id)).map(a => tr(a.name));
+/* The topics first. The mix is the normal way, so it is not repeated. */
+const lookingFor = () => { const p = S.preferences.priority, t = themeNames(); return [...(t.length ? t : [T`Recommended sources`]), ...(p === 'mix' ? [] : [MODES[p].toLocaleLowerCase(LOCALE)])].join(', '); };
 function drawFirst(v) {
   const first = isFirst();
   D.body.classList.toggle('first', first); D.body.classList.remove('begun'); D.body.classList.toggle('more', !!st.more);
@@ -508,7 +509,7 @@ function drawBelow() {
 let F = null, A = [];                            // the catalog and the topics sent by the server
 const OTHER = 'other';
 const filterState = { search: '', all: false, count: 12, topic: '', site: '', rare: false };
-const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Smallest first`, efficient: T`Most useful per GB`, cited: T`Useful to research`, hard: T`Hard to make again`, mix: T`A bit of everything` };
+const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Smallest first`, efficient: T`Most useful per GB`, cited: T`Useful to research`, hard: T`Hard to make again`, mix: T`A mix` };
 const LINK = /(academictorrents\.com\/collection|sciop\.net\/datasets)\/./i;
 const fold = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const rarityText = f => f.rare === null ? T`Not counted yet` : f.rare ? (f.rare_gb ? `${pl(f.rare, 'rare', 'rare')}, ${f.rare_gb.toLocaleString(LOCALE)} GB` : T`${pl(f.rare, 'rare', 'rare')}, less than 0.1 GB`) : T`None rare`;
@@ -604,7 +605,7 @@ function drawProfiles() {
   $('#themeNote').textContent = choosing() ? T`Pick as many as you like. None: it uses the recommended sources` : S.topics.length ? T`The sources you turned on by hand stay` : T`None chosen: Lastcopy looks in all the sources that are on`;
   setText($('#themes'), A.map(a => {
     const here = F?.filter(f => f.topics.includes(a.id)) ?? [], rare = sum(here, f => f.blocked ? 0 : f.rare ?? 0);
-    return `<button data-theme="${a.id}" aria-pressed="${S.topics.includes(a.id)}"${ready && !here.length ? ' disabled' : ''}>${esc(tr(a.name))}${rare ? `<span>${T`${rare} to save`}</span>` : ''}</button>`;
+    return `<button data-theme="${a.id}" aria-pressed="${S.topics.includes(a.id)}"${ready && !here.length ? ' disabled' : ''}><i></i><b>${esc(tr(a.name))}</b><span>${rare ? T`${rare} to save` : here.some(f => f.rare === null) ? T`Not counted yet` : T`None rare`}</span></button>`;
   }).join(''));
   const names = S.candidates.slice(0, 3).map(t => tr(t.name)).join(', ');
   $('#nextUp').textContent = names && !isFirst() && !S.suggested.length ? T`Drawn for you: ${names}` : '';
@@ -612,7 +613,7 @@ function drawProfiles() {
 function pickTheme(id) {
   const topics = S.topics.includes(id) ? S.topics.filter(x => x !== id) : [...S.topics, id];
   S = { ...S, topics };
-  send({ action: 'topics', id: topics.join(' ') }, say);
+  send({ action: 'topics', id: topics.join(' ') }, x => choosing() || say(x));  // in the first start the tick is enough
   draw();
 }
 function drawPreferences() {
@@ -669,7 +670,7 @@ function setPreference(changes, revert) {
   const before = S.preferences;
   S = { ...S, preferences: { ...before, ...changes } };
   const asText = c => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v === true ? 'yes' : v === false ? 'no' : v]));
-  send({ action: 'preferences', ...asText(changes) }, x => say(revert ?? x, revert ? () => setPreference(Object.fromEntries(Object.keys(changes).map(k => [k, before[k]]))) : null));
+  send({ action: 'preferences', ...asText(changes) }, x => choosing() || say(revert ?? x, revert ? () => setPreference(Object.fromEntries(Object.keys(changes).map(k => [k, before[k]]))) : null));
   draw();
 }
 function changeSource(id, changes, data) {
