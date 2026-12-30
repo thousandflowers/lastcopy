@@ -122,7 +122,7 @@ def run_once(brain):
     brain.tick(time.time())
     brain.send_alerts()
     brain.check_port(time.time())
-    brain.sources.update_catalog(time.time())
+    brain.sources.update_catalog(time.time(), brain.conf)
     lists.update(brain, DATA, time.time())
     with brain.lock:
         brain.sources.follow_topics(brain.conf)

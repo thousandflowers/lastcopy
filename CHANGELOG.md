@@ -2,6 +2,12 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## Not released yet
+
+- **Far fewer requests to the sites.** LinuxTracker is no longer read while its sources are off. When they are on, its pages are read once a week and the copies are asked from the trackers, as for the other sites. OpenFace's catalog is downloaded once a week instead of twice, and the page of Lichess once instead of ten times.
+- LinuxTracker's numbers can go down: its pages add up the copies seen by many trackers, now the highest one counts.
+- The sources of LinuxTracker that you never turned on stay "Not counted yet".
+
 ## 0.9.0
 
 - **A VPN in Docker.** `compose-vpn.yaml` puts Lastcopy behind Gluetun: if the VPN drops, nothing gets out. At each start Lastcopy checks that it cannot get out without the VPN, otherwise it does not start. See [Network and VPN](docs/network.md#with-a-vpn-in-docker).

@@ -169,8 +169,7 @@ class Sources:
         if not chosen:
             return
         decided = {s: f["enabled"] for s, f in self._yours().items() if f["enabled"] is not None}
-        room = {site.prefix: site.max_by_topic - sum(bool(on) and s.startswith(site.prefix) for s, on in decided.items())
-                for site in sites.SITES if site.max_by_topic}
+        room = {site.prefix: self._room(site) for site in sites.SITES if site.max_by_topic}
         for f in sorted(self.listing(conf), key=lambda f: -(f["rare"] or 0)):
             if f["id"] in decided or f["blocked"] or f["sensitive"] or not chosen & set(f["topics"]):
                 continue
@@ -182,6 +181,10 @@ class Sources:
             self._change(f["id"], "enabled", 1)
             if (by_topics := json.loads(self.store.note("by_topics") or "null")) is not None:
                 self.store.set_note("by_topics", json.dumps([*by_topics, f["id"]]))
+
+    def _room(self, site):
+        """How many more sources of this site a topic can turn on."""
+        return site.max_by_topic - sum(bool(f["enabled"]) and s.startswith(site.prefix) for s, f in self._yours().items())
 
     def priority_by_source(self):
         return {s: f["priority"] for s, f in self._yours().items() if f["priority"]}
@@ -257,7 +260,27 @@ class Sources:
                          "torrent=excluded.torrent, rare=excluded.rare, rare_size=excluded.rare_size, read_at=excluded.read_at",
                          slug, title, description, len(entries), len(rare), sum(rare), now)
 
-    def update_catalog(self, now):
+    def _needed(self, conf):
+        """A function: whether a row of the catalog has to be counted. Sites read only if used: what is on, and while
+        a topic still has room, those never counted."""
+        looking = {site.prefix for site in sites.SITES if site.only_if_used and self._followed(site) and self._room(site) > 0}
+
+        def needed(row):
+            site = sites.of(row["slug"])
+            return (not site or not site.only_if_used or row["slug"] in conf.approved
+                    or site.prefix in looking and row["torrent"] is None and row["slug"] not in conf.blocked)
+        return needed
+
+    def _followed(self, site):
+        """Whether a chosen topic is about this site."""
+        return bool(set(self.topics()) & set(topics.of(site.name)))
+
+    def _names_needed(self, site, conf):
+        """The names of a site read only if used are read once, or there would be nothing to turn on."""
+        return (not site.only_if_used or self._followed(site) or any(s.startswith(site.prefix) for s in conf.approved)
+                or not self.store.one("SELECT slug FROM catalog WHERE slug LIKE ? LIMIT 1", site.prefix + "%"))
+
+    def update_catalog(self, now, conf):
         """One request per tick: the list every week, then the numbers of one collection at a time."""
         try:
             if now - float(self.store.note("catalog_read_at", 0)) > CATALOG_EVERY:
@@ -269,15 +292,15 @@ class Sources:
                 return
             for site in sites.SITES:
                 key = "catalog_read_at:" + site.prefix
-                if now - float(self.store.note(key, 0)) > CATALOG_EVERY:
+                if now - float(self.store.note(key, 0)) > CATALOG_EVERY and self._names_needed(site, conf):
                     self.store.set_note(key, now - CATALOG_EVERY + 3600)  # if it does not answer, try again in an hour
-                    for group, title, description in site.groups():
+                    for group, title, description in site.groups(self.store, now):
                         self.store.write("INSERT INTO catalog(slug,title,description,read_at) VALUES(?,?,?,0) "
                                          "ON CONFLICT(slug) DO UPDATE SET title=excluded.title, description=excluded.description",
                                          site.prefix + group, title, description)
                     self.store.set_note(key, now)
                     return
-            oldest = self.store.one("SELECT * FROM catalog WHERE read_at<? ORDER BY read_at LIMIT 1", now - CATALOG_EVERY)
+            oldest = next(filter(self._needed(conf), self.store.rows("SELECT * FROM catalog WHERE read_at<? ORDER BY read_at", now - CATALOG_EVERY)), None)
             if oldest:
                 # Marked before trying: if one cannot be read, it does not block the others until the following week.
                 self.store.write("UPDATE catalog SET read_at=? WHERE slug=?", now, oldest["slug"])
