@@ -2,11 +2,12 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
-## Not released yet
+## 0.9.0
 
 - **A VPN in Docker.** `compose-vpn.yaml` puts Lastcopy behind Gluetun: if the VPN drops, nothing gets out. At each start Lastcopy checks that it cannot get out without the VPN, otherwise it does not start. See [Network and VPN](docs/network.md#with-a-vpn-in-docker).
 - **Docker says whether Lastcopy is well.** `docker ps` shows `healthy` when the page answers, and `docker compose up -d --wait` ends with an error when it does not.
 - **Search and filters in your own archives**, when they are more than 10: to let go, in the queue, with problems. A filter with nothing inside does not appear.
+- Fixed: in Russian, on medium screens, some words on the page overlapped.
 
 ## 0.8.0
 
