@@ -1640,8 +1640,8 @@ class FourSites(Base):
         self.assertEqual(len(asked), 4)
         self.assertRaises(sites.SiteError, sites.of("linuxtracker/x").fetch_collection, self.brain.store, "linuxtracker/../x", T0)
 
-    def only_linuxtracker(self):
-        for module, name, new in ((sites, "SITES", tuple(s for s in sites.SITES if s.prefix == "linuxtracker/")), (academic, "catalog", lambda: [])):
+    def only(self, prefix):
+        for module, name, new in ((sites, "SITES", tuple(s for s in sites.SITES if s.prefix == prefix)), (academic, "catalog", lambda: [])):
             self.addCleanup(setattr, module, name, getattr(module, name))
             setattr(module, name, new)
 
@@ -1651,7 +1651,7 @@ class FourSites(Base):
             self.brain.sources.follow_topics(self.brain.conf)
 
     def test_linuxtracker_is_left_alone_when_its_sources_are_off(self):
-        self.only_linuxtracker()
+        self.only("linuxtracker/")
         asked = self.linuxtracker()
         self.weeks(0, 100)  # 25 days
         self.assertEqual(len(asked), 1, "only the names, once: without them there is nothing to turn on")
@@ -1663,8 +1663,32 @@ class FourSites(Base):
         self.weeks(60 * DAY, 100)
         self.assertEqual(len(asked), before)
 
+    def lichess(self):
+        """Three variants with two files each."""
+        files = [f"{v}/{v}_{n}.pgn.zst.torrent" for v in ("atomic", "horde", "standard") for n in (1, 2)]
+        self.only("lichess/")
+        self.copies({})
+        return self.respond({"lichess.org/": "".join(f'<a href="{f}">' for f in files),
+                             **{f: b"d4:infod6:lengthi42e4:name%d:%see" % (len(f), f.encode()) for f in files}})
+
+    def test_lichess_opens_no_file_while_its_sources_are_off(self):
+        asked = self.lichess()
+        opened = lambda: [u.rpartition("/")[2].partition(".")[0] for u in asked if u.endswith(".torrent")]
+        counted = lambda: {f["id"]: f["torrent"] for f in self.brain.sources.listing(self.brain.conf)}
+        self.weeks(0, 100)  # 25 days
+        self.assertEqual((len(asked), opened()), (1, []), "only the names of the variants, once")
+        self.assertEqual(counted(), {"lichess/atomic": None, "lichess/horde": None, "lichess/standard": None})
+        self.brain.change_sources("source", {"id": "lichess/horde", "enabled": "yes"}, T0)
+        self.weeks(26 * DAY, 60)  # 15 days
+        self.assertEqual(opened(), ["horde_1", "horde_2"], "only the variant that is on, and each file once")
+        self.assertEqual(counted(), {"lichess/atomic": None, "lichess/horde": 2, "lichess/standard": None})
+        self.brain.change_sources("source", {"id": "lichess/horde", "enabled": "no"}, T0)
+        before = len(asked)
+        self.weeks(60 * DAY, 100)
+        self.assertEqual(len(asked), before)
+
     def test_linuxtracker_counts_only_until_the_topic_has_enough(self):
-        self.only_linuxtracker()
+        self.only("linuxtracker/")
         self.addCleanup(setattr, sites.LinuxTracker, "max_by_topic", sites.LinuxTracker.max_by_topic)
         sites.LinuxTracker.max_by_topic = 2
         asked = self.linuxtracker()

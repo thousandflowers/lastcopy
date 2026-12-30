@@ -135,6 +135,7 @@ class Lichess(Site):
     prefix, name = "lichess/", "Lichess"
     tracker = (("tracker.torrent.eu.org", 451), ("tracker.opentrackr.org", 1337))
     base = "https://database.lichess.org/"
+    only_if_used = True  # counting a variant the first time means opening more than a hundred files
     LINK = re.compile(r'href="(\w+/[\w.-]+\.torrent)"')
 
     def _links(self, store, now):
