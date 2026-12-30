@@ -186,6 +186,7 @@ class OpenFace(Site):
     prefix, name = "openface/", "OpenFace"
     tracker = (("tracker.openface.co", 6969), ("tracker.opentrackr.org", 1337))
     base = "https://openface.co/api/v1/"
+    only_if_used = True
     GROUPS = {"models": "model", "dataset": "dataset"}
     FREE_LICENSES = frozenset({"apache-2.0", "mit", "cc-by-4.0", "cc0-1.0", "odc-by", "cc-by-sa-4.0"})
     # Models with their safeguards removed on purpose: excluded.

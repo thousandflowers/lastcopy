@@ -4,10 +4,10 @@ Versions are the tags of this repository. This file mostly lists what changes in
 
 ## Not released yet
 
-- **Far fewer requests to the sites.** LinuxTracker is no longer read while its sources are off. When they are on, its pages are read once a week and the copies are asked from the trackers, as for the other sites. OpenFace's catalog is downloaded once a week instead of twice, and the page of Lichess once instead of ten times.
+- **Far fewer requests to the sites.** LinuxTracker is no longer read while its sources are off. When they are on, its pages are read once a week and the copies are asked from the trackers, as for the other sites. OpenFace's catalog is downloaded once a week instead of twice, and only if one of its sources is on. The page of Lichess is read once a week instead of ten times.
 - LinuxTracker's numbers can go down: its pages add up the copies seen by many trackers, now the highest one counts.
 - Lichess too is left alone while its sources are off: the first start no longer opens its 1,300 `.torrent` files, only those of the variants you turn on.
-- The sources of LinuxTracker and Lichess that you never turned on stay "Not counted yet".
+- The sources of LinuxTracker, Lichess and OpenFace that you never turned on stay "Not counted yet".
 
 ## 0.9.0
 

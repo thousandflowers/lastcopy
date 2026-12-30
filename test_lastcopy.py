@@ -1687,6 +1687,26 @@ class FourSites(Base):
         self.weeks(60 * DAY, 100)
         self.assertEqual(len(asked), before)
 
+    def test_openface_is_not_downloaded_while_its_sources_are_off(self):
+        self.only("openface/")
+        self.copies({})
+        good = {"repo_id": "x/y", "repo_type": "model", "license": "mit", "infohash_v1": self.H[0], "infohash_v2": "a" * 64, "total_size_bytes": 5}
+
+        class R(list):
+            __enter__, __exit__ = lambda s: s, lambda s, *a: None
+        self.addCleanup(setattr, sites, "_open", sites._open)
+        asked = []
+        sites._open = lambda url: asked.append(url) or R([json.dumps({"manifest": good}).encode()])
+        counted = lambda: {f["id"]: f["torrent"] for f in self.brain.sources.listing(self.brain.conf)}
+        self.weeks(0, 100)  # 25 days
+        self.assertEqual((asked, counted()), ([], {"openface/models": None, "openface/dataset": None}))
+        self.brain.change_sources("source", {"id": "openface/models", "enabled": "yes"}, T0)
+        self.weeks(26 * DAY, 20)  # 5 days
+        self.assertEqual((len(asked), counted()), (1, {"openface/models": 1, "openface/dataset": None}))
+        self.brain.change_sources("source", {"id": "openface/models", "enabled": "no"}, T0)
+        self.weeks(60 * DAY, 100)
+        self.assertEqual(len(asked), 1)
+
     def test_linuxtracker_counts_only_until_the_topic_has_enough(self):
         self.only("linuxtracker/")
         self.addCleanup(setattr, sites.LinuxTracker, "max_by_topic", sites.LinuxTracker.max_by_topic)
