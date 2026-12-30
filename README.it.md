@@ -136,7 +136,7 @@ Per un NAS, o qualsiasi Linux con Docker. Non funziona con Docker Desktop per Ma
 
 Le impostazioni sono in `config/lastcopy.conf`, accanto a `compose.yaml`. Cosa cambia rispetto all'installazione normale:
 
-- **Aggiornare:** `docker compose pull && docker compose up -d --wait`. Finisce con un errore se la pagina non risponde. Non torna indietro da solo: per farlo, scrivi la versione precedente al posto di `latest`.
+- **Aggiornare:** `docker compose pull && docker compose up -d --wait`. Finisce con un errore se la pagina non risponde. Non torna indietro da solo: per farlo, scrivi la versione precedente al posto di `latest`, con la `v`: per esempio `v0.7.2`.
 - **Sta bene?** `docker ps` dice `healthy` quando la pagina risponde. Docker lo mostra e basta: non riavvia un contenitore per questo.
 - **Riavviare:** dove qui c'è scritto `systemctl restart lastcopy`, usa `docker restart lastcopy`. Fallo anche dopo aver staccato e riattaccato il disco.
 - **File che hai già:** aggiungi a `compose.yaml` una riga per ogni disco, per esempio `- /percorso/del/disco:/disks/foto:ro`. `ro` significa che si può solo leggere.
