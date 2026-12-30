@@ -9,4 +9,6 @@ RUN mv /opt/lastcopy/docker/start.sh /usr/local/bin/lastcopy-start \
  && ln -s /config /etc/lastcopy && ln -s /config /var/lib/lastcopy
 ENV PYTHONDONTWRITEBYTECODE=1
 VOLUME /config
+# Docker only shows the result: it does not restart a container that is not healthy.
+HEALTHCHECK --interval=1m --timeout=30s --start-period=2m --start-interval=5s --retries=3 CMD ["python3", "/opt/lastcopy/alive.py"]
 ENTRYPOINT ["bash", "/usr/local/bin/lastcopy-start"]

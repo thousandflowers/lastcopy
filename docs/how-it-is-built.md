@@ -36,7 +36,8 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 | `update.sh` | The `lastcopy-update` command |
 | `prepare.py` | For `install.sh`: reads `[home]` and prepares services and firewall |
 | `padding.py` | Recovers the space used by all-zero files in some torrents |
-| `docker/`, `compose.yaml` | The Docker image, and how to start it |
+| `docker/`, `compose.yaml`, `compose-vpn.yaml` | The Docker image, and how to start it, also behind a VPN |
+| `alive.py` | In Docker, says whether the page answers |
 
 `/state.json` holds everything the page shows, for your own scripts. Paths are there only with the password. It is read-only, and its fields can change: the [changelog](../CHANGELOG.md) says when.
 

@@ -136,11 +136,12 @@ For a NAS, or any Linux with Docker. It does not work on Docker Desktop for Mac 
 
 The settings are in `config/lastcopy.conf`, next to `compose.yaml`. What changes compared with a normal installation:
 
-- **Update:** `docker compose pull && docker compose up -d`. It does not go back by itself if something goes wrong: for that, write the previous version instead of `latest`.
+- **Update:** `docker compose pull && docker compose up -d --wait`. It ends with an error if the page does not answer. It does not go back by itself: for that, write the previous version instead of `latest`, with the `v`: for example `v0.7.2`.
+- **Is it well?** `docker ps` says `healthy` when the page answers. Docker only shows it: it does not restart a container for that.
 - **Restart:** where this file says `systemctl restart lastcopy`, use `docker restart lastcopy`. Do it also after unplugging and plugging the disk back in.
 - **Files you already have:** add a line for each disk to `compose.yaml`, such as `- /path/to/disk:/disks/photos:ro`. `ro` means that it can only be read.
 - **Academic Torrents account:** `docker exec -it lastcopy lastcopy-key`
-- **VPN:** not supported. If you set one, Lastcopy does not start, rather than share without protection.
+- **VPN:** use [compose-vpn.yaml](compose-vpn.yaml) instead, see [With a VPN in Docker](docs/network.md#with-a-vpn-in-docker).
 - **Firewall:** it is not touched. If you have one, open port 8100 for your home network only.
 - **Tried on:** an ARM virtual machine. Not on a real NAS yet.
 

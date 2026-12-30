@@ -9,6 +9,8 @@ CHOICE_FILE=/config/transmission-choice  # "no" = the user connected another app
 cd /opt/lastcopy
 die() { echo "Lastcopy: $1" >&2; exit 1; }
 prepare() { python3 prepare.py "$@"; }
+# If the VPN container goes away during the checks, no road is left: closing now would use up Docker's only try, see the end of this file.
+wait_if_no_network() { while [ -z "$(ip route)" ] && [ "$started" = "$(stat -c %Y /etc/resolv.conf)" ]; do sleep 2; done; }
 
 if [ "$(id -u)" = 0 ]; then
   [[ "${PUID:=1000}" =~ ^[1-9][0-9]*$ && "${PGID:=1000}" =~ ^[1-9][0-9]*$ ]] || die "PUID and PGID must be numbers, and not 0"
@@ -17,17 +19,27 @@ if [ "$(id -u)" = 0 ]; then
   prepare complete "$CONF"
   values=$(prepare values "$CONF")
   eval "$values"
-  [ -z "$VPN" ] || die "vpn is not supported in Docker: nothing would be blocked if the VPN drops. Empty it in lastcopy.conf"
+  LISTEN='' CARD='' page_at=$ADDRESS
+  if [ -n "$VPN" ]; then
+    # compose-vpn.yaml: the network is the one of the VPN container, which closes every other way out. Test it instead of trusting it.
+    started=$(stat -c %Y /etc/resolv.conf)  # see the end of this file
+    export started
+    trap 'exit 0' TERM INT
+    values=$(prepare docker_side "$CONF") || { wait_if_no_network; exit 1; }
+    eval "$values"
+    page_at=${LISTEN%/*}
+    prepare is_blocked "$CONF" "$page_at" || { wait_if_no_network; die "vpn is set, but torrents could also get out without it. Start Lastcopy with compose-vpn.yaml, or empty vpn in lastcopy.conf"; }
+    # After a restart the VPN takes a few seconds: without it the first check of the sites would fail. If it is off, the page says so.
+    for _ in {1..30}; do [ ! -e "/sys/class/net/$VPN" ] || break; sleep 1; done
+  fi
+  export LISTEN CARD
+  echo "$page_at" > /run/lastcopy-listen  # for alive.py
   mountpoint -q "$DISK" || die "no disk at $DISK: mount yours there, in compose.yaml"
   # Docker happily mounts the empty folder of a disk that is missing: do not fill the system disk.
   [ ! -e "$DB" ] || [ -d "$DISK/lastcopy" ] || die "the lastcopy folder has disappeared from the disk. Is the right disk mounted? If you changed it on purpose, create the folder by hand"
   install -d -m 755 -o "$PUID" -g "$PGID" "$DISK/lastcopy"
   install -d -m 700 -o "$PUID" -g "$PGID" "$DISK/lastcopy-backups" "$TRANSMISSION" "$TRANSMISSION/torrents" /run/lastcopy-download
-  if [ ! -e "$TRANSMISSION/settings.json" ]; then
-    new=$(mktemp -d)
-    prepare generate "$CONF" "$new"
-    install -m 600 "$new/transmission.json" "$TRANSMISSION/settings.json"
-  fi
+  [ -e "$TRANSMISSION/settings.json" ] || install -m 600 transmission.json "$TRANSMISSION/settings.json"
   prepare transmission "$CONF" "$TRANSMISSION/settings.json" yes
   chown -R "$PUID:$PGID" /config
   export DISK HOME=/tmp
@@ -82,12 +94,26 @@ stop() {
   wait $page $engine
 }
 trap 'stop || true; exit 0' TERM INT
-outcome=0
+outcome=0 written=${started-}
+vpn_is_off() { [ -n "$CARD" ] && [ ! -e "/sys/class/net/$CARD" ] && [ "$written" = "$(stat -c %Y /etc/resolv.conf)" ]; }
 while kill -0 "$page" 2>/dev/null && { [ -z "$engine" ] || kill -0 "$engine" 2>/dev/null; }; do
+  # If the VPN container stops, this one is left without a network, and has to start again to get the new one. But Docker tries only
+  # once, and fails while the other is off: so wait here. When the other starts, Docker writes resolv.conf, which the two share.
+  if [ -n "$CARD" ]; then
+    if [ -e "/sys/class/net/$CARD" ]; then
+      written=$(stat -c %Y /etc/resolv.conf)
+    elif ! vpn_is_off; then
+      echo "Lastcopy: the VPN container is back, starting again" >&2
+      sleep 3
+      break
+    fi
+  fi
   requests
   sleep 2 &
   wait $! || true
 done
+# A service can stop while the VPN container is off: closing now would use up Docker's only try.
+while vpn_is_off; do sleep 2 & wait $! || true; done
 kill -0 "$page" 2>/dev/null || wait "$page" || outcome=$?
 [ -z "$engine" ] || kill -0 "$engine" 2>/dev/null || wait "$engine" || outcome=$?
 echo "Lastcopy: a service stopped, closing the container" >&2

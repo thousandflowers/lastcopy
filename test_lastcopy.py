@@ -1742,6 +1742,28 @@ class TopicsTest(Base):
         self.assertEqual(probe(3, "6"), ["5", "4", "0", "6"])   # the open one stays in view
         self.assertEqual(len(probe(50, None)), 7)
 
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_your_archives_are_found_by_name_and_by_state(self):
+        with open(os.path.join(HERE, "page.js"), encoding="utf-8") as f:
+            code = f.read()
+        parts = [re.search(p, code, re.S | re.M)[0] for p in (r"^const fold = .*?;$", r"^const inQueue = .*?;$", r"^const KINDS = .*?\]\];$", r"^function findable\(.*?^}$", r"^const chosen = .*?;$")]
+        base = {"file": "f_ver01", "collection": "Books", "source": "SciOp", "state": "mine", "missing": 0, "link": None, "lost": False, "damaged": None}
+        rows = [{**base, "id": i, "name": n, **more} for i, n, more in (
+            ("a", "Città perdute", {}), ("b", "Whales", {"state": "safe"}), ("c", "Whales, part 2", {"state": "arriving", "missing": 5}),
+            ("d", "Maps", {"damaged": "2026-12-29", "missing": 5}), ("e", "Old maps", {"damaged": "2026-12-01"}), ("f", "Photos", {"link": True, "missing": 1}), ("g", "Films", {"link": True, "lost": True}))]
+        def probe(search="", kind=""):
+            js = ("const T=p=>p[0],tr=k=>k==='Books'?'Libri':k,finder=%s;" % json.dumps({"search": search, "kind": kind}) + "".join(parts)
+                  + f"console.log(chosen({json.dumps(rows)}).map(t=>t.id).join(''))")
+            return subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(probe(), "abcdefg")
+        self.assertEqual(probe("  CITTA "), "a")            # without accents and capitals
+        self.assertEqual(probe("libri"), "abcdefg")         # the source as it is written on the page
+        self.assertEqual(probe("2 whales"), "c")            # all the words, in any order
+        self.assertEqual(probe(kind="release"), "b")
+        self.assertEqual(probe(kind="queue"), "c")          # an unfinished download is not a problem
+        self.assertEqual(probe(kind="trouble"), "dfg")      # "e" was damaged, and is whole again
+        self.assertEqual(probe("maps", "trouble"), "d")
+
 
 class Connections(Base):
     def test_history_keeps_the_hourly_maximum_and_expires(self):
