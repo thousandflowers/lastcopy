@@ -59,12 +59,13 @@ def fingerprint(data):
 
 class Site:
     """A site with a stable list and copies asked from the trackers. Each one has:
-    groups()               [(group, title, description)]
+    groups(store, now)     [(group, title, description)]
     listing(group, known)  [(hash, short, name, size)]. known = {short: (hash, size)} already read, to avoid asking again
     file(s)                the address of the .torrent file, or a magnet link
     page(s)                the page of a torrent, to open in the browser"""
     prefix = name = ""
     tracker = ()
+    only_if_used = False  # True: nothing is read while its sources are off
     max_by_topic = 0  # how many sources a chosen topic can turn on by itself. 0: all
     approximate_size = False  # True if a person writes the size: the real one is checked when it arrives
 
@@ -77,8 +78,16 @@ class Site:
         key = "listing:" + collection
         if now - float(store.note(key, 0)) > LISTING_EVERY:
             known = {r["short"]: (r["hash"], r["size"]) for r in store.rows("SELECT * FROM listings WHERE collection=?", collection)}
-            store.save_listing(collection, self.listing(group, known))
-            store.set_note(key, now)
+            for other, entries in self.listings(group, known).items():
+                store.save_listing(self.prefix + other, entries)
+                store.set_note(f"listing:{self.prefix}{other}", now)
+        return self._with_copies(store, collection)
+
+    def listings(self, group, known):
+        """{group: listing}. More than one if the site gives them all in one go."""
+        return {group: self.listing(group, known)}
+
+    def _with_copies(self, store, collection):
         rows = store.rows("SELECT * FROM listings WHERE collection=?", collection)
         numbers = self._copies([r["hash"] for r in rows])
         return [{"hash": r["hash"], "short": r["short"], "collection": collection, "name": r["name"], "label": r["name"],
@@ -105,7 +114,7 @@ class Arch(Site):
     ROW = re.compile(r'btih:([0-9a-f]{40})&amp;dn=([\w.-]+)".*?<td>[\d-]+</td>.*?/releng/releases/([\d.]+)/"'
                      r'.*?<td>([\d.]+\s[KMGT]B)</td>', re.S)
 
-    def groups(self):
+    def groups(self, store, now):
         return [("versions", "Arch Linux, every version", "The monthly images from 2010 to today")]
 
     def listing(self, group, known):
@@ -126,24 +135,37 @@ class Lichess(Site):
     prefix, name = "lichess/", "Lichess"
     tracker = (("tracker.torrent.eu.org", 451), ("tracker.opentrackr.org", 1337))
     base = "https://database.lichess.org/"
-    LINK = re.compile(r'href="((\w+)/[\w.-]+\.torrent)"')
+    only_if_used = True  # counting a variant the first time means opening more than a hundred files
+    LINK = re.compile(r'href="(\w+/[\w.-]+\.torrent)"')
 
-    def _link(self):
+    def _links(self, store, now):
+        """The only page lists the files of every variant: once a week is enough for all of them."""
+        kept = json.loads(store.note("lichess_page") or "null")
+        if kept and now - kept["at"] <= LISTING_EVERY:
+            return kept["files"]
         found = self.LINK.findall(_read(self.base).decode("utf-8", "replace"))
         if not found:
             raise SiteError("Lichess: page in an unknown format")
+        store.set_note("lichess_page", json.dumps({"at": now, "files": found}))
         return found
 
-    def groups(self):
+    def groups(self, store, now):
         bare = lambda v: re.sub(r"([A-Z])", r" \1", v).lower()
         return [(v, f"Chess games, {bare(v)}", "Every game played on Lichess, one file per month")
-                for v in dict.fromkeys(v for _, v in self._link())]
+                for v in dict.fromkeys(short.split("/")[0] for short in self._links(store, now))]
 
-    def listing(self, group, known):
+    def fetch_collection(self, store, collection, now):
+        group = collection.removeprefix(self.prefix)
+        files = [short for short in self._links(store, now) if short.split("/")[0] == group]
+        known = {r["short"]: (r["hash"], r["size"]) for r in store.rows("SELECT * FROM listings WHERE collection=?", collection)}
+        if set(files) != set(known):
+            store.save_listing(collection, self._opened(files, known))
+        return self._with_copies(store, collection)
+
+    def _opened(self, files, known):
+        """The listing of a variant. Only the files not known yet are opened."""
         entries = []
-        for short, variant in self._link():
-            if variant != group:
-                continue
+        for short in files:
             if short not in known:
                 try:
                     known = {**known, short: fingerprint(_read(self.base + short))}
@@ -164,12 +186,13 @@ class OpenFace(Site):
     prefix, name = "openface/", "OpenFace"
     tracker = (("tracker.openface.co", 6969), ("tracker.opentrackr.org", 1337))
     base = "https://openface.co/api/v1/"
+    only_if_used = True
     GROUPS = {"models": "model", "dataset": "dataset"}
     FREE_LICENSES = frozenset({"apache-2.0", "mit", "cc-by-4.0", "cc0-1.0", "odc-by", "cc-by-sa-4.0"})
     # Models with their safeguards removed on purpose: excluded.
     EXCLUDED = re.compile(r"abliterat|uncensor|heretic|nsfw|jailbr", re.I)
 
-    def groups(self):
+    def groups(self, store, now):
         return [("models", "Open AI models", "Only free licences, and no files that can run code"),
                 ("dataset", "Open data for AI", "Only free licences, and no files that can run code")]
 
@@ -179,17 +202,18 @@ class OpenFace(Site):
                 and re.fullmatch(r"[0-9a-f]{40}", m.get("infohash_v1") or "")
                 and re.fullmatch(r"[0-9a-f]{64}", m.get("infohash_v2") or ""))
 
-    def listing(self, group, known):
-        entries = []
+    def listings(self, group, known):
+        """The catalog holds both groups: one download is enough."""
+        found, groups = {g: [] for g in self.GROUPS}, {kind: g for g, kind in self.GROUPS.items()}
         try:
             with _open(self.base + "snapshot/catalog.jsonl?slim=1") as r:
                 for row in r:  # 13 MB, and 140 MB without slim: one line at a time
                     m = json.loads(row)["manifest"]
-                    if m["repo_type"] == self.GROUPS.get(group) and self._acceptable(m):
-                        entries.append((m["infohash_v1"], m["infohash_v2"], m["repo_id"], int(m["total_size_bytes"])))
+                    if m["repo_type"] in groups and self._acceptable(m):
+                        found[groups[m["repo_type"]]].append((m["infohash_v1"], m["infohash_v2"], m["repo_id"], int(m["total_size_bytes"])))
         except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
             raise SiteError(f"OpenFace: {type(e).__name__}") from e
-        return entries
+        return found
 
     def file(self, s):
         return f"{self.base}torrents/{s['short']}.torrent"
@@ -199,37 +223,35 @@ class OpenFace(Site):
 
 
 class LinuxTracker(Site):
-    """Here the copies are in the list, one distribution at a time: no cache and no UDP trackers."""
+    """One distribution at a time, 25 torrents per page. The copies on the page are left out: they add up the numbers of
+    many trackers, so the same people are counted more than once."""
     prefix, name = "linuxtracker/", "LinuxTracker"
+    tracker = (("tracker.linuxtracker.org", 2710), ("tracker.opentrackr.org", 1337), ("tracker.torrent.eu.org", 451))
     base = "https://linuxtracker.org/torrents/"
     MAX_PAGES = 80
-    # Hundreds of distributions, one page at a time at every reading: all of them would be too much for the site.
+    # Hundreds of distributions, one page at a time: all of them would be too much for the site.
+    only_if_used = True
     max_by_topic, max_torrents_by_topic = 40, 250
     CELL = re.compile(r"<td[^>]*>(.*?)</td>", re.S)
 
-    def groups(self):
+    def groups(self, store, now):
         page = _read(self.base).decode("utf-8", "replace")
         found = re.findall(r'<option value="(\d+)"[^>]*>([^<]+)', page)
         if not found:
             raise SiteError("LinuxTracker: page in an unknown format")
         return [(n, _clean(title), "Free operating system") for n, title in found]
 
-    @staticmethod
-    def _number(cell):
-        """'5 +15 ext' -> 20: the copies of their tracker plus those of the others."""
-        return sum(int(n) for n in re.findall(r"\d+", _clean(cell).replace(",", "")))
-
     def rows(self, page):
         entries = []
         for row in page.split("<tr>")[1:]:
             m = re.search(r'class="torrent-name" href="/torrents/([0-9a-f]{40})/">(.*?)</a>', row, re.S)
             cells = self.CELL.findall(row)
-            if m and len(cells) >= 6 and parse_size(_clean(cells[3])):
-                entries.append((m[1], _clean(m[2]), parse_size(_clean(cells[3])), self._number(cells[4]), self._number(cells[5])))
+            if m and len(cells) >= 4 and parse_size(_clean(cells[3])):
+                entries.append((m[1], m[1], _clean(m[2]), parse_size(_clean(cells[3]))))
         return entries
 
-    def fetch_collection(self, store, collection, now):
-        group, entries = collection.removeprefix(self.prefix), {}
+    def listing(self, group, known):
+        entries = {}
         if not group.isdigit():
             raise SiteError("LinuxTracker: unknown group")
         for n in range(1, self.MAX_PAGES + 1):
@@ -241,8 +263,7 @@ class LinuxTracker(Site):
             time.sleep(DELAY)
             if not new_entries or f"page={n + 1}" not in page:
                 break
-        return [{"hash": h, "short": h, "collection": collection, "name": name, "label": name, "size": size,
-                 "seeders": copies, "waiting": waiting, "valid": True} for h, name, size, copies, waiting in entries.values()]
+        return list(entries.values())
 
     def address(self, group):
         return f"{self.base}?q=&category={group}"
@@ -262,7 +283,7 @@ class Wikimedia(Site):
     approximate_size = True
     SIZE = re.compile(r"\(\s*([\d.,]+)\s*([KMGT])(?:i?B|o)\b")
 
-    def groups(self):
+    def groups(self, store, now):
         return [("copies", "Wikipedia, old copies", "The encyclopedias as they were years ago. Many are no longer on the official site")]
 
     @staticmethod

@@ -2,6 +2,13 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## 0.9.1
+
+- **Sources that are off are left alone.** LinuxTracker, Lichess and OpenFace are read only if one of their sources is on. While they are off, Lastcopy reads at most one page of LinuxTracker and one of Lichess, the first time, to know the names. The first start no longer opens the 1,300 `.torrent` files of Lichess: only those of the variants you turn on.
+- **Far fewer requests when they are on.** The pages of LinuxTracker are read once a week, and the copies are asked from the trackers, as for the other sites. The catalog of OpenFace is downloaded once a week instead of twice, and the page of Lichess is read once a week instead of ten times.
+- **The copies of LinuxTracker can go down.** Its pages add up what many trackers see, so the same people could count more than once. Now the highest number among the trackers counts. Some torrents can become rare for this reason.
+- The sources of these three sites that you never turned on stay "Not counted yet".
+
 ## 0.9.0
 
 - **A VPN in Docker.** `compose-vpn.yaml` puts Lastcopy behind Gluetun: if the VPN drops, nothing gets out. At each start Lastcopy checks that it cannot get out without the VPN, otherwise it does not start. See [Network and VPN](docs/network.md#with-a-vpn-in-docker).

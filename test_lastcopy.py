@@ -1480,7 +1480,7 @@ class SourcesAndModes(Base):
         academic.fetch_collection = fetch_collection
         self.ready_with(up("c", 2, 4))
         for i in range(4):
-            self.brain.sources.update_catalog(T0 + i)
+            self.brain.sources.update_catalog(T0 + i, self.brain.conf)
         self.assertEqual(requested, ["academic/x"])
         self.change("add_source", link="https://academictorrents.com/collection/new_section")
         self.assertRaises(ConfigError, self.change, "add_source", link="https://academictorrents.com/collection/absent")
@@ -1576,7 +1576,22 @@ class FourSites(Base):
         self.assertEqual(len(asked), 2)  # list already stored
         s.fetch_collection(self.brain.store, r, T0 + 8 * DAY)
         self.assertEqual(len(asked), 3)  # the list was read again, not the file
-        self.assertEqual(len(s.groups()), 2)
+
+    def test_lichess_reads_its_page_once_a_week_for_all_the_variants(self):
+        file = b"d4:infod6:lengthi42e4:name1:%bee"
+        asked = self.respond({"lichess.org/": '<a href="atomic/a.pgn.zst.torrent"><a href="horde/b.pgn.zst.torrent">',
+                              "a.pgn.zst.torrent": file % b"a", "b.pgn.zst.torrent": file % b"b"})
+        self.copies({})
+        s, store = sites.of("lichess/atomic"), self.brain.store
+        pages = lambda: asked.count(s.base)
+        self.assertEqual([g for g, _, _ in s.groups(store, T0)], ["atomic", "horde"])
+        for n, group in enumerate(("atomic", "horde", "atomic", "horde")):
+            v = s.fetch_collection(store, "lichess/" + group, T0 + n * DAY)
+            self.assertEqual([x["name"] for x in v], ["a" if group == "atomic" else "b"])
+        self.assertEqual((pages(), len(asked)), (1, 3))
+        s.fetch_collection(store, "lichess/horde", T0 + 8 * DAY)
+        s.fetch_collection(store, "lichess/atomic", T0 + 9 * DAY)
+        self.assertEqual((pages(), len(asked)), (2, 4))
 
     def test_openface_filters(self):
         good = {"repo_id": "x/y", "repo_type": "model", "license": "mit", "infohash_v1": self.H[0], "infohash_v2": "a" * 64,
@@ -1590,20 +1605,119 @@ class FourSites(Base):
         self.addCleanup(setattr, sites, "_open", sites._open)
         asked = []
         sites._open = lambda url: asked.append(url) or R(rows)
-        self.assertEqual(sites.OpenFace().listing("models", {}), [(self.H[0], "a" * 64, "x/y", 5)])
+        self.assertEqual(sites.OpenFace().listings("models", {})["models"], [(self.H[0], "a" * 64, "x/y", 5)])
         self.assertTrue(asked[0].endswith("?slim=1"), "the full catalog is 140 MB, the slim one 13")
-
-    def test_linuxtracker_pages_and_outside_copies(self):
-        def row(h, copies):
-            return (f'<tr>\n<td><a class="torrent-name" href="/torrents/{h}/">One &amp; two</a></td><td>X</td><td>today</td>'
-                    f"<td>7.5 GB</td><td><strong>{copies}</strong></td><td><strong>1</strong><small>+2 ext</small></td></tr>")
-        asked = self.respond({"category=5&page=1": "<table>" + row(self.H[0], "1</strong><small>+1 ext</small><strong>") + "?category=5&page=2",
-                              "category=5&page=2": "<table>" + row(self.H[1], "0")})
-        v = sites.of("linuxtracker/5").fetch_collection(self.brain.store, "linuxtracker/5", T0)
-        self.assertEqual([(x["hash"], x["seeders"], x["waiting"], x["name"]) for x in v],
-                         [(self.H[0], 2, 3, "One & two"), (self.H[1], 0, 3, "One & two")])
+        # One download a week is enough for the models and for the data.
+        rows.append(json.dumps({"manifest": {**good, "repo_id": "x/data", "repo_type": "dataset", "infohash_v1": self.H[1]}}).encode())
+        self.copies({})
+        asked.clear()
+        names = lambda group, now: [v["name"] for v in sites.of(group).fetch_collection(self.brain.store, group, now)]
+        self.assertEqual((names("openface/models", T0), names("openface/dataset", T0 + 6 * DAY)), (["x/y"], ["x/y", "x/data"]))
+        self.assertEqual(len(asked), 1)
+        self.assertEqual((names("openface/dataset", T0 + 8 * DAY), names("openface/models", T0 + 9 * DAY)), (["x/y", "x/data"], ["x/y"]))
         self.assertEqual(len(asked), 2)
+
+    def linuxtracker(self, *more):
+        """Three distributions, one page each."""
+        row = lambda h: (f'<tr>\n<td><a class="torrent-name" href="/torrents/{h}/">One &amp; two</a></td><td>X</td><td>today</td>'
+                         "<td>7.5 GB</td><td><strong>9</strong></td><td><strong>1</strong><small>+2 ext</small></td></tr>")
+        self.copies({h: (2, 3) for h in self.H})
+        return self.respond({**{f"category={n}&page=1": "<table>" + row(self.H[n]) for n in (5, 6, 7)}, **dict(more),
+                             "/torrents/": "".join(f'<option value="{n}">Linux {n}</option>' for n in (5, 6, 7))})
+
+    def test_linuxtracker_reads_its_pages_once_a_week_and_asks_the_trackers_for_the_copies(self):
+        row = (f'<tr>\n<td><a class="torrent-name" href="/torrents/{self.H[0]}/">Last</a></td><td>X</td><td>today</td>'
+               "<td>1 GB</td><td><strong>0</strong></td><td><strong>0</strong></td></tr>")
+        asked = self.linuxtracker(("category=9&page=1", "<table>" + row.replace(self.H[0], self.H[1]) + "?category=9&page=2"),
+                                  ("category=9&page=2", "<table>" + row))
+        read = lambda now: sites.of("linuxtracker/9").fetch_collection(self.brain.store, "linuxtracker/9", now)
+        self.assertEqual({(x["hash"], x["seeders"], x["waiting"], x["size"]) for x in read(T0)},
+                         {(self.H[0], 2, 3, 2**30), (self.H[1], 2, 3, 2**30)})
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(len(read(T0 + 6 * DAY)), 2)
+        self.assertEqual(len(asked), 2)
+        read(T0 + 8 * DAY)
+        self.assertEqual(len(asked), 4)
         self.assertRaises(sites.SiteError, sites.of("linuxtracker/x").fetch_collection, self.brain.store, "linuxtracker/../x", T0)
+
+    def only(self, prefix):
+        for module, name, new in ((sites, "SITES", tuple(s for s in sites.SITES if s.prefix == prefix)), (academic, "catalog", lambda: [])):
+            self.addCleanup(setattr, module, name, getattr(module, name))
+            setattr(module, name, new)
+
+    def weeks(self, start, n=30, every=6 * HOUR):
+        for i in range(n):
+            self.brain.sources.update_catalog(T0 + start + i * every, self.brain.conf)
+            self.brain.sources.follow_topics(self.brain.conf)
+
+    def test_linuxtracker_is_left_alone_when_its_sources_are_off(self):
+        self.only("linuxtracker/")
+        asked = self.linuxtracker()
+        self.weeks(0, 100)  # 25 days
+        self.assertEqual(len(asked), 1, "only the names, once: without them there is nothing to turn on")
+        self.brain.change_sources("source", {"id": "linuxtracker/6", "enabled": "yes"}, T0)
+        self.weeks(26 * DAY)  # 7 days and a half: the names and the only one that is on
+        self.assertEqual([u.partition("category=")[2] for u in asked[1:] if "category=" in u], ["6&page=1"])
+        self.brain.change_sources("source", {"id": "linuxtracker/6", "enabled": "no"}, T0)
+        before = len(asked)
+        self.weeks(60 * DAY, 100)
+        self.assertEqual(len(asked), before)
+
+    def lichess(self):
+        """Three variants with two files each."""
+        files = [f"{v}/{v}_{n}.pgn.zst.torrent" for v in ("atomic", "horde", "standard") for n in (1, 2)]
+        self.only("lichess/")
+        self.copies({})
+        return self.respond({"lichess.org/": "".join(f'<a href="{f}">' for f in files),
+                             **{f: b"d4:infod6:lengthi42e4:name%d:%see" % (len(f), f.encode()) for f in files}})
+
+    def test_lichess_opens_no_file_while_its_sources_are_off(self):
+        asked = self.lichess()
+        opened = lambda: [u.rpartition("/")[2].partition(".")[0] for u in asked if u.endswith(".torrent")]
+        counted = lambda: {f["id"]: f["torrent"] for f in self.brain.sources.listing(self.brain.conf)}
+        self.weeks(0, 100)  # 25 days
+        self.assertEqual((len(asked), opened()), (1, []), "only the names of the variants, once")
+        self.assertEqual(counted(), {"lichess/atomic": None, "lichess/horde": None, "lichess/standard": None})
+        self.brain.change_sources("source", {"id": "lichess/horde", "enabled": "yes"}, T0)
+        self.weeks(26 * DAY, 60)  # 15 days
+        self.assertEqual(opened(), ["horde_1", "horde_2"], "only the variant that is on, and each file once")
+        self.assertEqual(counted(), {"lichess/atomic": None, "lichess/horde": 2, "lichess/standard": None})
+        self.brain.change_sources("source", {"id": "lichess/horde", "enabled": "no"}, T0)
+        before = len(asked)
+        self.weeks(60 * DAY, 100)
+        self.assertEqual(len(asked), before)
+
+    def test_openface_is_not_downloaded_while_its_sources_are_off(self):
+        self.only("openface/")
+        self.copies({})
+        good = {"repo_id": "x/y", "repo_type": "model", "license": "mit", "infohash_v1": self.H[0], "infohash_v2": "a" * 64, "total_size_bytes": 5}
+
+        class R(list):
+            __enter__, __exit__ = lambda s: s, lambda s, *a: None
+        self.addCleanup(setattr, sites, "_open", sites._open)
+        asked = []
+        sites._open = lambda url: asked.append(url) or R([json.dumps({"manifest": good}).encode()])
+        counted = lambda: {f["id"]: f["torrent"] for f in self.brain.sources.listing(self.brain.conf)}
+        self.weeks(0, 100)  # 25 days
+        self.assertEqual((asked, counted()), ([], {"openface/models": None, "openface/dataset": None}))
+        self.brain.change_sources("source", {"id": "openface/models", "enabled": "yes"}, T0)
+        self.weeks(26 * DAY, 20)  # 5 days
+        self.assertEqual((len(asked), counted()), (1, {"openface/models": 1, "openface/dataset": None}))
+        self.brain.change_sources("source", {"id": "openface/models", "enabled": "no"}, T0)
+        self.weeks(60 * DAY, 100)
+        self.assertEqual(len(asked), 1)
+
+    def test_linuxtracker_counts_only_until_the_topic_has_enough(self):
+        self.only("linuxtracker/")
+        self.addCleanup(setattr, sites.LinuxTracker, "max_by_topic", sites.LinuxTracker.max_by_topic)
+        sites.LinuxTracker.max_by_topic = 2
+        asked = self.linuxtracker()
+        self.brain.sources.choose_topics(["systems"], self.brain.conf)
+        self.weeks(0, 10, 300)
+        self.assertEqual(self.brain.conf.approved, {"linuxtracker/5", "linuxtracker/6"})
+        self.assertEqual([u.partition("category=")[2] for u in asked if "category=" in u], ["5&page=1", "6&page=1"])
+        self.assertEqual({f["id"]: f["torrent"] for f in self.brain.sources.listing(self.brain.conf)},
+                         {"linuxtracker/5": 1, "linuxtracker/6": 1, "linuxtracker/7": None})
 
     def test_wikimedia_only_hash_and_size(self):
         import base64
