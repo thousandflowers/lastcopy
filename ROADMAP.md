@@ -28,7 +28,6 @@ Before building any of these, we want to hear from people who work with data.
 ## Smaller ideas
 
 - **A curated collection** of rare open data that is hard to create again, by theme, starting with medicine. Anyone could follow it.
-- **Order by citations,** to put the data that other research relies on first.
 
 ## Decided against
 

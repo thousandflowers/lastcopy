@@ -10,7 +10,7 @@ The names in the file:
 
 | Section | What it holds |
 |---|---|
-| `[collections]` | `approved`: the sources that start on. `blocked`: forbidden ones, always off. You can only change those in the file |
+| `[collections]` | `approved`: the sources that start on. `blocked`: forbidden ones, always off. `updates`: `yes` renews once a day, from GitHub, the recommended sources, the words of the topics and the times cited. You can only change those in the file |
 | `[space]`, in GB | `max_total`: the most Lastcopy can use. `max_per_torrent`: the biggest archive. `min_free`: space always left free |
 | `[schedule]` | `upload_day`, `upload_night`: upload by day and at night, in KB/s. `night_from`, `night_to`: when the night starts and ends. `max_peers`: connected people at most |
 | `[mode]` | `mode`: `propose` asks first, `automatic` works by itself. `paused`: `yes` stops everything |

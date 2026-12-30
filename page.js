@@ -9,7 +9,7 @@ const G = b => b < GB / 10 ? inUnits(b / 1e6, 'MB') : inUnits(b / GB, 'GB'), who
 const sum = (v, f = t => t.size) => v.reduce((s, t) => s + f(t), 0);
 
 let S = null;                                   // the last state sent by the server
-const st = { tot: 0, free: 0, max: 0, saved: [0, 0, 0], sel: null, conf: null, hov: null, fromBar: false, rejectedList: false, hints: {}, wave: false };
+const st = { tot: 0, free: 0, max: 0, saved: [0, 0, 0], sel: null, conf: null, hov: null, fromBar: false, rejectedList: false, hints: {}, wave: false, step: 0 };
 let live = false, dragging = false, toast = null, timer;
 
 /* ---------- sums ---------- */
@@ -22,6 +22,8 @@ const stored = () => S.kept.filter(t => !t.link);  // those shared from your own
 const toDownload = () => sum(S.waiting) + sum(stored(), t => t.missing);
 /* the disk as drawn: what is free now plus what Lastcopy has already filled */
 const diskSize = () => (freeSpace() === null ? (st.tot + st.free) * GB : freeSpace() + sum(stored(), t => t.size - t.missing)) || GB;
+/* what is on the disk and Lastcopy did not put there */
+const otherFiles = () => freeSpace() === null ? 0 : Math.max(0, S.space.total - diskSize());
 const percent = t => t.completed ? 100 : Math.min(99, Math.floor(100 * (1 - t.missing / t.size)));
 const share = t => t.completed ? 1 : 1 - t.missing / t.size;
 const speedText = v => v < 1e6 ? `${Math.round(v / 1e3)} KB/s` : `${(v / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB/s`;
@@ -46,8 +48,8 @@ function toRelease() {
   }
   return list.filter(t => t.said_yes || excess + t.size > 0 || !(excess += t.size, true)).map(t => t.id);
 }
-function entries() {
-  const trying = isChanged(), gone = new Set(trying ? toRelease() : S.to_release_for_space.map(t => t.id));
+function entries(trying = isChanged()) {
+  const gone = new Set(trying ? toRelease() : S.to_release_for_space.map(t => t.id));
   const real = new Set(S.suggested.map(t => t.id));
   const fresh = t => S.provisional ? 'maybe' : real.has(t.id) ? 'fresh' : 'later';
   const minePart = S.kept.map(t => ({ ...t, mine: true, percent: percent(t), share: share(t), copies: Math.max(0, t.seeders - (t.completed ? 1 : 0)),
@@ -97,7 +99,8 @@ function firstChoices() {
   return T`First choices ${when.toDateString() === today.toDateString() ? T`today` : T`tomorrow`} after ${clock(S.first_choices_from)}`;
 }
 const CHANCE = ' ' + T`Partly by chance, so each Lastcopy saves different ones.`;
-const FIRST = { rare: T`Archives with a single copy come first, then the most wanted, as long as they fit.`, wanted: T`Archives with the most people waiting come first, as long as they fit.`, many: T`The smallest archives come first, so more of them fit.`, efficient: T`Archives that help most for each GB used come first.` };
+const FIRST = { rare: T`Archives with a single copy come first, then the most wanted, as long as they fit.`, wanted: T`Archives with the most people waiting come first, as long as they fit.`, many: T`The smallest archives come first, so more of them fit.`, efficient: T`Archives that help most for each GB used come first.`, cited: T`Archives most cited by other research come first, then the rarest.`,
+  hard: T`Archives chosen by hand because they are hard to make again come first, then the rarest.`, mix: T`One chosen by hand, one useful to research and one rare, in turn.` };
 const goalTimes = () => S.preferences.goal.toLocaleString(LOCALE);
 const until = t => ({ needed: T`It stays until there are ${S.preferences.safe_copies} other complete copies online for ${pl(S.preferences.safe_days, 'day', 'days')} in a row, confirmed by the trackers.` + ' ' + T`Then it waits a little longer, so as not to leave together with other Lastcopys.`, always: T`It stays forever.`,
   goal: `${T`You have given back ${G(t.uploaded)} of ${G(t.size * S.preferences.goal)}.`}${S.preferences.keep_rare ? ' ' + T`If it is still rare, it stays anyway.` : ''}` })[S.preferences.seed];
@@ -115,6 +118,8 @@ function queueText(l) {
   if (arriving.length) return `${arrivalText(arriving)}, ${arrivalSpeed(arriving)}`;
   return T`Downloads start within 5 minutes, if there is room.`;
 }
+/* v: the archives with the saved values. While others are being tried the header stays still, and #save says what would change. */
+let savedMove = null;
 function title(v) {
   const inState = s => v.filter(t => t.state === s), newOnes = inState('fresh').length + inState('later').length, over = inState('over').length;
   const safe = inState('safe')[0], arrivals = inState('arriving'), arriving = arrivals[0], queue = inState('approved').length;
@@ -122,15 +127,17 @@ function title(v) {
   if (S.engine?.doing) return [T`Preparing the torrent program`, T`It takes a few minutes. You can close the page.`];
   if (S.engine?.kind === 'none') return [T`Connect a torrent program`, T`Without one, Lastcopy only watches.`, { press: T`Choose`, engine: true }];
   if (S.vpn === 'inactive') return [T`Downloads off`, T`Downloads and sharing are stopped. They restart by themselves as soon as the service responds.`];
-  if (over && !isChanged()) return [pl(over, 'archive does not fit', 'archives do not fit'), T`Choose whether to let them go or give Lastcopy more space. Meanwhile everything stays on the disk.`];
+  if (over) return [pl(over, 'archive does not fit', 'archives do not fit'), T`Choose whether to let them go or give Lastcopy more space. Meanwhile everything stays on the disk.`];
   if (newOnes) return [pl(newOnes, 'archive to approve', 'archives to approve'), FIRST[S.preferences.priority] + CHANCE];
   if (safe) return [S.preferences.seed === 'needed' ? T`${safe.name} has enough copies` : T`${safe.name} has reached the target`, T`You can let it go and make room for a rarer one.`];
   if (begun()) return [T`Lastcopy is looking`, T`${firstChoices()}. You can close the page.`];
-  if (isFirst()) return [T`What do you want to save?`, T`Lastcopy keeps alive public archives that are about to disappear. It downloads nothing without your OK.`];
+  if (isFirst() && st.step === 1) return [T`What comes first when space is short?`, T`Not everything fits. Choose what Lastcopy takes first.`];
+  if (isFirst() && st.step === 2) return [T`How much space, and who decides?`, onItsOwn() ? T`It chooses and downloads by itself, within these limits.` : T`It downloads nothing without your OK.`];
+  if (isFirst()) return [T`What do you want to save?`, T`Lastcopy keeps alive public archives that are about to disappear.`];
   const complete = S.kept.filter(t => !t.missing).length;
   if (arriving && !complete) return [arrivalText(arrivals), T`${G(sum(arrivals, t => t.size - t.missing))} of ${G(sum(arrivals))}, ${arrivalSpeed(arrivals)}.`];
   if (queue && !arriving) return [T`Everything approved`, isOn() ? T`Downloads start within 5 minutes, if there is room.` : T`Downloads start as soon as the service is on.`];
-  const move = nextMove();
+  const move = isChanged() ? savedMove : (savedMove = nextMove());
   if (arriving) return [T`Looking after ${pl(complete, 'archive', 'archives')}`, [move?.why, T`Still to arrive: ${arrivals.length === 1 ? arrivalText(arrivals) : pl(arrivals.length, 'archive', 'archives')}, ${arrivalSpeed(arrivals)}.`].filter(Boolean).join(' '), move];
   if (S.kept.length) return [T`Looking after ${pl(S.kept.length, 'archive', 'archives')}`, move?.why ?? T`All complete and shared.`, move];
   return [T`No archives to approve`, move?.why ?? T`With this space and the current numbers, none is suitable.`, move];
@@ -179,8 +186,8 @@ const tile = (name, value, below, long = '') => `<div class="tile"><p>${name}</p
 function drawSummary() {
   const topics = A.filter(a => picked.has(a.id)).map(a => tr(a.name)), change = `<button class="bq" data-change>${T`Change`}</button>`;
   $('#impact').hidden = false;
-  setText($('#impact'), tile(T`What it looks for`, esc(way() === 'topics' && topics.length ? topics.join(', ') : T`Whatever is about to disappear`), change, ' class="text"')
-    + tile(T`Space`, T`up to ${st.tot} GB`, `<p class="m">${T`${st.free} GB always free`}</p>${change}`, ' class="text"')
+  setText($('#impact'), tile(T`What it looks for`, esc(way() === 'topics' && topics.length ? topics.join(', ') : way() === 'hand' ? T`The sources you chose` : T`The most precious and at risk`), `<p class="m">${ORDERS[S.preferences.priority] ?? MODES[S.preferences.priority]}</p>${change}`, ' class="text"')
+    + tile(T`Who decides`, onItsOwn() ? T`Run on its own` : T`Always ask me`, `<p class="m">${onItsOwn() ? T`It downloads and lets go without asking you` : T`You choose one by one`}</p>${change}`, ' class="text"')
     + tile(T`Checks`, T`${S.readings} of ${5}`, `<p class="m">${T`Several in a day, so it does not pick an archive that was rare for just an hour`}</p><span class="steps" aria-hidden="true">${Array.from({ length: 5 }, (_, i) => `<i class="${i < S.readings ? 'yes' : ''}"></i>`).join('')}</span>`, ' class="text"'));
 }
 function drawImpact() {
@@ -207,22 +214,50 @@ function drawFirst(v) {
   $('.listing').hidden = first && !v.length;
   if (!first) return;
   D.body.classList.toggle('begun', begun());
-  const none = way() === 'topics' && !picked.size;
-  $('#waitNote').textContent = T`Lastcopy looks by itself, then you choose one by one.`;
-  $('#begin').textContent = S.begun ? T`Done` : T`Start`;
-  $('#begin').disabled = none;
-  $('#beginNote').textContent = none ? T`Choose at least one topic` : firstChoices();
+  const none = way() === 'topics' && !picked.size, noSource = way() === 'hand' && !F?.some(f => f.enabled);
+  $('#order').hidden = false; $('#nav').hidden = begun();
+  D.body.classList.toggle('hand', way() === 'hand');
+  D.querySelectorAll('[data-order]').forEach(b => b.setAttribute('aria-pressed', b.dataset.order === S.preferences.priority));
+  $('#nav button').hidden = !st.step; $('#forward').hidden = st.step === 2; $('#forward').disabled = none || noSource;
+  $('#stepNote').textContent = none ? T`Choose at least one topic` : noSource ? T`Turn on at least one source` : T`${st.step + 1} of ${3}`;
+  $('#nav').querySelectorAll('i').forEach((e, i) => { e.className = i <= st.step ? 'yes' : ''; });
+  drawPresets();
+  D.querySelectorAll('[data-auto]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.auto === 'yes') === onItsOwn()));
+  $('#begin').textContent = S.begun ? T`Done` : T`Start looking`;
+  $('#begin').disabled = none || noSource;
+  $('#beginNote').textContent = `${T`${pl(v.length, 'archive fits', 'archives fit')} now.`} ${firstChoices()}`;
   $('#peekNote').textContent = v.length > PEEK ? T`And ${v.length - PEEK} more. They can change until then` : T`They can change until then`;
   $('#more').textContent = st.more ? T`Hide sources and settings` : T`Show sources and settings`;
 }
+/* ---------- the three steps ---------- */
+function goStep(n) {
+  st.step = Math.max(0, Math.min(2, n)); st.more = false;
+  if (st.step === 2 && !S.begun) fitMax();
+  draw(); scrollTo({ top: 0 }); $('#h').focus({ preventScroll: true });
+}
+/* The largest archive follows the space, so one alone does not fill a small disk. Many archives: only small ones. */
+const SMALL = 15, maxFor = tot => tot <= 50 ? 10 : tot <= 200 ? 50 : 80;
+function fitMax() { st.max = Math.min(maxFor(st.tot), S.preferences.priority === 'efficient' ? SMALL : Infinity); }
+const generous = () => Math.floor(Math.min(freeSpace() / GB * .7, limits('tot')[1]));
+function drawPresets() {
+  if (freeSpace() === null) return;
+  const top = limits('tot')[1], sizes = [[50, T`Light`], [200, T`Balanced`], [generous(), T`Generous`]];
+  setText($('#presets'), sizes.map(([n, name]) => `<button data-preset="${n}" aria-pressed="${st.tot === n}"${n > top || n < 1 ? ' disabled' : ''}><b>${name}</b><span>${n} GB</span></button>`).join(''));
+}
+/* Why an archive was chosen, in two words next to its name. */
+const badge = t => t.curated ? T`Chosen by hand` : t.cited ? T`Cited ${t.cited[0]} times` : t.waiting ? pl(t.waiting, 'person waiting', 'people waiting') : t.seeders === 1 ? T`Last copy` : '';
+const ORDERS = { mix: T`The most useful and hard to replace`, rare: T`The closest to disappearing`, efficient: T`As many archives as possible` };
+/* Who decides: what was pressed here, sent with Start, otherwise what the server remembers. */
+const onItsOwn = () => st.auto ?? S.preferences.automatic;
 /* Which way is chosen: what was pressed here, otherwise what the server remembers. */
-const way = () => st.way ?? (S.topics.length ? 'topics' : 'any');
+const way = () => st.way ?? (S.topics[0] === 'hand' ? 'hand' : S.topics.length ? 'topics' : 'any');
 function drawPicks() {
   if (!S || !isFirst()) return;
-  if (!st.way) for (const a of S.topics) picked.add(a);
+  if (!st.way) for (const a of S.topics) if (a !== 'hand') picked.add(a);
   const ready = F?.length, on = ready ? F.filter(f => f.enabled).length : 0, chosen = way(), names = [...new Set(S.candidates.filter(t => t.seeders === 1).map(t => tr(t.collection)))].slice(0, 3);
   D.querySelectorAll('[data-way]').forEach(b => b.setAttribute('aria-pressed', b.dataset.way === chosen));
   $('#egAny').textContent = chosen === 'any' && names.length ? T`Right now: ${names.join(', ')}` : T`For example old newspapers or ocean expeditions`;
+  $('#egHand').textContent = ready ? T`${ready} sources to choose from` : '';
   $('#picksBox').hidden = chosen !== 'topics';
   $('#pickNote').textContent = !picked.size ? T`Press one or more topics`
     : on && S.topics.length ? T`Lastcopy looks only here, in ${pl(on, 'source', 'sources')}` : T`The list of sources arrives in a few minutes, then Lastcopy starts looking here`;
@@ -231,14 +266,16 @@ function drawPicks() {
 }
 /* The server turns on the sources of these topics, also those that arrive later. None: the ones Lastcopy starts with. */
 function applyPicks() {
-  const chosen = st.way === 'topics' ? [...picked] : [];
+  const chosen = st.way === 'topics' ? [...picked] : st.way === 'hand' ? ['hand'] : [];
   drawPicks();
   if (chosen.join() !== S.topics.join()) { S = { ...S, topics: chosen }; send({ action: 'topics', id: chosen.join(' ') }); }
 }
 function begin() {
   hush(); st.edit = false;
   if (isChanged()) send({ action: 'save', ...Object.fromEntries(Object.values(FIELDS).map((n, i) => [n, values()[i]])) });
-  S = { ...S, begun: true };
+  if (onItsOwn() !== S.preferences.automatic) send({ action: 'preferences', automatic: onItsOwn() ? 'yes' : 'no' });
+  S = { ...S, begun: true, preferences: { ...S.preferences, automatic: onItsOwn() } };
+  st.auto = null;
   send({ action: 'begin' });
   draw(); scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
 }
@@ -314,17 +351,6 @@ function setText(e, x, animated) {
   e._text = x; e.innerHTML = x;
   if (animated && canAnimate()) e.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE });
 }
-function countTo(e, x, f) {
-  const from = e._v ?? x;
-  e._v = x; cancelAnimationFrame(e._r);
-  if (!canAnimate() || from === x) { e.innerHTML = f(x); return; }
-  const t0 = performance.now();
-  (function frame() {
-    const p = Math.min(1, (performance.now() - t0) / 260), q = 1 - (1 - p) ** 3;
-    e.innerHTML = f(from + (x - from) * q);
-    if (p < 1) e._r = requestAnimationFrame(frame);
-  })();
-}
 const rowsById = new Map, segments = new Map, list = $('#list'), queueBox = $('#queueBox'), segs = $('.segs'), bar = $('.bar');
 function createRow(t) {
   const e = D.createElement('div');
@@ -337,7 +363,8 @@ function updateRow(e, t, i) {
   e.className = `row item ${t.state} ${isOpen ? 'open' : ''} ${st.conf === t.id ? 'conf' : ''} ${st.fromBar && st.hov === t.id ? 'lit' : ''}`;
   e.style.setProperty('--i', st.wave ? Math.min(i, 8) : 0);
   q('.name span').textContent = t.name;
-  setText(q('.name small'), esc(tr(t.collection)));
+  const why = ['fresh', 'maybe', 'later'].includes(t.state) && badge(t);
+  setText(q('.name small'), esc(tr(t.collection)) + (why ? `<em class="pill${t.curated || t.cited || !t.waiting ? '' : ' wants'}">${why}</em>` : ''));
   q('.name').setAttribute('aria-expanded', isOpen);
   e.querySelectorAll('.ticks i:not(.you)').forEach((x, n) => { x.className = n < t.copies ? 'yes' : ''; });
   const you = q('.you');
@@ -364,7 +391,7 @@ function updateRow(e, t, i) {
     setText(d.querySelector('.cmd'), makeButton(t.stopped ? 'start' : 'stop', t, t.stopped ? T`Resume` : T`Stop`) + makeButton('conf', t, t.link ? T`Stop sharing` : T`Remove from disk`, 'bq'));
   }
   if (isOpen) { if (!inside.has(t.id)) look(t.id); setText(q('.inside'), insideText(t)); }
-  if (isOpen) setText(d.firstChild, `<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.page)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>`);
+  if (isOpen) setText(d.firstChild, `${t.curated ? `<p>${esc(t.curated.why[COLUMN + 1] ?? t.curated.why[0])}</p><p class="m">${T`Chosen by ${esc(t.curated.by)}`}${t.curated.paper ? `, <a href="https://doi.org/${esc(encodeURI(t.curated.paper))}" target="_blank" rel="noreferrer">${T`read the study`}</a>` : ''}</p>` : ''}<p>${reasonText(t)}</p><p class="m">${t.file === t.name ? '' : esc(t.file) + ', '}<a href="${esc(t.page)}" target="_blank" rel="noreferrer">${T`open on ${esc(t.source)}`}</a></p>${t.cited ? `<p class="m"><a href="https://doi.org/${esc(encodeURI(t.cited[1]))}" target="_blank" rel="noreferrer">${T`Cited in other research: ${t.cited[0]}`}</a></p>` : ''}`);
 }
 function animateMoves(change) {
   const who = [...rowsById.values(), ...D.querySelectorAll('.below')].filter(e => !e._gone);
@@ -388,6 +415,10 @@ function remove(e) {
 
 /* ---------- drawing ---------- */
 function drawDisk(v, alive) {
+  // ponytail: to scale between the width of its name and 40%, otherwise the name or the handles would have no room; the number is always the real one
+  const others = otherFiles(), part = others < GB ? 0 : Math.min(.4, Math.max(108 / $('.leg').clientWidth, others / S.space.total));
+  $('#others').hidden = !part; $('#disk').style.setProperty('--o', part * 100 + '%');
+  setText($('#others'), `<p>${T`Other files`}<b>${G(others)}</b></p>`);
   const total = diskSize(), L = bar.clientWidth, max = Math.floor(total / GB);
   let x = 0;
   for (const t of v) {
@@ -396,35 +427,30 @@ function drawDisk(v, alive) {
     if (isNew) {
       e = D.createElement('button');
       e.dataset.s = t.id; e.tabIndex = -1;
-      e.innerHTML = '<i class="tr"></i><i class="ti"></i><i class="pi"></i><span></span>';
+      e.innerHTML = '<i class="tr"></i><i class="pi"></i>';
       segs.append(e); segments.set(t.id, e);
     }
     e.className = `seg ${t.mine || t.state === 'approved' ? 'taken' : ''} ${t.state === 'over' || t.state === 'leaving' ? 'over' : ''} ${t.state === 'arriving' ? 'arriving' : ''} ${st.hov === t.id || st.sel === t.id ? 'lit' : ''}`;
-    e.style.cssText = `left:${x / total * 100}%;width:${t.size / total * 100}%;--p:${t.share}`;
+    e.style.cssText = `left:${x / total * 100}%;width:${t.size / total * 100}%;--p:${t.share};--x:${Math.round(-x / total * L) % 8}px`;
     e.setAttribute('aria-label', `${t.name}, ${G(t.size)}`);
-    const name = t.state === 'arriving' ? `${t.name} ${t.percent}%` : t.name;
-    e.lastChild.textContent = name;
-    e.lastChild.className = t.size / total * L < name.length * 7.4 + 32 ? 'no' : '';
     x += t.size;
     if (isNew && canAnimate()) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: EASE });
   }
   for (const [id, e] of segments) {
     if (alive.has(id)) continue;
-    segments.delete(id); e.lastChild.className = 'no'; e.disabled = true;
+    segments.delete(id); e.disabled = true;
     if (canAnimate()) e.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }).onfinish = () => e.remove();
     else e.remove();
   }
-  const clamp = f => Math.max(0, Math.min(1, f)), xt = clamp(st.tot * GB / total), xl = clamp(1 - st.free * GB / total);
-  $('#mTot').style.left = xt * 100 + '%'; $('#mFree').style.left = xl * 100 + '%';
-  $('.reserve').style.width = (1 - xl) * 100 + '%';
-  const hT = $('#hTot'), hL = $('#hFree');
-  hT.max = hL.max = max;
-  if (!dragging) { hT.value = st.tot; hL.value = max - st.free; }
-  hT.setAttribute('aria-valuetext', st.tot + ' GB'); hL.setAttribute('aria-valuetext', st.free + ' GB');
+  const xt = Math.max(0, Math.min(1, st.tot * GB / total)), hT = $('#hTot');
+  $('#mTot').style.left = xt * 100 + '%'; $('.reserve').style.width = (1 - xt) * 100 + '%';
+  hT.max = max;
+  if (!dragging) hT.value = st.tot;
+  hT.setAttribute('aria-valuetext', st.tot + ' GB');
   const et = $('#eTot'), el = $('#eFree');
   et.innerHTML = T`<span class="long">Lastcopy up to </span><b>${st.tot} GB</b>`;
-  el.innerHTML = T`<b>${st.free} GB</b> <span class="long">always </span>free`;
-  const start = Math.min(L - el.offsetWidth, xl * L);
+  el.innerHTML = `<b>${Math.max(0, wholeGB(total) - st.tot)} GB</b> ${T`free`}`;
+  const start = L - el.offsetWidth;
   el.style.left = start + 'px';
   et.style.left = Math.max(0, Math.min(xt * L, start - 12) - et.offsetWidth) + 'px';
 }
@@ -508,7 +534,7 @@ function drawBelow() {
 let F = null, A = [];                            // the catalog and the topics sent by the server
 const OTHER = 'other';
 const filterState = { search: '', all: false, count: 12, topic: '', site: '', rare: false };
-const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Smallest first`, efficient: T`Most useful per GB` };
+const MODES = { '': T`Like the others`, rare: T`Rarest`, wanted: T`Most wanted`, many: T`Smallest first`, efficient: T`Most useful per GB`, cited: T`Useful to research`, hard: T`Hard to make again`, mix: T`A mix` };
 const LINK = /(academictorrents\.com\/collection|sciop\.net\/datasets)\/./i;
 const fold = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const rarityText = f => f.rare === null ? T`Not counted yet` : f.rare ? (f.rare_gb ? `${pl(f.rare, 'rare', 'rare')}, ${f.rare_gb.toLocaleString(LOCALE)} GB` : T`${pl(f.rare, 'rare', 'rare')}, less than 0.1 GB`) : T`None rare`;
@@ -571,6 +597,7 @@ async function loadSources() {
     A = await a.json(); F = prepare((await f.json()).map(translated));
     setText($('#fsite'), `<option value="">${T`All sites`}</option>` + [...new Set(F.map(x => x.site))].sort().map(x => `<option>${esc(x)}</option>`).join(''));
     drawSources();
+    if (S && choosing()) drawFirst(entries());  // Next waits for at least one source
   } catch { /* refresh() reports it if Lastcopy is off */ }
 }
 const RULES = [
@@ -597,7 +624,7 @@ $('#rules').innerHTML = RULES.map(([name, below, entries]) => `<details class="g
   `<div class="field"><div><h2 id="r-${k}">${n}</h2><p class="m">${s}</p></div><label>${choices ? `<select data-p="${k}" aria-labelledby="r-${k}">${choices.map(x => `<option>${x}</option>`).join('')}</select>` : `<input inputmode="numeric" data-p="${k}" aria-labelledby="r-${k}">`}${u}</label></div>`).join('')}</details>`).join('');
 function drawPreferences() {
   const p = S.preferences;
-  $('#psc').textContent = { rare: T`The ones with a single copy`, wanted: T`The ones with the most people waiting`, many: T`The smallest, to have many`, efficient: T`Few copies, many waiting and small size` }[p.priority];
+  $('#psc').textContent = { rare: T`The ones with a single copy`, wanted: T`The ones with the most people waiting`, many: T`The smallest, to have many`, efficient: T`Few copies, many waiting and small size`, cited: T`The ones most cited by other research, then the rarest`, hard: T`Chosen by hand, then the rarest`, mix: T`A little from each list` }[p.priority];
   $('#pse').textContent = { needed: T`Until there are ${p.safe_copies} other copies for ${pl(p.safe_days, 'day', 'days')}`, always: T`It never proposes letting them go`, goal: T`Up to ${goalTimes()} times its size` }[p.seed];
   for (const e of D.querySelectorAll('[data-p]')) if (e !== D.activeElement || e.tagName === 'SELECT') e.value = e.dataset.p === 'goal' ? goalTimes() : p[e.dataset.p];
   for (const e of D.querySelectorAll('[data-psw]')) e.setAttribute('aria-checked', p[e.dataset.psw]);
@@ -682,8 +709,12 @@ function sourceClick(d) {
   if (d.pick) { pickTopic(d.pick); return true; }
   if (d.engine) { send({ action: 'engine_' + d.engine }, say); return true; }
   if ('begin' in d) { begin(); return true; }
-  if ('change' in d) { st.edit = true; draw(); return true; }
-  if (d.way) { st.way = d.way; applyPicks(); draw(); return true; }
+  if ('change' in d) { st.edit = true; st.step = 0; draw(); return true; }
+  if (d.auto) { st.auto = d.auto === 'yes'; draw(); return true; }
+  if (d.step) { goStep(st.step + +d.step); return true; }
+  if (d.order) { S = { ...S, preferences: { ...S.preferences, priority: d.order } }; send({ action: 'preferences', priority: d.order }, () => {}); draw(); return true; }
+  if (d.preset) { st.tot = +d.preset; fitMax(); draw(); return true; }
+  if (d.way) { if (d.way === 'hand') { Object.assign(filterState, { all: true, count: 12 }); $('#fold').open = true; } st.way = d.way; applyPicks(); draw(); return true; }
   if ('add' in d) addSource();
   else if ('fall' in d) Object.assign(filterState, { all: !!d.fall, count: 12 });
   else if ('topicbar' in d) applyFilter({ topic: filterState.topic === d.topicbar ? '' : d.topicbar });
@@ -691,7 +722,7 @@ function sourceClick(d) {
   else if ('fmore' in d) filterState.count += 24;
   else if ('prefreset' in d) send({ action: 'reset_preferences' }, say);
   else if (d.source) { const enabled = !F.find(f => f.id === d.source).enabled; changeSource(d.source, { enabled }, { action: 'source', enabled: enabled ? 'yes' : 'no' }); }
-  else if (d.psw) setPreference({ [d.psw]: !S.preferences[d.psw] }, d.psw === 'automatic' && !S.preferences.automatic ? T`Now it downloads and lets go by itself` : undefined);
+  else if (d.psw) st.auto = null, setPreference({ [d.psw]: !S.preferences[d.psw] }, d.psw === 'automatic' && !S.preferences.automatic ? T`Now it downloads and lets go by itself` : undefined);
   else return false;
   drawSources();
   return true;
@@ -709,23 +740,25 @@ function drawSaveBar(v) {
 }
 function draw() {
   if (!S) return;
-  const v = entries(), alive = new Set(v.map(t => t.id)), [h, hs, move] = title(v), dead = freeSpace() === null;
+  D.body.dataset.step = choosing() ? st.step : '';  // before the bar is measured
+  const v = entries(), now = entries(false), trying = isChanged(), alive = new Set(v.map(t => t.id)), [h, hs, move] = title(now), dead = freeSpace() === null;
   $('#P').hidden = false;
   D.body.classList.toggle('live', live && !dragging);
   bar.parentElement.classList.toggle('moved', live && !dragging);
   const [sx, sc] = S.paused ? [T`Paused`, ''] : { active: [T`VPN on`, 'ok'], 'no VPN': [T`On, without VPN`, 'ok'], inactive: [T`Downloads off`, 'no'], 'your app': [T`On, with your program`, 'ok'] }[S.vpn] || [T`Only watching`, ''];
   $('#state').textContent = sx; $('#state').className = 'state ' + sc;
   $('#paused').textContent = S.paused ? T`Resume` : T`Pause`;
-  drawFace(v);
-  setText($('#h'), esc(h), true); setText($('#hs'), esc(hs), !v.some(t => t.state === 'arriving'));
-  $('#all').classList.toggle('gone', S.paused || isChanged() || v.filter(t => t.state === 'fresh').length < 2);
+  drawFace(now);
+  setText($('#h'), esc(h), true); setText($('#hs'), esc(hs), !now.some(t => t.state === 'arriving'));
+  $('#all').classList.toggle('gone', S.paused || now.filter(t => t.state === 'fresh').length < 2);
+  $('#all').disabled = $('#next').disabled = trying;
   $('#next').hidden = !move?.press; $('#next').textContent = move?.press ?? ''; $('#all').hidden = !!move?.press;
   const trouble = !S.responding ? T`Lastcopy is not responding: this data may be old`
     : dead ? T`The disk is not responding: downloads and sharing are stopped, and the space cannot be changed`
     : S.disk_errors ? T`The disk has recorded errors: it may be failing. Check it and keep a copy of what you need` : S.error ? T`Problem: ${S.error.split('; ').map(translateServer).join('; ')}` : '';
   $('#trouble').textContent = trouble; $('#trouble').hidden = !trouble;
   $('#disk').hidden = dead;
-  if (!dead) { const w = v.filter(t => !t.link); legend(w); drawDisk(w, new Set(w.map(t => t.id))); }
+  if (!dead) { const w = v.filter(t => !t.link); drawDisk(w, new Set(w.map(t => t.id))); legend(w); }
   drawFirst(v); drawPicks(); drawImpact();
   drawList(v);
   drawBelow();
@@ -734,13 +767,15 @@ function draw() {
   drawSaveBar(v);
   st.wave = false;
 }
+/* Above the bar: the archive pointed at, right above its block. */
 function legend(v = entries().filter(t => !t.link)) {
   if (freeSpace() === null) return;
-  const t = st.fromBar && v.find(x => x.id === st.hov), a = $('#l1'), o = sum(v), downloads = v.some(x => !x.mine || x.missing);
-  const label = v.some(x => x.mine) ? T`used by Lastcopy` : S.provisional ? T`provisional` : T`chosen`;
-  if (t) { cancelAnimationFrame(a._r); a.innerHTML = `<b>${esc(t.name)}</b>, ${G(t.size)}`; }
-  else countTo(a, o, x => `<b>${wholeGB(x)} GB</b> ${label}`);
-  countTo($('#l2'), diskSize() - o, x => `<b>${wholeGB(x)} GB</b> ${downloads ? T`would stay free` : T`free on the disk`}`);
+  const pointed = st.fromBar && v.find(t => t.id === st.hov), e = $('#l1'), block = pointed && segments.get(pointed.id);
+  e.hidden = !block;
+  if (!block) return;
+  e.innerHTML = `<b>${esc(pointed.name)}</b>, ${G(pointed.size)}`;
+  const row = e.parentElement, x = bar.getBoundingClientRect().left - row.getBoundingClientRect().left + parseFloat(block.style.left) / 100 * bar.clientWidth;
+  e.style.left = Math.max(0, Math.min(x, row.clientWidth - e.offsetWidth)) + 'px';
 }
 
 /* ---------- messages at the bottom ---------- */
@@ -923,9 +958,10 @@ D.addEventListener('input', e => {
     const x = e.target.value.trim(), [a, b] = limits(k);
     if (!/^\d+$/.test(x)) st.hints[k] = x ? T`Whole numbers only` : '';
     else if (+x >= a && +x <= b) adjust(k, +x);
-  } else if (h === 'hTot' || h === 'hFree') {
-    adjust(h === 'hTot' ? 'tot' : 'free', h === 'hTot' ? +e.target.value : e.target.max - e.target.value);
+  } else if (h === 'hTot') {
+    adjust('tot', +e.target.value);
     st.hints = {}; dragging = true;
+    if (choosing()) fitMax();
   } else return;
   draw();
 });

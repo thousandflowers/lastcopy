@@ -98,12 +98,17 @@ To read the page password:
 sudo grep password /etc/lastcopy/secrets.conf
 ```
 
-Then open the address the script prints at the end. The page asks what you want to save:
+Then open the address the script prints at the end. The page asks how to choose: one of these five ways. It always chooses among archives with few copies left, and every person gets different ones:
 
-- **Whatever is about to disappear:** Lastcopy starts with 22 sources chosen among climate, science, history and public data.
-- **Only certain topics:** it uses only the sources about the topics you pick, and adds new ones as they appear. Sources marked as sensitive are never turned on by themselves, and from LinuxTracker it takes at most 40, so as not to overload the site.
+- **A mix** (the default): one at a time from each of the next three.
+- **Hard to make again:** archives chosen by hand, each with the reason, who chose it and the study if there is one. [You can suggest one](CONTRIBUTING.md).
+- **Useful to research:** many studies cite them, but few copies are left. With the link to the study.
+- **Rarest:** the ones closest to their last copy.
+- **Topics of interest:** only the topics you tick, the rarest first.
 
-![The first screen: whatever is about to disappear, or only certain topics](images/topics.gif)
+It starts with 22 sources chosen among climate, science, history and public data. If you pick **Topics of interest**, it uses only the sources about the topics you pick, and adds new ones as they appear. Sources marked as sensitive are never turned on by themselves, and from LinuxTracker it takes at most 40, so as not to overload the site.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="images/first-dark.png"><img src="images/first.png" alt="The first screen: four ways of choosing, or the topics that interest you"></picture>
 
 Choose how much space to give and press **Start**. The first proposals arrive after about a day of checks, and each one waits for your OK.
 
@@ -175,10 +180,13 @@ These are the starting values. You can change them from the page.
 
 You choose this on the page, even source by source:
 
-- **Rarest** (the default): torrents with a single copy first. Among these it draws lots, and those with more people waiting come out more often.
+- **A mix** (the default): one archive chosen by hand, one useful to research and one rare, in turn. Where it begins is drawn too.
+- **Hard to make again**: first the archives chosen by hand, then the rarest.
+- **Rarest**: torrents with a single copy first. Among these it draws lots, and those with more people waiting come out more often.
 - **Most wanted**: more often those with more people waiting, even if they have two or three copies.
 - **Smallest first**: to keep as many archives as possible in the space you have.
 - **Most useful per GB**: weighs how much space each rescue costs. A 5 GB archive goes ahead of a 60 GB one with the same number of copies.
+- **Useful to research**: first the data whose publication other research cites most, then the rarest. The count is known for few archives: only those whose page names a publication.
 
 Each Lastcopy has its own draw, so many Lastcopys save different archives.
 
@@ -302,6 +310,7 @@ If you report a problem, include the version: `journalctl -u lastcopy | grep "La
 - The page only answers your home network. Anyone there can look, but every change asks for the password, and so do the paths of your files and the address of your torrent program.
 - The page uses HTTP, not HTTPS: do not expose it to the internet.
 - Both services can write only in the `lastcopy` folder on the disk. USB disks that Lastcopy mounts by itself are read-only for everybody.
+- Once a day it reads newer lists from GitHub: recommended sources, topics and times cited. It sends nothing about you, and you can [turn it off](docs/configuration.md).
 - Passwords and keys are only in `/etc/lastcopy/secrets.conf`, outside the repository.
 
 ## Uninstalling

@@ -2,11 +2,15 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
-## Next
+## 0.8.0
 
 - **Gentler with the sites.** The `.torrent` files are asked one at a time, at least 2 seconds apart for each site. After a refusal (error 429) only that site is left alone, for as long as it asks, and longer each time.
 - **One site down does not stop the others.** Each list has its own age. An archive is let go only when its own site has recent numbers. Before, with SciOp down for about 13 hours, everything stopped.
 - **The page no longer waits** while archives are being added.
+- **The page no longer stops answering.** Two requests reading the history at the same moment could wait for each other forever, until a restart.
+- **The first start has three steps**: what to save (the most precious, your topics, or sources one by one), what comes first when space is short, then how much space and who decides. "Always ask me" is already chosen. The largest archive follows the space: 10, 50 or 80 GB, and 15 with "As many archives as possible". After Start the disk bar stays on the page.
+- **Each proposal says why**: chosen by hand, cited by other studies, people waiting, or last copy.
+- **One handle on the disk bar.** On the left what is taken: other files, your archives, the proposed ones. On the right what stays free. Solid orange is what is already downloaded, orange stripes are the next to download, and pointing at a block shows its name above it. The space always free is now only in the settings, with the same value as before. While you drag, the top of the page stays still.
 - "Archives have more copies" counts only the copies of other people. The number may go down after the update.
 - **Safer decisions**, after a review of the code before the announcement:
   - A size corrected on a Wikimedia page no longer deletes complete archives.
@@ -25,7 +29,12 @@ Versions are the tags of this repository. This file mostly lists what changes in
 - Only complete archives leave one a day. Downloads that never finished are given up together, and the days without internet no longer count.
 - **Paths need the password.** `/mine.json` answers 401 without it, and `/state.json` leaves out the paths of your files, and the address, user and folder of your torrent program. Press Show on the page to see them. New fields: `locked`, and `link` is `true` instead of the path.
 - **Your own torrent program (experimental).** Transmission is now optional: you can connect your own Transmission 4 or qBittorrent 5 from the page. Lastcopy touches only its own torrents. Existing installations stay as they are.
-- New source, on from the start: `joes-recommended-mirror-list` of Academic Torrents. If you already have a `lastcopy.conf`, turn it on from the page.
+- **New order: useful to research.** Under "What it takes first" you can ask for the data that other research cites most. The numbers come from OpenAlex, are inside Lastcopy: your computer does not ask OpenAlex. Known for 177 datasets of Academic Torrents; the others follow, rarest first.
+- **A mix, for new installations.** One archive chosen by hand because it is hard to make again, one useful to research and one of the rarest, in turn. Each installation draws its own archives, so different people save different ones. The others keep the order they had. The archives chosen by hand say why, who chose them, and link the study if there is one. Anyone can suggest one with a form on GitHub. When the topics change, what you turned on or off by hand stays.
+- **The disk bar also shows the other files**: what is on the disk and Lastcopy did not put there.
+- **Archives that nobody could find.** With an Academic Torrents account connected, Lastcopy added it to each archive, and after that the archive was no longer announced to the trackers. It looked fine, but almost nobody could find it on your computer. Now it is announced at once, and those left silent are announced within minutes of the update.
+- **Lists renew themselves.** Once a day Lastcopy reads newer lists from its GitHub page: recommended sources, words of the topics and times cited. You do not need a new version for that. They only change what is proposed and in which order: nothing is downloaded without your OK, unless you chose automatic. To turn this off, write `updates = no` under `[collections]` in `lastcopy.conf`.
+- New recommended source, on for everyone who did not choose topics: `joes-recommended-mirror-list` of Academic Torrents. You can turn it off on the page.
 
 ## 0.7.2
 

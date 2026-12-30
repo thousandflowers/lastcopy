@@ -10,7 +10,7 @@ I nomi nel file:
 
 | Sezione | Cosa contiene |
 |---|---|
-| `[collections]` | `approved`: le fonti accese in partenza. `blocked`: quelle vietate, sempre spente. Si cambiano solo dal file |
+| `[collections]` | `approved`: le fonti accese in partenza. `blocked`: quelle vietate, sempre spente. `updates`: `yes` rinnova una volta al giorno, da GitHub, le fonti consigliate, le parole degli argomenti e le citazioni. Si cambiano solo dal file |
 | `[space]`, in GB | `max_total`: il massimo che Lastcopy può usare. `max_per_torrent`: l'archivio più grande. `min_free`: lo spazio da lasciare sempre libero |
 | `[schedule]` | `upload_day`, `upload_night`: invio di giorno e di notte, in KB/s. `night_from`, `night_to`: quando inizia e finisce la notte. `max_peers`: quante persone collegate al massimo |
 | `[mode]` | `mode`: `propose` chiede prima, `automatic` fa da solo. `paused`: `yes` ferma tutto |

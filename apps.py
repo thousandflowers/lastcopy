@@ -257,6 +257,9 @@ class QBittorrent(App):
     def verify(self, hash_):
         self._do("recheck", [self._one(hash_)["hash"]])
 
+    def wake(self):
+        """qBittorrent announces by itself."""
+
     def hold(self, hash_):
         self._do("stop", [self._one(hash_)["hash"]])
 

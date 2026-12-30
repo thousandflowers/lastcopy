@@ -7,6 +7,7 @@ from dataclasses import replace
 from brain import DAY, HOUR
 import sites
 from academic import PREFIX
+import sources
 from sources import FROM_CONF
 from engine import EngineError
 
@@ -53,7 +54,7 @@ def build(brain, now, locked=False):
         def _entry(t, **other):
             return {"id": t["hash"], "name": t["label"] or t["name"], "file": t["name"], "size": t["size"],
                     "collection": conf.names.get(t["collection"]) or t["title"] or t["collection"],
-                    **_source(t), "seeders": a.last_seeders(t["hash"]),
+                    **_source(t), "seeders": a.last_seeders(t["hash"]), "cited": sources.CITATIONS.get(t["hash"]), "curated": {k: v for k, v in sources.CURATED[t["hash"]].items() if k in ("by", "paper", "why")} if t["hash"] in sources.CURATED else None,
                     "waiting": latest.get(t["hash"], {}).get("waiting", 0), **other}
         program = brain.connection.state() if brain.connection else None
         if program and locked:
@@ -102,7 +103,7 @@ def build(brain, now, locked=False):
             "last_reading": _iso(last and last["ts"]),
             "next_reading": _iso(brain.next_reading()),
             "first_choices_from": _iso(before["ts"] + 24 * HOUR) if before["ts"] and brain.short_history() else None,
-            "space": {"free_on_disk": brain.free(), "used_or_promised": sum(s["size"] for s in committed), "maximum": conf.max_total},
+            "space": {**dict(zip(("free_on_disk", "total"), brain.disk())), "used_or_promised": sum(s["size"] for s in committed), "maximum": conf.max_total},
             "uploaded_total": a.one("SELECT COALESCE(SUM(uploaded),0) n FROM choices")["n"],
             "preferences": {**brain.sources.preferences(), "automatic": conf.automatic, "check_port": brain.wants_port(), **{k: getattr(conf, k) for k in FROM_CONF}},
             "settings": {"values": _space(conf), "defaults": _space(brain.defaults),

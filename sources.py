@@ -2,8 +2,10 @@
 import json
 import logging
 import math
+import os
 import re
 import urllib.parse
+from itertools import zip_longest
 
 import academic
 import topics
@@ -12,7 +14,17 @@ from academic import PREFIX
 from config import GB, ConfigError
 from languages import LANGUAGES
 
-PRIORITIES = ("rare", "wanted", "many", "efficient")
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "citations.json"), encoding="utf-8") as f:
+    CITATIONS = json.load(f)  # {hash: [times cited, doi]}, written by count_citations.py. Not there: unknown, not zero
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "recommended.json"), encoding="utf-8") as f:
+    RECOMMENDED = frozenset(json.load(f))  # sources on from the start, besides those in lastcopy.conf
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "curated.json"), encoding="utf-8") as f:
+    CURATED = json.load(f)  # {hash: {by, from, topics, paper, why}}: hard to make or to get again, chosen by a curator. "why" in the order of LANGUAGES
+
+PRIORITIES = ("rare", "wanted", "many", "efficient", "cited", "hard", "mix")
+WITH_CURATED = ("hard", "mix")
+BY_HAND = "hand"  # in place of the topics: no source is on from the start, only the ones turned on one by one
 SEED = ("needed", "always", "goal")
 # Whole numbers: starting value (None = the one in lastcopy.conf), minimum, maximum.
 NUMBERS = {"upload_day": (None, 10, 100_000), "upload_night": (None, 10, 100_000), "night_from": (None, 0, 23),
@@ -21,7 +33,7 @@ NUMBERS = {"upload_day": (None, 10, 100_000), "upload_night": (None, 10, 100_000
            "min_keep_days": (14, 0, 365), "max_stall_days": (7, 1, 90), "reading_hours": (6, 3, 12),
            "verify_days": (30, 0, 365)}
 FROM_CONF = ("upload_day", "upload_night", "night_from", "night_to", "max_peers")
-DEFAULTS = {"priority": "rare", "seed": "needed", "goal": 2.0, "keep_rare": True, "automatic": None, "check_port": None,
+DEFAULTS = {"priority": "mix", "seed": "needed", "goal": 2.0, "keep_rare": True, "automatic": None, "check_port": None,
             "alerts": True, "language": "en", **{k: v[0] for k, v in NUMBERS.items()}}
 MAX_GOAL = 100
 CATALOG_EVERY = 7 * 86400
@@ -42,20 +54,30 @@ def rank(torrent, priority, chance=lambda hash_: 0):
     so that many of them do not all take the same archive. With chance 0 the exact order remains."""
     def weighted(t, cost):
         return -math.log(1 - chance(t["hash"])) * cost
+    times = lambda t: CITATIONS[t["hash"]][0]
     keys = {"rare": lambda t: (t["seeders"] != 1, weighted(t, 1 / (1 + t["waiting"])), -t["waiting"], t["seeders"], t["size"], t["hash"]),
             "wanted": lambda t: (weighted(t, 1 / (1 + t["waiting"])), -t["waiting"], t["seeders"], t["size"], t["hash"]),
             "many": lambda t: (weighted(t, t["size"]), t["size"], t["seeders"], t["hash"]),
-            "efficient": lambda t: (weighted(t, _cost(t)), _cost(t), t["seeders"], t["hash"])}
+            "efficient": lambda t: (weighted(t, _cost(t)), _cost(t), t["seeders"], t["hash"]),
+            "cited": lambda t: (False, weighted(t, 1 / (1 + times(t))), -times(t), t["seeders"], t["hash"]) if t["hash"] in CITATIONS
+                     else (True, *keys["rare"](t)),
+            "hard": lambda t: (False, weighted(t, t["seeders"]), t["seeders"], t["hash"]) if t["hash"] in CURATED else (True, *keys["rare"](t))}
+    if priority == "mix":  # one from each list in turn. Where to begin is drawn too, so that not everyone starts from the same list
+        lanes = {"hard": [t for t in torrent if t["hash"] in CURATED], "cited": [t for t in torrent if t["hash"] in CITATIONS], "rare": torrent}
+        turns = zip_longest(*(rank(lanes[k], k, chance) for k in sorted(lanes, key=lambda k: chance("list:" + k))))
+        return list({t["hash"]: t for turn in turns for t in turn if t}.values())
     return sorted(torrent, key=keys[priority])
 
 
 class Sources:
     def __init__(self, store):
         self.store = store
+        if store.note("first_priority") is None:  # installations born before 0.8.0 keep the order they had
+            store.set_note("first_priority", "rare" if store.last_reading() else DEFAULTS["priority"])
 
     # ---------- modes ----------
     def preferences(self):
-        return {**DEFAULTS, **json.loads(self.store.note("preferences") or "{}")}
+        return {**DEFAULTS, "priority": self.store.note("first_priority"), **json.loads(self.store.note("preferences") or "{}")}
 
     def save_preferences(self, d):
         """d comes from the page, all text. Only the entries present are changed."""
@@ -109,15 +131,33 @@ class Sources:
         turned_off = {s for s, f in yours.items() if f["enabled"] == 0}
         return frozenset((defaults | turned_on) - turned_off - blocked)
 
+    def curated(self, blocked):
+        """The lists to read only for the archives chosen by hand, if the mode asks for them. A source turned off stays off."""
+        if self.preferences()["priority"] not in WITH_CURATED:
+            return frozenset()
+        off = {s for s, f in self._yours().items() if f["enabled"] == 0}
+        return frozenset(c["from"] for h, c in CURATED.items() if self.is_curated(h)) - off - blocked
+
+    def is_curated(self, hash_):
+        """Whether it was chosen by hand, and is about the topics of the user."""
+        chosen = set(self.topics())
+        return hash_ in CURATED and (not chosen or bool(chosen & set(CURATED[hash_]["topics"])))
+
     def topics(self):
-        """The topics chosen on the first screen. Empty: Lastcopy starts with the sources in lastcopy.conf."""
+        """The topics chosen on the page. Empty: Lastcopy starts with the sources in lastcopy.conf."""
         return (self.store.note("topics") or "").split()
 
     def choose_topics(self, chosen, conf):
-        if not set(chosen) <= set(topics.RULES):
+        if chosen != [BY_HAND] and not set(chosen) <= set(topics.RULES):
             raise ConfigError("unknown topic")
+        # Only what the previous topics turned on goes off: what was turned on or off by hand stays.
+        # Before 0.8.0 there was no such list: if there were topics, everything is taken as theirs.
+        by_topics = json.loads(self.store.note("by_topics") or "null")
+        if by_topics is None and self.topics():
+            self.store.write("UPDATE sources SET enabled=NULL")
+        self.store.write_each("UPDATE sources SET enabled=NULL WHERE slug=? AND enabled=1", [(s,) for s in by_topics or []])
+        self.store.set_note("by_topics", "[]")
         self.store.set_note("topics", " ".join(chosen))
-        self.store.write("UPDATE sources SET enabled=NULL")
         for f in self.listing(conf):  # those never counted go first in the queue of update_catalog
             if set(chosen) & set(f["topics"]):
                 self.store.write("UPDATE catalog SET read_at=-1 WHERE slug=? AND read_at=0", f["id"])
@@ -140,6 +180,8 @@ class Sources:
                     continue
                 room[site.prefix] -= 1
             self._change(f["id"], "enabled", 1)
+            if (by_topics := json.loads(self.store.note("by_topics") or "null")) is not None:
+                self.store.set_note("by_topics", json.dumps([*by_topics, f["id"]]))
 
     def priority_by_source(self):
         return {s: f["priority"] for s, f in self._yours().items() if f["priority"]}
