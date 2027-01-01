@@ -241,7 +241,8 @@ class Brain:
     def _chooser(self):
         """t -> whether it can be chosen: its source is on, or it was chosen by hand and the mode wants those."""
         approved, curated = self.conf.approved, self.sources.curated(self.defaults.blocked)  # only once: conf is recomputed at every use
-        return lambda t: t["collection"] in approved or (t["collection"] in curated and self.sources.is_curated(t["hash"]))
+        return lambda t: (not sites.never(t["name"], t["label"], t["collection"], t["title"])
+                          and (t["collection"] in approved or (t["collection"] in curated and self.sources.is_curated(t["hash"]))))
 
     def short_history(self):
         """True until the readings cover 24 hours: nothing is proposed before that."""
@@ -706,6 +707,10 @@ class Brain:
 
     def _start(self, s, data, now):
         if s["state"] == "approved":
+            if self._never_inside(data):
+                log.warning("left out, there is Common Voice inside: %s", s["hash"])
+                self.store.write("UPDATE choices SET state='rejected', ended=? WHERE hash=?", now, s["hash"])
+                return
             self.engine.add(s, data=data)
             self.store.write("UPDATE choices SET state='kept', since=? WHERE hash=?", now, s["hash"])
             return
@@ -716,6 +721,14 @@ class Brain:
         else:  # it verifies the files already on the disk by itself
             self.engine.add(s, data=data)
         log.warning("the torrent program had lost it, added again: %s", s["hash"])
+
+    @staticmethod
+    def _never_inside(data):
+        """The lists only give the name of the archive: what is inside is known when its .torrent file arrives."""
+        try:
+            return not isinstance(data, str) and sites.never(*contents.names(data))
+        except (ValueError, IndexError):  # the torrent program will say what is wrong with it
+            return False
 
     def _read_at(self, s):
         return self.store.read_at().get(sites.source(s["collection"]))

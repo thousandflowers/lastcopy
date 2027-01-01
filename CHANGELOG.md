@@ -2,6 +2,12 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## 0.9.2
+
+- **Whoever wants to download finds a place.** With many archives, all the connections were taken by people who already had everything and by calls nobody answered, so others were turned away. Lastcopy's own Transmission no longer calls those who already have everything (peer exchange, PEX, is off: people are still found through trackers and DHT), and the starting limit of connected people goes from 100 to 400. If `lastcopy.conf` still says 100, it counts as 400. To have fewer, choose the number on the page.
+- **Common Voice is always left out**, in every version and from every source. What you already keep stays.
+- **qBittorrent 5.4**: its new limit on the number of seeds does not stop Lastcopy's archives.
+
 ## 0.9.1
 
 - **Sources that are off are left alone.** LinuxTracker, Lichess and OpenFace are read only if one of their sources is on. While they are off, Lastcopy reads at most one page of LinuxTracker and one of Lichess, the first time, to know the names. The first start no longer opens the 1,300 `.torrent` files of Lichess: only those of the variants you turn on.

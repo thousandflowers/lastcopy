@@ -530,6 +530,76 @@ class Rules(Base):
         self.assertEqual(self.alerts, ["Lastcopy: there is a choice to look at"])
 
 
+class CommonVoice(Base):
+    """Always left out: every version, from every site."""
+    NAMES = ("Mozilla Common Voice 17.0", "common_voice_11_0", "mozilla-foundation/common_voice_1_0", "CommonVoice-it", "COMMON-VOICE",
+             "cv-corpus-21.0-delta-2025-03-14-en.tar.gz", "en_cv-corpus-5.1-2020-06-22", "cv_corpus_v1")
+    OTHERS = ("Uncommon voices of the sea", "Common Crawl 2019", "voices.nmfs.noaa.gov", "Hindawi XML Corpus", "LibriVox", "cv-2020")
+
+    def test_the_names(self):
+        self.assertEqual([n for n in (*self.NAMES, *self.OTHERS) if sites.never(n)], list(self.NAMES))
+
+    def test_no_source_can_offer_it(self):
+        for collection in (COLL, "academic/speech", *(s.prefix + "x" for s in sites.SITES)):
+            with self.subTest(collection):
+                self.brain = self.new(self.m, replace(CONF, approved=frozenset({collection})))
+                bad = [up(f"bad{i}", 1, collection=collection, name=n) for i, n in enumerate(self.NAMES)]
+                labelled = up("label", 1, collection=collection, label="Common Voice 9")
+                self.readings(*[[*bad, labelled, up("big", 1, 900, collection=collection, name="cv-corpus-1"), up("good", 1, collection=collection)]] * 5)
+                self.assertEqual((self.chosen(), self.brain.too_large()), (["good"], []))
+
+    def test_a_collection_with_that_name(self):
+        self.brain = self.new(self.m, replace(CONF, approved=frozenset({"academic/common-voice"})))
+        self.readings(*[[up("a", 1, collection="academic/common-voice")]] * 5)
+        self.assertEqual(self.chosen(), [])
+
+    def test_what_was_proposed_or_approved_before_does_not_start(self):
+        now = self.readings(*[[up("a", 1), up("b", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.store.write("UPDATE torrent SET name='cv-corpus-7.0'")  # as if the version before had chosen them
+        self.brain.propose(now + 2 * DAY)  # the site is silent: old proposals would stay
+        self.brain.tick(now)
+        self.assertEqual((self.chosen(), self.chosen("kept"), self.m.inside), ([], [], {}))
+
+    def test_inside_an_archive_with_another_name(self):
+        plain = {b"length": 5, b"path": [b"a.txt"]}
+        for name, files in ((b"speech", [plain, {b"length": 5, b"path": [b"cv-corpus-6.1", b"it", b"clips.tar"]}]), (b"cv-corpus-6.1", [plain])):
+            with self.subTest(name):
+                self.m = FakeEngine()
+                self.brain = self.new(self.m)
+                self.m.fetch = lambda s: bencode({b"info": {b"files": files, b"name": name}})
+                now = self.readings(*[[up("a", 1)]] * 5)
+                self.brain.command("approve", "a", now)
+                with self.assertLogs("lastcopy", "WARNING"):
+                    self.brain.tick(now)
+                self.assertEqual((self.m.inside, self.chosen("rejected")), ({}, ["a"]))
+
+    def test_it_is_not_on_the_page_and_cannot_be_turned_on(self):
+        for slug, title in (("academic/common-voice", "Speech"), ("academic/speech", "Mozilla Common Voice"), ("academic/birds", "Birds")):
+            self.brain.store.write("INSERT INTO catalog(slug,title,description) VALUES(?,?,'')", slug, title)
+        self.assertEqual([f["id"] for f in self.brain.sources.listing(self.brain.conf)], ["academic/birds"])
+        for slug in ("academic/common-voice", "academic/speech"):
+            self.assertRaisesRegex(ConfigError, "always left out", self.brain.sources.enable, slug, True, frozenset())
+        self.brain.sources.enable("academic/speech", False, frozenset())  # turning it off is always possible
+
+
+class Places(unittest.TestCase):
+    """Who already has everything, and the calls nobody answers, must not take the places of whoever wants to download."""
+    def test_the_old_starting_value_is_raised(self):
+        with open(f"{HERE}/lastcopy.conf", encoding="utf-8") as f:
+            text = f.read()
+        for written, used in ((100, 400), (400, 400), (250, 250), (50, 50)):
+            with self.subTest(written), tempfile.NamedTemporaryFile("w", suffix=".conf") as f:
+                f.write(text.replace("max_peers = 400", f"max_peers = {written}"))
+                f.flush()
+                self.assertEqual(read_conf(f.name).max_peers, used)
+
+    def test_a_new_installation_starts_the_same_way(self):
+        with open(f"{HERE}/transmission.json", encoding="utf-8") as f:
+            s = json.load(f)
+        self.assertEqual((s["peer-limit-global"], s["pex-enabled"]), (read_conf(f"{HERE}/lastcopy.conf").max_peers, False))
+
+
 @unittest.skipUnless(shutil.which("fallocate"), "Linux only")
 class Padding(unittest.TestCase):
     def test_frees_only_zeros_inside_pad(self):
@@ -992,6 +1062,11 @@ class RealTransmission(unittest.TestCase):
         self.addCleanup(s.shutdown)
         self.m = Transmission(d.name + "/x", "/c", lambda s: b"d4:infod6:lengthi5e4:name1:aee")
         self.hash = sites.fingerprint(self.m.fetch(None))[0]
+
+    def test_those_who_have_everything_are_not_called(self):
+        self.m.limits(500, 400)
+        what, sent = self.asked[-1]
+        self.assertEqual((what, sent["pex-enabled"], sent["peer-limit-global"]), ("session-set", False, 400))
 
     def test_files_without_the_folder_of_the_torrent(self):
         self.torrent.append({"files": [{"name": "n/a/x.pdf", "length": 5, "bytesCompleted": 5}, {"name": "alone.iso", "length": 9}]})

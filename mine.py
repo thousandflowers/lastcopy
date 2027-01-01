@@ -13,6 +13,7 @@ import time
 from collections import defaultdict
 from dataclasses import replace
 
+import contents
 import sites
 from contents import PADDING, _items, _number, _text, pairs
 from engine import EngineError
@@ -241,7 +242,11 @@ class Mine:
         return data
 
     def _layout(self, t):
-        return Layout(self._data(t))
+        data = self._data(t)
+        layout = Layout(data)
+        if sites.never(*contents.names(data)):
+            raise ValueError("Common Voice is always left out")
+        return layout
 
     # ---------- jobs: written in the history, so they go on after a restart ----------
     def jobs(self):

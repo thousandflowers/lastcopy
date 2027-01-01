@@ -458,6 +458,7 @@
 "the name can have at most 80 characters": ["il nome può avere al massimo 80 lettere", "名称最多 80 个字符", "в названии не больше 80 символов"],
 "unknown source": ["fonte sconosciuta", "未知来源", "неизвестный источник"],
 "this source is forbidden in lastcopy.conf": ["questa fonte è vietata in lastcopy.conf", "此来源在 lastcopy.conf 中被禁止", "этот источник запрещён в lastcopy.conf"],
+"Common Voice is always left out": ["Common Voice è sempre escluso", "Common Voice 始终被排除", "Common Voice всегда исключается"],
 "unknown source or mode": ["fonte o modalità sconosciuta", "未知的来源或模式", "неизвестный источник или режим"],
 "paste the link of an Academic Torrents collection or a SciOp dataset": ["incolla il link di una collezione di Academic Torrents o di un dataset di SciOp", "请粘贴 Academic Torrents 合集或 SciOp 数据集的链接", "вставьте ссылку на коллекцию Academic Torrents или набор данных SciOp"],
 "SciOp does not have this dataset, or it is new: try again after the next check": ["SciOp non ha questo dataset, oppure è nuovo: riprova dopo la prossima lettura", "SciOp 没有此数据集，或它是新的：请在下次读取后再试", "в SciOp нет этого набора, или он новый: попробуйте после следующей проверки"],

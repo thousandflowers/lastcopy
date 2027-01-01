@@ -315,7 +315,9 @@ class Transmission:
         return True
 
     def limits(self, upload_kbs, peer, download_kbs=0):
-        """download_kbs=0 means no limit."""
-        self._ask("session-set", **{"speed-limit-up": upload_kbs, "speed-limit-up-enabled": True,
+        """download_kbs=0 means no limit.
+        Without pex-enabled=False Transmission keeps calling those who already have everything: with many archives
+        they take all the places, and whoever wants to download is turned away."""
+        self._ask("session-set", **{"pex-enabled": False, "speed-limit-up": upload_kbs, "speed-limit-up-enabled": True,
                                     "peer-limit-global": peer, "speed-limit-down": download_kbs,
                                     "speed-limit-down-enabled": download_kbs > 0})

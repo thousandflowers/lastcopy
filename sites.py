@@ -24,6 +24,12 @@ LISTING_EVERY = 7 * 86400
 DELAY = 1.5
 UNITS = {"KB": 2**10, "MB": 2**20, "GB": 2**30, "TB": 2**40}
 log = logging.getLogger("lastcopy")
+# Mozilla Common Voice, every version and from every site: never offered and never downloaded. cv-corpus is the name of its files.
+NEVER = re.compile(r"(?<![a-z])(?:common[\W_]*voice|cv[\W_]*corpus)", re.I)
+
+
+def never(*texts):
+    return any(NEVER.search(t or "") for t in texts)
 
 
 def _open(url):
