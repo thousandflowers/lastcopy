@@ -3,6 +3,7 @@ import ast
 import fnmatch
 import hashlib
 import html.parser
+import contextlib
 import io
 import base64
 import http.client
@@ -1416,6 +1417,25 @@ class SourcesAndModes(Base):
                     ("2" * 40, "No code", "nothing"), (luna, "LUNA16-subset1", "")]
         times = {"10.1000/abc.1": 7, "10.48550/arxiv.1234.56789": 9, "10.1000/a": 50, "10.1016/j.media.2017.06.015": 3}
         self.assertEqual(count_citations.match(datasets, times), {h: [9, "10.48550/arxiv.1234.56789"], luna: [3, "10.1016/j.media.2017.06.015"]})
+
+    def test_publications_checked_by_hand_survive_a_new_count(self):
+        """count_citations.py writes citations.json again from nothing, and the pages of these torrents do not name a code."""
+        with open(f"{HERE}/checked.json", encoding="utf-8") as f:
+            checked = {h: c["paper"] for h, c in json.load(f).items()}
+        with open(f"{HERE}/citations.json", encoding="utf-8") as f:
+            self.assertLessEqual(checked.items(), {h: doi for h, (_, doi) in json.load(f).items()}.items())
+        item = "<item><title>Data</title><description/><category>Dataset</category><infohash>%s</infohash></item>"
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            with open(f"{d}/database.xml", "w", encoding="utf-8") as f:
+                f.write(f"<channel>{''.join(item % h for h in checked)}</channel>")
+            os.chdir(d)
+            self.addCleanup(os.chdir, old)
+            with unittest.mock.patch("count_citations.ask", lambda dois: dict.fromkeys(dois, 7)), unittest.mock.patch("count_citations.PAUSE", 0), contextlib.redirect_stdout(io.StringIO()):
+                count_citations.main("database.xml")
+            with open("citations.json", encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {h: [7, doi] for h, doi in checked.items()})
+            os.chdir(old)
 
     def test_efficient_weighs_the_space(self):
         self.change("preferences", priority="efficient")
