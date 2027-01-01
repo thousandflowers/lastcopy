@@ -187,7 +187,7 @@
 "Too big": ["Troppo grandi", "太大", "Слишком большие"],
 "A single copy, but over the limit you chose": ["Una sola copia, ma oltre il limite che hai scelto", "仅剩一份副本，但超出你设定的上限", "Одна копия, но больше выбранного предела"],
 "Released": ["Lasciati", "已放弃", "Отпущенные"],
-"Safe by now": ["Ormai al sicuro", "现已安全", "Уже в безопасности"],
+"Proposed again if they become rare, except those you removed": ["Riproposti se tornano rari, tranne quelli tolti da te", "若再次变得稀有会重新推荐，您移除的除外", "Снова предлагаются, если станут редкими, кроме удалённых вами"],
 "Given up": ["Rinunciati", "已放弃下载", "Прекращённые загрузки"],
 "Download stuck for {0} or bigger than expected": ["Download fermo da {0} o più pesante del previsto", "下载停滞 {0}或比预期更大", "Загрузка стоит {0} или размер больше ожидаемого"],
 "Put back": ["Rimetti", "放回", "Вернуть"],

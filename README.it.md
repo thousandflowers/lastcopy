@@ -178,7 +178,7 @@ Scarica l'ultima versione, la installa e controlla che funzioni. Se non parte, r
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
 3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. Con **Fai da solo** decide lui.
 4. **Custodisce.** Scarica e condivide. Ogni 30 giorni rilegge i file, per controllare che siano intatti.
-5. **Lascia.** Dopo almeno 14 giorni di custodia, e 7 giorni di fila con altre 5 copie complete, propone di togliere l'archivio.
+5. **Lascia.** Dopo almeno 14 giorni di custodia, e 7 giorni di fila con altre 5 copie complete, propone di togliere l'archivio. Se torna raro, lo ripropone con le regole del punto 2. Se l'hai tolto tu, resta fuori.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 

@@ -294,11 +294,18 @@ class Brain:
         """provisional=True skips the 24 hours of history: it is only for the preview on the page."""
         conf = conf or self.conf
         decided = {s["hash"] for s in self.store.choices("approved", "kept", "rejected", "released", "given_up")}
+        # Let go because it was no longer needed: it can come back, but only with fewer copies than it left, or it would come and go.
+        # Removed by the user: it has no "left:" note and stays out. release_ok: let go with a yes by a version that did not write the note.
+        left = self._noted("left:")
+        ended = {s["hash"]: s["ended"] for s in self.store.choices("released") if s["hash"] in left or s["release_ok"]}
+        decided -= ended.keys()
         good, is_rare = [], range(1, self.sources.preferences()["rare_up_to"] + 1)
         for t in self.allowed():
             if not self.is_fresh(t["read_at"], now) or t["hash"] in decided or t["seeders"] not in is_rare or t["size"] > conf.max_per_torrent:
                 continue
-            history = self.store.history(t["hash"], now - WINDOW)
+            if t["hash"] in left and t["seeders"] >= int(left[t["hash"]]):
+                continue
+            history = self.store.history(t["hash"], max(now - WINDOW, ended.get(t["hash"], 0)))  # the readings before it left do not count
             low = [s["ts"] for s in history if s["seeders"] in is_rare]
             if provisional or (len(low) >= 3 and low[-1] - low[0] >= SPAN):
                 good.append({**t, "history": history})
@@ -333,7 +340,7 @@ class Brain:
             self.store.db.execute("DELETE FROM choices WHERE state='proposed'")
             for n, c in enumerate(plan, 1):
                 v = before.get(c["hash"], {})
-                self.store.db.execute("INSERT INTO choices(hash,state,position,reason,proposed_at,notified) "
+                self.store.db.execute("INSERT OR REPLACE INTO choices(hash,state,position,reason,proposed_at,notified) "
                                       "VALUES(?,'proposed',?,?,?,?)",
                                       (c["hash"], n, phrase(c, c["history"], n) if "history" in c else c["reason"],
                                        v.get("proposed_at", now), v.get("notified", 0)))
@@ -486,12 +493,14 @@ class Brain:
                 except (EngineError, OSError) as e:
                     log.warning("not removed: %s", e)
                     return "The download service is not responding, nothing was deleted"
-                self.store.write("UPDATE choices SET state='released', ended=?, asks_release=0, paused=0 WHERE hash=?", now, hash_)
+                self.store.write("UPDATE choices SET state='released', ended=?, asks_release=0, release_ok=0, paused=0 WHERE hash=?", now, hash_)
+                self.store.write("DELETE FROM notes WHERE key=?", "left:" + hash_)  # the user's own decision: it does not come back by itself
                 was_link = self.store.write("DELETE FROM notes WHERE key=?", "link:" + hash_)
                 self.propose(now)
                 return "No longer shared, your files are untouched" if was_link else "Removed, the files are deleted"
             if action == "reconsider":
                 ok = self.store.write("DELETE FROM choices WHERE hash=? AND state IN ('released','given_up')", hash_)
+                self.store.write("DELETE FROM notes WHERE key=?", "left:" + hash_)
                 self._not_taken([hash_])
                 self.propose(now)
                 return "Put back among the candidates" if ok else NOT_FOUND
@@ -892,6 +901,9 @@ class Brain:
             others = self.confirmed_copies(s, now)
             if others is None or others < 3:  # this would be one of the last 3 complete copies
                 return False
+        remaining = self.other_keepers(s, now)
+        if remaining is None:  # the last known number
+            remaining = max(0, self.store.last_seeders(s["hash"]) - (1 if s["completed"] else 0))
         try:
             self.engine.remove(s["hash"])
         except (EngineError, OSError) as e:
@@ -899,6 +911,9 @@ class Brain:
             return False
         self.store.write("UPDATE choices SET state=?, ended=?, asks_release=0 WHERE hash=?", state, now, s["hash"])
         self.store.write("DELETE FROM notes WHERE key=?", "link:" + s["hash"])
+        if state == "released":
+            self.store.set_note("left:" + s["hash"], remaining)
+            self._not_taken([s["hash"]])  # recognizable people: only the user can choose it again
         return True
 
     def lacks_backup(self, now):

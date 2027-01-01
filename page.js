@@ -562,7 +562,7 @@ function drawBelow() {
   $('#letn').textContent = S.provisional ? T`${S.readings} of ${5}` : S.readings;
   const left = nextMove()?.left;
   const groups = [[T`Waiting for space`, T`The next rare archive, too big for now`, left ? [left] : []], [T`No complete copies`, T`They cannot be downloaded`, S.without_seeders], [T`Recognizable people`, T`Faces and videos of real people: never proposed, you can choose them`, S.people], [T`Too big`, T`A single copy, but over the limit you chose`, S.too_large],
-    [T`Released`, T`Safe by now`, S.released], [T`Given up`, T`Download stuck for ${pl(S.preferences.max_stall_days, 'day', 'days')} or bigger than expected`, S.given_up]];
+    [T`Released`, T`Proposed again if they become rare, except those you removed`, S.released], [T`Given up`, T`Download stuck for ${pl(S.preferences.max_stall_days, 'day', 'days')} or bigger than expected`, S.given_up]];
   setText($('#lists'), groups.filter(g => g[2].length).map(([name, below, l]) => `<details class="group"${l === S.people && st.notice ? ' open' : ''}><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="val">${l.length}</span>${ARROW}</summary><ul>${l.map(t => l === S.people ? peopleRow(t) : `<li><a href="${esc(t.page)}" target="_blank" rel="noreferrer">${esc(t.name)}</a><span>${G(t.size)}${l === S.released || l === S.given_up ? makeButton('reconsider', t, T`Put back`, 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
     + (S.uploaded_total ? `<div class="field"><div><h2>${T`Uploaded`}</h2><p class="m">${T`Data given to others so far`}</p></div><span class="val">${G(S.uploaded_total)}</span></div>` : ''));
 }

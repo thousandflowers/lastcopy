@@ -177,7 +177,7 @@ It downloads the latest version, installs it and checks that it works. If it doe
 2. **Chooses.** A torrent is rare if it has 1 to 3 complete copies. It must stay rare for at least 3 checks over about 24 hours, so a brief dip is not enough.
 3. **Proposes.** It shows the proposals that fit in the space you gave it and waits for your OK. With **Run on its own** it decides by itself.
 4. **Cares.** It downloads and shares. Every 30 days it reads the files again, to check that they are intact.
-5. **Lets go.** After at least 14 days in care, and 7 days in a row with 5 other complete copies, it proposes removing the archive.
+5. **Lets go.** After at least 14 days in care, and 7 days in a row with 5 other complete copies, it proposes removing the archive. If it becomes rare again, it is proposed again by the rules of step 2. If you removed it yourself, it stays out.
 
 These are the starting values. You can change them from the page.
 

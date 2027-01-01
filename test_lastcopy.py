@@ -464,6 +464,112 @@ class SwingingSeeders(Base):
         self.assertFalse(self.brain._release(s, now + 6 * HOUR + 300, "released"))
 
 
+class BackWhenRareAgain(Base):
+    """Let go because it was safe: if it becomes rare again it is a candidate like the others. Removed by the user: it stays out."""
+    def read(self, now, *seeders, **other):
+        for s in seeders:
+            now += 6 * HOUR
+            self.brain.reading_done(now, [up("a", s, **other)], [])
+            self.brain.tick(now + 300)
+        return now
+
+    def let_go(self, automatic=True, seeders=6, **preferences):
+        """Kept until it can go, then let go. Returns when."""
+        self.brain.defaults = replace(CONF, automatic=automatic)
+        self.brain.store.set_note("preferences", json.dumps({**json.loads(self.brain.store.note("preferences") or "{}"), **preferences}))
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.tick(now)
+        self.m.inside["a"]["missing"] = 0
+        now = self.read(now, *[seeders] * 60)
+        if not automatic:
+            self.brain.command("release", "a", now)
+        self.assertEqual((self.m.removed, self.chosen("released")), (["a"], ["a"]))
+        self.brain.defaults = CONF
+        return now
+
+    def test_it_is_proposed_again_by_the_normal_rules(self):
+        for automatic in (True, False):  # also if the user had said yes to letting it go
+            with self.subTest(automatic=automatic):
+                self.m = FakeEngine()
+                self.brain = self.new(self.m)
+                now = self.read(self.let_go(automatic), 5, 4, 3, 3, 3, 3)
+                self.assertEqual((self.chosen(), self.chosen("released")), ([], ["a"]))  # not rare for a day yet
+                now = self.read(now, 3)
+                self.assertEqual((self.chosen(), self.chosen("released")), (["a"], []))
+                self.brain.command("approve", "a", now)
+                self.brain.tick(now)
+                self.assertEqual(self.chosen("kept"), ["a"])
+
+    def test_a_brief_drop_or_no_copies_are_not_enough(self):
+        now = self.read(self.let_go(), 2, 5, 5, 5, 5, 5, 5, 2, 5)
+        self.assertEqual(self.chosen(), [])
+        self.read(now, *[0] * 8)
+        self.assertEqual(self.chosen(), [])
+
+    def test_removed_by_the_user_it_stays_out(self):
+        now = self.let_go()
+        now = self.read(now, *[2] * 6)
+        self.brain.command("approve", "a", now)
+        self.brain.tick(now)
+        self.brain.store.write("UPDATE choices SET release_ok=7")  # a yes still waiting for its turn
+        self.brain.command("remove", "a", now)
+        now = self.read(now, *[1] * 12)
+        self.assertEqual((self.chosen(), self.chosen("released")), ([], ["a"]))
+        self.brain.command("reconsider", "a", now)
+        self.assertEqual(self.chosen(), ["a"])
+
+    def test_refused_when_it_comes_back_it_stays_out(self):
+        now = self.read(self.let_go(), *[2] * 6)
+        self.brain.command("reject", "a", now)
+        self.read(now, *[1] * 12)
+        self.assertEqual((self.chosen(), self.chosen("rejected")), ([], ["a"]))
+
+    def test_it_does_not_come_and_go(self):
+        """With a sharing target it can go with three other copies, which is already rare: it comes back only with fewer than it left."""
+        now = self.let_go(seeders=4, seed="goal", goal=0)
+        now = self.read(now, *[3] * 12)
+        self.assertEqual((self.chosen(), self.chosen("released")), ([], ["a"]))
+        now = self.read(now, *[2] * 6)
+        self.assertEqual(self.chosen(), ["a"])
+        self.read(now, *[3] * 6)  # the copies go back to those there were when it left: no longer proposed
+        self.assertEqual(self.chosen(), [])
+
+    def test_once_back_it_stays_at_least_as_long_as_the_first_time(self):
+        now = self.read(self.let_go(), *[2] * 6)
+        self.brain.defaults = replace(CONF, automatic=True)
+        self.m.removed.clear()
+        self.brain.tick(now)
+        self.m.inside["a"]["missing"] = 0
+        self.read(now, *[6] * 55)
+        self.assertEqual((self.m.removed, self.chosen("kept")), ([], ["a"]))
+
+    def test_recognizable_people_are_not_proposed_when_rare_again(self):
+        face = {"name": "VGGFace2"}
+        now = self.readings(*[[up("a", 1, **face)]] * 5)
+        self.brain.command("told", "vggface2", now)
+        self.brain.command("take", "a", now)
+        self.brain.tick(now)
+        self.m.inside["a"]["missing"] = 0
+        self.brain.defaults = replace(CONF, automatic=True)
+        now = self.read(now, *[6] * 60, **face)
+        self.assertEqual(self.m.removed, ["a"])
+        now = self.read(now, *[1] * 12, **face)
+        self.assertEqual((self.chosen(), self.chosen("kept"), self.chosen("released")), ([], [], ["a"]))
+        self.brain.command("reconsider", "a", now)  # put back: it goes to its own list, for the user to choose
+        self.assertEqual((self.chosen(), [t["hash"] for t, _ in self.brain.people()]), ([], ["a"]))
+
+    def test_what_earlier_versions_let_go(self):
+        """They did not write whether it was the user: only a yes to letting it go is certain."""
+        for release_ok, back in ((7, ["a"]), (0, [])):
+            with self.subTest(release_ok=release_ok):
+                self.brain = self.new(self.m)
+                self.readings([up("a", 6)])
+                self.brain.store.write("INSERT INTO choices(hash,state,ended,release_ok) VALUES('a','released',?,?)", T0, release_ok)
+                self.read(T0, *[2] * 6)
+                self.assertEqual(self.chosen(), back)
+
+
 class GoneFromSciop(Base):
     def test_proposal_withdrawn(self):
         now = self.readings(*[[up("a", 1), up("b", 5)]] * 5)
