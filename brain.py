@@ -241,8 +241,8 @@ class Brain:
     def _in_sources(self):
         """t -> whether its source is on, or it was chosen by hand and the mode wants those."""
         approved, curated = self.conf.approved, self.sources.curated(self.defaults.blocked)  # only once: conf is recomputed at every use
-        return lambda t: (not sites.never(t["hash"], t["name"], t["label"], t["collection"], t["title"])
-                          and (t["collection"] in approved or (t["collection"] in curated and self.sources.is_curated(t["hash"]))))
+        return lambda t: ((t["collection"] in approved or (t["collection"] in curated and self.sources.is_curated(t["hash"])))
+                          and not sites.listed(t["hash"], t["name"], t["label"], t["collection"], t["title"])[0])
 
     def _noted(self, what):
         return {r["key"][len(what):]: r["value"] for r in self.store.rows("SELECT * FROM notes WHERE key LIKE ?", what + "%")}
@@ -250,7 +250,7 @@ class Brain:
     def _which_people(self):
         """t -> which dataset of people.json it is, None for the others. Some were recognized only by the files inside."""
         inside = self._noted("people:")
-        return lambda t: inside.get(t["hash"]) or sites.people(t["hash"], t["name"], t["label"], t["collection"], t["title"])
+        return lambda t: inside.get(t["hash"]) or sites.listed(t["hash"], t["name"], t["label"], t["collection"], t["title"])[1]
 
     def _chooser(self):
         """t -> whether it can be chosen. One with recognizable people only if the user took it."""
@@ -290,7 +290,7 @@ class Brain:
         e = self.store.one("SELECT MAX(ts)-MIN(ts) d FROM readings")["d"]
         return e is None or e < SPAN
 
-    def candidates(self, now, conf=None, provisional=False):
+    def candidates(self, now, conf=None, provisional=False, allowed=None):
         """provisional=True skips the 24 hours of history: it is only for the preview on the page."""
         conf = conf or self.conf
         decided = {s["hash"] for s in self.store.choices("approved", "kept", "rejected", "released", "given_up")}
@@ -300,8 +300,9 @@ class Brain:
         ended = {s["hash"]: s["ended"] for s in self.store.choices("released") if s["hash"] in left or s["release_ok"]}
         decided -= ended.keys()
         good, is_rare = [], range(1, self.sources.preferences()["rare_up_to"] + 1)
-        for t in self.allowed():
-            if not self.is_fresh(t["read_at"], now) or t["hash"] in decided or t["seeders"] not in is_rare or t["size"] > conf.max_per_torrent:
+        oldest = now - self.max_age()  # only once: the settings are read again at every use
+        for t in self.allowed() if allowed is None else allowed:
+            if t["read_at"] < oldest or t["hash"] in decided or t["seeders"] not in is_rare or t["size"] > conf.max_per_torrent:
                 continue
             if t["hash"] in left and t["seeders"] >= int(left[t["hash"]]):
                 continue
@@ -398,12 +399,12 @@ class Brain:
             self.propose(now)
             return done
 
-    def without_seeders(self):
-        return [t for t in self.allowed() if t["seeders"] == 0]
+    def without_seeders(self, allowed=None):
+        return [t for t in (self.allowed() if allowed is None else allowed) if t["seeders"] == 0]
 
-    def too_large(self):
+    def too_large(self, allowed=None):
         maximum = self.conf.max_per_torrent
-        return sorted((t for t in self.allowed()
+        return sorted((t for t in (self.allowed() if allowed is None else allowed)
                        if t["seeders"] == 1 and t["size"] > maximum),
                       key=lambda t: (-t["waiting"], t["size"]))
 

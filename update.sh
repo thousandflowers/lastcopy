@@ -16,7 +16,7 @@ works() {
   for _ in $(seq 30); do
     sleep 2
     if systemctl is-active -q lastcopy && { [ "$WAS_DOWNLOADING" = no ] || systemctl is-active -q lastcopy-download; } &&
-      python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=5)' "$PAGE/state.json" 2>/dev/null; then
+      python3 -c 'import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=20)' "$PAGE/state.json" 2>/dev/null; then
       good=$((good + 1))
       [ "$good" -lt 3 ] || return 0
     else

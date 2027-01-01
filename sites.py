@@ -3,6 +3,7 @@
 Each site has groups (a distribution, a chess variant...) that are turned on as sources on the page.
 Lists change little and are kept for a week; copies are asked for every time."""
 import base64
+import functools
 import hashlib
 import html
 import http.client
@@ -41,6 +42,12 @@ def never(*texts):
 def people(*texts):
     """Which of the datasets in people.json it is, by name, by the names of the files inside, or by hash. None for all the others."""
     return next((k for k, match in _MATCH.items() if any(match.search(t or "") for t in texts)), None)
+
+
+@functools.lru_cache(maxsize=20000)
+def listed(*texts):
+    """(never, people) of a torrent in the lists. Remembered: the page asks for thousands of them every few seconds."""
+    return never(*texts), people(*texts)
 
 
 def _open(url):
