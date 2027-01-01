@@ -44,9 +44,9 @@ Se vuoi scegliere ogni torrent a mano, basta un normale programma per torrent.
 
 I torrent con zero copie complete li mostra, ma non li prende: non c'è nessuno da cui scaricarli per intero.
 
-Non prende mai Common Voice, da nessuna fonte.
+Non prende mai, da nessuna fonte, Common Voice e MS-Celeb-1M, la cui licenza [vieta di darlo ad altri](https://arxiv.org/abs/2108.02922).
 
-I dataset ritirati da chi li aveva pubblicati non vengono mai proposti né scaricati da soli. Hanno un elenco a parte nella pagina. La prima volta che ne scegli uno, Lastcopy ti dice chi l'ha ritirato, quando, perché e dove è scritto. Poi decidi tu. In [quell'elenco](withdrawn.json) ci sono solo casi con una fonte pubblica: oggi MS-Celeb-1M, Duke MTMC e 80 Million Tiny Images.
+Alcuni dataset sono fatti di volti e video di persone riconoscibili. Quelli in [questo elenco](people.json) non vengono mai proposti né scaricati da soli: oggi VGGFace2, i volti dei detenuti dell'Illinois, Duke MTMC e 80 Million Tiny Images. Hanno un elenco a parte nella pagina. La prima volta che ne scegli uno, Lastcopy ti dice cosa c'è dentro, chi l'ha ritirato se qualcuno l'ha fatto, e dove è scritto. Poi decidi tu.
 
 Li riconosce tutti dal nome, dal codice del torrent (hash) o dai nomi dei file dentro. **Con i link magnet c'è un limite:** i file dentro non si vedono prima del download, quindi una copia con un altro nome e un altro codice può passare.
 

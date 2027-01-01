@@ -1,6 +1,6 @@
 /* Files you already have. Lastcopy looks in its own disks; for a disk of this computer the comparison happens here,
    in the browser: names and weights of the files are never sent. Only the archives you choose are. */
-let asking = null;  // the button pressed on a withdrawn dataset, while the reason is read
+let asking = null;  // the button pressed on a dataset with recognizable people, while the notice is read
 let M = null, here = null, sending = null, asked = 0;
 const JUNK = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|\._[^/]*)$|(^|\/)\.pad\/|_____padding_file_/i;
 const box = $('#mineBody'), picker = $('#mineFolder');
@@ -10,7 +10,7 @@ const mineButton = (what, value, text, cls = 'b') => `<button class="${cls}" dat
 const part = (done, size) => Math.min(99, Math.floor(100 * done / size));
 
 const mineActs = (f, acts) => asking?.id === f.id ? '' : acts;
-const mineNotice = f => asking?.id === f.id ? `<div class="field wide notice">${notice(f.withdrawn, f.id)}</div>` : '';
+const mineNotice = f => asking?.id === f.id ? `<div class="field wide notice">${notice(f.people, f.id)}</div>` : '';
 function jobText(j) {
   if (j.step === 'ok') return j.way === 'link' ? T`Checked and shared from your disk. Keep it connected.` : T`Copied and checked, file by file. If you want, you can delete the original.`;
   if (j.step === 'bad') return T`Not identical to the archive online, so it is not used. Your files are untouched.`;
@@ -126,9 +126,9 @@ $('#mine').addEventListener('click', e => {
   let d = e.target.closest('button')?.dataset;
   if (!d) return;
   const id = d.minelink ?? d.minecopy ?? d.minesend, f = id && [...M?.search?.found ?? [], ...here?.found ?? []].find(f => f.id === id);
-  if (f?.withdrawn && !f.withdrawn.told) { asking = { id, d: { ...d }, f }; drawMine(); return; }
+  if (f?.people && !f.people.told) { asking = { id, d: { ...d }, f }; drawMine(); return; }
   if ('unread' in d) { e.stopPropagation(); asking = null; drawMine(); return; }
-  if (d.read) { e.stopPropagation(); send({ action: 'told', id: asking.f.withdrawn.id }); asking.f.withdrawn.told = true; d = asking.d; asking = null; }
+  if (d.read) { e.stopPropagation(); send({ action: 'told', id: asking.f.people.id }); asking.f.people.told = true; d = asking.d; asking = null; }
   if (d.minelook) command('mine_look', { path: d.minelook }, () => {});
   else if (d.minestop) command('mine_stop', {}, () => {});
   else if (d.minelink) command('mine_use', { id: d.minelink, way: 'link' }, () => {});

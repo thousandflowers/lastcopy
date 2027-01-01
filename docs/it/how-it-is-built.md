@@ -21,7 +21,7 @@ Due servizi separati: `lastcopy` decide e mostra la pagina, `lastcopy-download` 
 | `sources.py`, `topics.py`, `topics.json` | Catalogo, preferenze e argomenti |
 | `lists.py`, `recommended.json` | Le liste che si rinnovano da sole una volta al giorno dal ramo `main`, e le fonti consigliate a tutti |
 | `curated.json` | Archivi scelti a mano perché difficili da rifare o da ottenere: dove sono, i loro argomenti e il perché |
-| `withdrawn.json` | I dataset ritirati da chi li aveva pubblicati: come riconoscerli, chi li ha ritirati, quando, perché e la fonte pubblica |
+| `people.json` | I dataset con persone riconoscibili: come riconoscerli, cosa c'è dentro, chi li ha ritirati se qualcuno l'ha fatto, e la fonte pubblica |
 | `citations.json`, `count_citations.py`, `checked.json` | Quante volte sono citati, il programma che li riconta prima di una versione e le pubblicazioni controllate a mano che deve tenere |
 | `store.py` | Storico e scelte, in SQLite |
 | `web.py`, `state.py` | Server della pagina e dati che mostra |

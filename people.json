@@ -1,0 +1,42 @@
+{
+"vggface2": {
+  "name": "VGGFace2",
+  "match": "vgg[\\W_]*face[\\W_]*2(?!\\d|\\.\\d)",
+  "hashes": ["535113b8395832f09121bc53ac85d7bc8ef6fa5b"],
+  "by": "Visual Geometry Group, University of Oxford", "when": "",
+  "why": ["Over 3 million photos of 9,131 people, downloaded from Google Images. An investigation raised ethical concerns about how the photos were collected and used. The study does not say when it was withdrawn.",
+          "Oltre 3 milioni di foto di 9.131 persone, scaricate da Google Immagini. Un'inchiesta ha sollevato dubbi etici su come le foto erano state raccolte e usate. Lo studio non dice quando è stato ritirato.",
+          "从谷歌图片下载的 9,131 人的 300 多万张照片。一项调查对照片的收集和使用方式提出了伦理质疑。该研究未说明撤回时间。",
+          "Более 3 миллионов фотографий 9131 человека, скачанных из Google Картинок. Расследование поставило этические вопросы о том, как снимки собирали и использовали. Когда именно его отозвали, в исследовании не сказано."],
+  "source": "https://arxiv.org/abs/2108.02922"},
+"illinois-doc": {
+  "name": "Illinois DOC labeled faces",
+  "match": "illinois[\\W_]*(?:doc|dep\\w*[\\W_]*of[\\W_]*corrections)[\\W_]*(?:labell?ed|face|mug|inmate|prisoner|photo|data[\\W_]*set)",
+  "hashes": ["4b9b7e449aa732842aea1a7d4e6413f4507aea99"],
+  "by": "", "when": "",
+  "why": ["Mugshots of prisoners, with names, dates of birth, height and weight: 68,149 entries from the Illinois Department of Corrections.",
+          "Foto segnaletiche di detenuti, con nome, data di nascita, altezza e peso: 68.149 schede del Dipartimento penitenziario dell'Illinois.",
+          "囚犯的存档照片，附有姓名、出生日期、身高和体重：共 68,149 条，来自伊利诺伊州惩教局。",
+          "Тюремные фотографии заключённых с именами, датами рождения, ростом и весом: 68 149 записей Департамента исправительных учреждений Иллинойса."],
+  "source": "https://academictorrents.com/details/4b9b7e449aa732842aea1a7d4e6413f4507aea99"},
+"duke-mtmc": {
+  "name": "Duke MTMC",
+  "match": "(?<![a-z])duke[\\W_]*(?:mtmc|multi[\\W_]*t(?:arget|rack))",
+  "hashes": ["00099d85f6d8e8134b47b301b64349f469303990"],
+  "by": "Duke University", "when": "2019",
+  "why": ["After a report and a newspaper investigation into how these videos of people on the campus were being used.",
+          "Dopo un rapporto e un'inchiesta giornalistica su come venivano usati questi video di persone nel campus.",
+          "因一份报告和一项新闻调查揭示了这些校园人员视频的使用方式。",
+          "После доклада и журналистского расследования о том, как использовались эти видеозаписи людей в кампусе."],
+  "source": "https://exposing.ai/duke_mtmc/"},
+"tiny-images": {
+  "name": "80 Million Tiny Images",
+  "match": "80[\\W_]*m(?:illion)?[\\W_]*tiny|^tiny[\\W_]*images(?![\\w/\\\\.])|(?<![a-z])tiny[\\W_]*images(?:[\\W_]*data[\\W_]*set|\\.(?:bin|zip))|tinygist80m",
+  "hashes": ["bb3e9011d5839145c63757bf3188cd782162b1b5", "325fc900c2c7bb7a0cfcfd45851a65c2f5b5391d", "03b779ffefa8efc30c2153f3330bb495bdc3e034"],
+  "by": "Antonio Torralba, Rob Fergus, Bill Freeman", "when": "2020",
+  "why": ["It had racist, sexist and offensive labels and pictures. They asked everyone to stop using it and to delete their copies.",
+          "Conteneva etichette e immagini razziste, sessiste e offensive. Hanno chiesto a tutti di non usarlo più e di cancellare le copie.",
+          "其中含有种族主义、性别歧视和冒犯性的标签与图片。作者请求所有人停止使用并删除副本。",
+          "В нём были расистские, сексистские и оскорбительные метки и изображения. Авторы попросили всех прекратить использование и удалить копии."],
+  "source": "https://venturebeat.com/ai/mit-takes-down-80-million-tiny-images-data-set-due-to-racist-and-offensive-content"}
+}
