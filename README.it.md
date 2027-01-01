@@ -44,6 +44,12 @@ Se vuoi scegliere ogni torrent a mano, basta un normale programma per torrent.
 
 I torrent con zero copie complete li mostra, ma non li prende: non c'è nessuno da cui scaricarli per intero.
 
+Non prende mai Common Voice, da nessuna fonte.
+
+Alcuni dataset sono fatti di volti e video di persone riconoscibili. Quelli in [questo elenco](people.json) non vengono mai proposti né scaricati da soli: oggi MS-Celeb-1M, VGGFace2, i volti dei detenuti dell'Illinois, Duke MTMC e 80 Million Tiny Images. Hanno un elenco a parte nella pagina. La prima volta che ne scegli uno, Lastcopy ti dice cosa c'è dentro, chi l'ha ritirato se qualcuno l'ha fatto, e dove è scritto. Poi decidi tu.
+
+Li riconosce tutti dal nome, dal codice del torrent (hash) o dai nomi dei file dentro. **Con i link magnet c'è un limite:** i file dentro non si vedono prima del download, quindi una copia con un altro nome e un altro codice può passare.
+
 Lascia fuori i torrent di SciOp fatti solo per BitTorrent v2, perché Transmission non li apre. Quelli sia v1 sia v2 funzionano.
 
 ## Installazione
@@ -172,7 +178,7 @@ Scarica l'ultima versione, la installa e controlla che funzioni. Se non parte, r
 2. **Sceglie.** Un torrent è raro se ha da 1 a 3 copie complete. Deve restare raro per almeno 3 letture su circa 24 ore: un calo di un momento non basta.
 3. **Propone.** Mostra le proposte che entrano nello spazio concesso e aspetta il tuo sì. Con **Fai da solo** decide lui.
 4. **Custodisce.** Scarica e condivide. Ogni 30 giorni rilegge i file, per controllare che siano intatti.
-5. **Lascia.** Dopo almeno 14 giorni di custodia, e 7 giorni di fila con altre 5 copie complete, propone di togliere l'archivio.
+5. **Lascia.** Dopo almeno 14 giorni di custodia, e 7 giorni di fila con altre 5 copie complete, propone di togliere l'archivio. Se torna raro, lo ripropone con le regole del punto 2. Se l'hai tolto tu, resta fuori.
 
 Questi numeri sono quelli di partenza e si cambiano dalla pagina.
 

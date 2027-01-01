@@ -230,8 +230,8 @@ class UserApps(FakeApp):
     def test_qbittorrent_never_stops_a_rare_archive_by_itself(self):
         m = self.app("qbittorrent")
         m.add({"hash": OURS}, paused=True)
-        self.assertEqual({k: self.fields[k] for k in ("ratioLimit", "seedingTimeLimit", "inactiveSeedingTimeLimit", "stopped")},
-                         {"ratioLimit": b"-1", "seedingTimeLimit": b"-1", "inactiveSeedingTimeLimit": b"-1", "stopped": b"true"})
+        self.assertEqual({k: self.fields[k] for k in ("ratioLimit", "seedingTimeLimit", "inactiveSeedingTimeLimit", "minSeedCountLimit", "stopped")},
+                         {"ratioLimit": b"-1", "seedingTimeLimit": b"-1", "inactiveSeedingTimeLimit": b"-1", "minSeedCountLimit": b"-1", "stopped": b"true"})
         self.assertEqual(self.fields["torrents"], FILE)
         self.assertRaisesRegex(EngineError, "not the chosen", m.add, {"hash": "a" * 40})
 

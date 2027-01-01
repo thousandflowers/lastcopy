@@ -3,6 +3,7 @@ import ast
 import fnmatch
 import hashlib
 import html.parser
+import contextlib
 import io
 import base64
 import http.client
@@ -463,6 +464,112 @@ class SwingingSeeders(Base):
         self.assertFalse(self.brain._release(s, now + 6 * HOUR + 300, "released"))
 
 
+class BackWhenRareAgain(Base):
+    """Let go because it was safe: if it becomes rare again it is a candidate like the others. Removed by the user: it stays out."""
+    def read(self, now, *seeders, **other):
+        for s in seeders:
+            now += 6 * HOUR
+            self.brain.reading_done(now, [up("a", s, **other)], [])
+            self.brain.tick(now + 300)
+        return now
+
+    def let_go(self, automatic=True, seeders=6, **preferences):
+        """Kept until it can go, then let go. Returns when."""
+        self.brain.defaults = replace(CONF, automatic=automatic)
+        self.brain.store.set_note("preferences", json.dumps({**json.loads(self.brain.store.note("preferences") or "{}"), **preferences}))
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.tick(now)
+        self.m.inside["a"]["missing"] = 0
+        now = self.read(now, *[seeders] * 60)
+        if not automatic:
+            self.brain.command("release", "a", now)
+        self.assertEqual((self.m.removed, self.chosen("released")), (["a"], ["a"]))
+        self.brain.defaults = CONF
+        return now
+
+    def test_it_is_proposed_again_by_the_normal_rules(self):
+        for automatic in (True, False):  # also if the user had said yes to letting it go
+            with self.subTest(automatic=automatic):
+                self.m = FakeEngine()
+                self.brain = self.new(self.m)
+                now = self.read(self.let_go(automatic), 5, 4, 3, 3, 3, 3)
+                self.assertEqual((self.chosen(), self.chosen("released")), ([], ["a"]))  # not rare for a day yet
+                now = self.read(now, 3)
+                self.assertEqual((self.chosen(), self.chosen("released")), (["a"], []))
+                self.brain.command("approve", "a", now)
+                self.brain.tick(now)
+                self.assertEqual(self.chosen("kept"), ["a"])
+
+    def test_a_brief_drop_or_no_copies_are_not_enough(self):
+        now = self.read(self.let_go(), 2, 5, 5, 5, 5, 5, 5, 2, 5)
+        self.assertEqual(self.chosen(), [])
+        self.read(now, *[0] * 8)
+        self.assertEqual(self.chosen(), [])
+
+    def test_removed_by_the_user_it_stays_out(self):
+        now = self.let_go()
+        now = self.read(now, *[2] * 6)
+        self.brain.command("approve", "a", now)
+        self.brain.tick(now)
+        self.brain.store.write("UPDATE choices SET release_ok=7")  # a yes still waiting for its turn
+        self.brain.command("remove", "a", now)
+        now = self.read(now, *[1] * 12)
+        self.assertEqual((self.chosen(), self.chosen("released")), ([], ["a"]))
+        self.brain.command("reconsider", "a", now)
+        self.assertEqual(self.chosen(), ["a"])
+
+    def test_refused_when_it_comes_back_it_stays_out(self):
+        now = self.read(self.let_go(), *[2] * 6)
+        self.brain.command("reject", "a", now)
+        self.read(now, *[1] * 12)
+        self.assertEqual((self.chosen(), self.chosen("rejected")), ([], ["a"]))
+
+    def test_it_does_not_come_and_go(self):
+        """With a sharing target it can go with three other copies, which is already rare: it comes back only with fewer than it left."""
+        now = self.let_go(seeders=4, seed="goal", goal=0)
+        now = self.read(now, *[3] * 12)
+        self.assertEqual((self.chosen(), self.chosen("released")), ([], ["a"]))
+        now = self.read(now, *[2] * 6)
+        self.assertEqual(self.chosen(), ["a"])
+        self.read(now, *[3] * 6)  # the copies go back to those there were when it left: no longer proposed
+        self.assertEqual(self.chosen(), [])
+
+    def test_once_back_it_stays_at_least_as_long_as_the_first_time(self):
+        now = self.read(self.let_go(), *[2] * 6)
+        self.brain.defaults = replace(CONF, automatic=True)
+        self.m.removed.clear()
+        self.brain.tick(now)
+        self.m.inside["a"]["missing"] = 0
+        self.read(now, *[6] * 55)
+        self.assertEqual((self.m.removed, self.chosen("kept")), ([], ["a"]))
+
+    def test_recognizable_people_are_not_proposed_when_rare_again(self):
+        face = {"name": "VGGFace2"}
+        now = self.readings(*[[up("a", 1, **face)]] * 5)
+        self.brain.command("told", "vggface2", now)
+        self.brain.command("take", "a", now)
+        self.brain.tick(now)
+        self.m.inside["a"]["missing"] = 0
+        self.brain.defaults = replace(CONF, automatic=True)
+        now = self.read(now, *[6] * 60, **face)
+        self.assertEqual(self.m.removed, ["a"])
+        now = self.read(now, *[1] * 12, **face)
+        self.assertEqual((self.chosen(), self.chosen("kept"), self.chosen("released")), ([], [], ["a"]))
+        self.brain.command("reconsider", "a", now)  # put back: it goes to its own list, for the user to choose
+        self.assertEqual((self.chosen(), [t["hash"] for t, _ in self.brain.people()]), ([], ["a"]))
+
+    def test_what_earlier_versions_let_go(self):
+        """They did not write whether it was the user: only a yes to letting it go is certain."""
+        for release_ok, back in ((7, ["a"]), (0, [])):
+            with self.subTest(release_ok=release_ok):
+                self.brain = self.new(self.m)
+                self.readings([up("a", 6)])
+                self.brain.store.write("INSERT INTO choices(hash,state,ended,release_ok) VALUES('a','released',?,?)", T0, release_ok)
+                self.read(T0, *[2] * 6)
+                self.assertEqual(self.chosen(), back)
+
+
 class GoneFromSciop(Base):
     def test_proposal_withdrawn(self):
         now = self.readings(*[[up("a", 1), up("b", 5)]] * 5)
@@ -528,6 +635,195 @@ class Rules(Base):
         self.brain.reading_done(now + 6 * HOUR, [up("secret", 1)], [])
         self.brain.tick(now + 6 * HOUR)
         self.assertEqual(self.alerts, ["Lastcopy: there is a choice to look at"])
+
+
+class CommonVoice(Base):
+    """Always left out: every version, from every site."""
+    NAMES = ("Mozilla Common Voice 17.0", "common_voice_11_0", "mozilla-foundation/common_voice_1_0", "CommonVoice-it", "COMMON-VOICE",
+             "cv-corpus-21.0-delta-2025-03-14-en.tar.gz", "en_cv-corpus-5.1-2020-06-22", "cv_corpus_v1")
+    OTHERS = ("Uncommon voices of the sea", "Common Crawl 2019", "voices.nmfs.noaa.gov", "Hindawi XML Corpus", "LibriVox", "cv-2020", "MS-Celeb-1M")
+
+    def test_the_names(self):
+        self.assertEqual([n for n in (*self.NAMES, *self.OTHERS) if sites.never(n)], list(self.NAMES))
+
+    def test_no_source_can_offer_it(self):
+        for collection in (COLL, "academic/speech", *(s.prefix + "x" for s in sites.SITES)):
+            with self.subTest(collection):
+                self.brain = self.new(self.m, replace(CONF, approved=frozenset({collection})))
+                bad = [up(f"bad{i}", 1, collection=collection, name=n) for i, n in enumerate(self.NAMES)]
+                labelled = up("label", 1, collection=collection, label="Common Voice 9")
+                self.readings(*[[*bad, labelled, up("big", 1, 900, collection=collection, name="cv-corpus-1"), up("good", 1, collection=collection)]] * 5)
+                self.assertEqual((self.chosen(), self.brain.too_large()), (["good"], []))
+
+    def test_a_collection_with_that_name(self):
+        self.brain = self.new(self.m, replace(CONF, approved=frozenset({"academic/common-voice"})))
+        self.readings(*[[up("a", 1, collection="academic/common-voice")]] * 5)
+        self.assertEqual(self.chosen(), [])
+
+    def test_what_was_proposed_or_approved_before_does_not_start(self):
+        now = self.readings(*[[up("a", 1), up("b", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.store.write("UPDATE torrent SET name='cv-corpus-7.0'")  # as if the version before had chosen them
+        self.brain.propose(now + 2 * DAY)  # the site is silent: old proposals would stay
+        self.brain.tick(now)
+        self.assertEqual((self.chosen(), self.chosen("kept"), self.m.inside), ([], [], {}))
+
+    def test_inside_an_archive_with_another_name(self):
+        plain = {b"length": 5, b"path": [b"a.txt"]}
+        for name, files in ((b"speech", [plain, {b"length": 5, b"path": [b"cv-corpus-6.1", b"it", b"clips.tar"]}]), (b"cv-corpus-6.1", [plain])):
+            with self.subTest(name):
+                self.m = FakeEngine()
+                self.brain = self.new(self.m)
+                self.m.fetch = lambda s: bencode({b"info": {b"files": files, b"name": name}})
+                now = self.readings(*[[up("a", 1)]] * 5)
+                self.brain.command("approve", "a", now)
+                with self.assertLogs("lastcopy", "WARNING"):
+                    self.brain.tick(now)
+                self.assertEqual((self.m.inside, self.chosen("rejected")), ({}, ["a"]))
+
+    def test_it_is_not_on_the_page_and_cannot_be_turned_on(self):
+        for slug, title in (("academic/common-voice", "Speech"), ("academic/speech", "Mozilla Common Voice"), ("academic/birds", "Birds")):
+            self.brain.store.write("INSERT INTO catalog(slug,title,description) VALUES(?,?,'')", slug, title)
+        self.assertEqual([f["id"] for f in self.brain.sources.listing(self.brain.conf)], ["academic/birds"])
+        for slug in ("academic/common-voice", "academic/speech"):
+            self.assertRaisesRegex(ConfigError, "always left out", self.brain.sources.enable, slug, True, frozenset())
+        self.brain.sources.enable("academic/speech", False, frozenset())  # turning it off is always possible
+
+
+class People(Base):
+    """Faces and videos of real people: never proposed nor downloaded by itself, but the user can choose them after reading the notice."""
+    H = "535113b8395832f09121bc53ac85d7bc8ef6fa5b"
+    CASES = {
+        "ms-celeb-1m": (["MS-Celeb-1M: {A} Dataset and Benchmark", "msceleb1m", "MS1M-ArcFace", "ms1mv2", "faces_emore", "MS-Celeb-1M/data/aligned.tsv", "faces_emore/train.rec"],
+                        ["Celebrity Together", "CelebV-HQ", "Ms. Celebration", "films celeb", "latency 10ms 1M"]),
+        "vggface2": (["Vggface2: A dataset for recognising faces", "VGG-Face2", "vgg_face_2", "VGGFace2-HQ", "data/vggface2_train.tar.gz"],
+                     ["VGG Face", "VGGFace 2.6M images", "vgg-face 2015", "VGG16"]),
+        "illinois-doc": (["Illinois DOC labeled faces dataset", "illinois_doc_dataset", "Illinois Dept. of Corrections mugshots", "illinois_doc_dataset/front.7z"],
+                         ["Illinois Department of Corrections annual reports", "University of Illinois documents", "Labeled Faces in the Wild"]),
+        "duke-mtmc": (["Duke MTMC Dataset", "DukeMTMC-reID", "Duke Multi-Target Multi-Camera", "duke_mtmc4reid", "DukeMTMC-reID.zip"],
+                      ["Duke University lectures", "MTMC overview", "Duke Breast Cancer MRI"]),
+        "tiny-images": (["80 Million Tiny Images", "Tiny Images Dataset", "tiny-images", "80M_tiny", "data/tiny_images.bin", "TinyImages.zip", "data/tinygist80million.bin"],
+                        ["Tiny ImageNet", "tiny-imagenet-200.zip", "CIFAR-10", "Learning Multiple Layers of Features from Tiny Images", "site/tiny_images/logo.png", "tiny_images/a.png"])}
+
+    def ready(self, **other):
+        return self.readings(*[[up(self.H, 1, **other), up("good", 1)]] * 5)
+
+    def listed(self, now):
+        return [t["id"] for t in state.build(self.brain, now)["people"]]
+
+    def test_every_case_has_a_public_source(self):
+        self.assertEqual(set(sites.PEOPLE), set(self.CASES))
+        for k, w in sites.PEOPLE.items():
+            with self.subTest(k):
+                self.assertRegex(w["source"], r"^https://[^\s\"<>]+$")
+                self.assertRegex(w["when"], r"^(\d{4})?$")
+                self.assertTrue(w["name"] and (w["by"] or not w["when"]))
+                self.assertEqual((len(w["why"]), all(w["why"])), (len(LANGUAGES), True))
+
+    def test_recognized_by_name_and_by_hash(self):
+        for k, (names, others) in self.CASES.items():
+            self.assertEqual({sites.people(x) for x in [*names, *sites.PEOPLE[k]["hashes"]]}, {k})
+            self.assertEqual({sites.people(x) for x in others}, {None})
+        self.assertFalse(any(sites.never(x) for names, _ in self.CASES.values() for x in names))
+
+    def test_never_proposed_from_any_source(self):
+        for collection in (COLL, "academic/faces", *(s.prefix + "x" for s in sites.SITES)):
+            with self.subTest(collection):
+                self.brain = self.new(self.m, replace(CONF, approved=frozenset({collection}), automatic=True))
+                now = self.readings(*[[up(self.H, 1, collection=collection), up("b", 1, collection=collection, name="Duke MTMC"), up("good", 1, collection=collection)]] * 5)
+                self.assertEqual(self.chosen(), ["good"])
+                self.brain.tick(now)
+                self.assertEqual((list(self.m.inside), sorted(self.listed(now))), (["good"], [self.H, "b"]))
+                self.m.inside.clear()
+
+    def test_the_notice_comes_first_and_only_once(self):
+        now = self.readings(*[[up(self.H, 1), up("again", 9, name="vgg_face2"), up("duke", 1, name="Duke MTMC")]] * 5)
+        self.assertIn("read", self.brain.command("take", self.H, now))
+        self.assertEqual(self.chosen("approved"), [])
+        self.assertEqual(self.brain.command("told", "vggface2", now), "Saved")
+        for h in (self.H, "again"):  # the same dataset: it is not said twice
+            self.assertEqual(self.brain.command("take", h, now), "Approved")
+        self.assertIn("read", self.brain.command("take", "duke", now))
+        self.brain.tick(now)
+        self.assertEqual(sorted(self.chosen("kept")), sorted([self.H, "again"]))
+        self.assertEqual(self.listed(now), ["duke"])
+        self.assertEqual(self.brain.command("told", "never-heard", now), "choice not found or already changed")
+
+    def test_choosing_respects_space_and_copies(self):
+        now = self.readings(*[[up(self.H, 1, 81), up("b", 0, name="vgg_face2")]] * 5)
+        self.brain.command("told", "vggface2", now)
+        self.assertIn("does not fit", self.brain.command("take", self.H, now))
+        self.assertEqual(self.brain.command("take", "b", now), "choice not found or already changed")
+        self.assertEqual(self.brain.command("take", "unknown", now), "choice not found or already changed")
+        self.assertEqual(self.chosen("approved"), [])
+
+    def test_who_changes_their_mind_is_not_offered_it_again(self):
+        now = self.ready()
+        self.brain.command("told", "vggface2", now)
+        self.brain.command("take", self.H, now)
+        self.brain.command("undo", self.H, now)
+        self.assertEqual((self.chosen(), self.chosen("approved"), self.listed(now)), (["good"], [], [self.H]))
+        self.brain.command("take", self.H, now)
+        self.brain.tick(now)
+        self.brain.command("remove", self.H, now)
+        self.brain.command("reconsider", self.H, now)
+        self.assertEqual((self.chosen(), self.listed(now)), (["good"], [self.H]))
+
+    def test_what_the_version_before_had_chosen_does_not_start(self):
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.store.write("UPDATE torrent SET name='VGGFace2'")
+        self.brain.propose(now)
+        self.brain.tick(now)
+        self.assertEqual((self.m.inside, self.chosen("approved"), self.listed(now)), ({}, [], ["a"]))
+
+    def test_found_inside_an_archive_with_another_name(self):
+        files = [{b"length": 5, b"path": [b"data", b"vggface2_train.tar.gz"]}]
+        self.m.fetch = lambda s: bencode({b"info": {b"files": files, b"name": b"pictures"}})
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        with self.assertLogs("lastcopy", "WARNING"):
+            self.brain.tick(now)
+        self.brain.propose(now)
+        self.assertEqual((self.m.inside, self.chosen(), self.chosen("approved"), self.listed(now)), ({}, [], [], ["a"]))
+        self.brain.command("told", "vggface2", now)
+        self.brain.command("take", "a", now)
+        self.brain.tick(now)
+        self.assertEqual(self.chosen("kept"), ["a"])
+
+    def test_sharing_your_own_copy_asks_first_too(self):
+        now = self.ready()
+        m = mine.Mine(self.brain, tempfile.mkdtemp())
+        self.assertEqual({t["id"]: (t["people"] or {}).get("id") for t in m.rare()}, {self.H: "vggface2", "good": None})
+        self.assertRaisesRegex(mine.MineError, "read the notice", m.start_upload, self.H)
+        self.brain.command("told", "vggface2", now)
+        m.start_upload(self.H)
+        self.assertIn(self.H, m.jobs())
+
+    def test_every_copy_on_academic_torrents_is_covered(self):
+        """The codes alone are enough, whatever the name: three torrents hold Tiny Images."""
+        for k, hashes in {"tiny-images": ["bb3e9011d5839145c63757bf3188cd782162b1b5", "325fc900c2c7bb7a0cfcfd45851a65c2f5b5391d", "03b779ffefa8efc30c2153f3330bb495bdc3e034"],
+                          "ms-celeb-1m": ["9e67eb7cc23c9417f39778a8e06cca5e26196a97"], "vggface2": [self.H], "duke-mtmc": ["00099d85f6d8e8134b47b301b64349f469303990"], "illinois-doc": ["4b9b7e449aa732842aea1a7d4e6413f4507aea99"]}.items():
+            self.assertEqual(sites.PEOPLE[k]["hashes"], hashes)
+            now = self.readings(*[[up(h, 1, name="pictures") for h in hashes]] * 5)
+            self.assertEqual((self.chosen(), sorted(self.listed(now))), ([], sorted(hashes)))
+
+
+class Places(unittest.TestCase):
+    """Who already has everything, and the calls nobody answers, must not take the places of whoever wants to download."""
+    def test_the_old_starting_value_is_raised(self):
+        with open(f"{HERE}/lastcopy.conf", encoding="utf-8") as f:
+            text = f.read()
+        for written, used in ((100, 400), (400, 400), (250, 250), (50, 50)):
+            with self.subTest(written), tempfile.NamedTemporaryFile("w", suffix=".conf") as f:
+                f.write(text.replace("max_peers = 400", f"max_peers = {written}"))
+                f.flush()
+                self.assertEqual(read_conf(f.name).max_peers, used)
+
+    def test_a_new_installation_starts_the_same_way(self):
+        with open(f"{HERE}/transmission.json", encoding="utf-8") as f:
+            s = json.load(f)
+        self.assertEqual((s["peer-limit-global"], s["pex-enabled"]), (read_conf(f"{HERE}/lastcopy.conf").max_peers, False))
 
 
 @unittest.skipUnless(shutil.which("fallocate"), "Linux only")
@@ -993,6 +1289,11 @@ class RealTransmission(unittest.TestCase):
         self.m = Transmission(d.name + "/x", "/c", lambda s: b"d4:infod6:lengthi5e4:name1:aee")
         self.hash = sites.fingerprint(self.m.fetch(None))[0]
 
+    def test_those_who_have_everything_are_not_called(self):
+        self.m.limits(500, 400)
+        what, sent = self.asked[-1]
+        self.assertEqual((what, sent["pex-enabled"], sent["peer-limit-global"]), ("session-set", False, 400))
+
     def test_files_without_the_folder_of_the_torrent(self):
         self.torrent.append({"files": [{"name": "n/a/x.pdf", "length": 5, "bytesCompleted": 5}, {"name": "alone.iso", "length": 9}]})
         self.assertEqual(self.m.files("a"), [("a/x.pdf", 5), ("alone.iso", 9)])
@@ -1297,6 +1598,25 @@ class SourcesAndModes(Base):
                     ("2" * 40, "No code", "nothing"), (luna, "LUNA16-subset1", "")]
         times = {"10.1000/abc.1": 7, "10.48550/arxiv.1234.56789": 9, "10.1000/a": 50, "10.1016/j.media.2017.06.015": 3}
         self.assertEqual(count_citations.match(datasets, times), {h: [9, "10.48550/arxiv.1234.56789"], luna: [3, "10.1016/j.media.2017.06.015"]})
+
+    def test_publications_checked_by_hand_survive_a_new_count(self):
+        """count_citations.py writes citations.json again from nothing, and the pages of these torrents do not name a code."""
+        with open(f"{HERE}/checked.json", encoding="utf-8") as f:
+            checked = {h: c["paper"] for h, c in json.load(f).items()}
+        with open(f"{HERE}/citations.json", encoding="utf-8") as f:
+            self.assertLessEqual(checked.items(), {h: doi for h, (_, doi) in json.load(f).items()}.items())
+        item = "<item><title>Data</title><description/><category>Dataset</category><infohash>%s</infohash></item>"
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            with open(f"{d}/database.xml", "w", encoding="utf-8") as f:
+                f.write(f"<channel>{''.join(item % h for h in checked)}</channel>")
+            os.chdir(d)
+            self.addCleanup(os.chdir, old)
+            with unittest.mock.patch("count_citations.ask", lambda dois: dict.fromkeys(dois, 7)), unittest.mock.patch("count_citations.PAUSE", 0), contextlib.redirect_stdout(io.StringIO()):
+                count_citations.main("database.xml")
+            with open("citations.json", encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {h: [7, doi] for h, doi in checked.items()})
+            os.chdir(old)
 
     def test_efficient_weighs_the_space(self):
         self.change("preferences", priority="efficient")

@@ -215,7 +215,8 @@ class QBittorrent(App):
             return
         # -1 = no limit: with the user's own ones it could stop, or even delete, an archive that is still rare.
         fields = {"savepath": f"{self.folder}/{h}", "stopped": str(paused).lower(), "useDownloadPath": "false", "autoTMM": "false",
-                  "contentLayout": "Original", "ratioLimit": "-1", "seedingTimeLimit": "-1", "inactiveSeedingTimeLimit": "-1"}
+                  "contentLayout": "Original", "ratioLimit": "-1", "seedingTimeLimit": "-1", "inactiveSeedingTimeLimit": "-1",
+                  "minSeedCountLimit": "-1"}  # from 5.4: the versions before ignore the names they do not know
         if isinstance(data, str):
             fields["urls"] = data
         self._open_folder(h)

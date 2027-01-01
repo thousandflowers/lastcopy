@@ -211,9 +211,15 @@ class Sources:
     def enable(self, slug, enabled, blocked):
         if not self.exists(slug):
             raise ConfigError("unknown source")
+        if enabled and sites.never(slug, self._title(slug)):
+            raise ConfigError("this dataset is always left out")
         if enabled and slug in blocked:
             raise ConfigError("this source is forbidden in lastcopy.conf")
         self._change(slug, "enabled", int(enabled))
+
+    def _title(self, slug):
+        r = self.store.one("SELECT title FROM catalog WHERE slug=? UNION ALL SELECT title FROM collections WHERE slug=?", slug, slug)
+        return r["title"] if r else ""
 
     def set_priority(self, slug, priority):
         if not self.exists(slug) or priority not in ("", *PRIORITIES):
@@ -336,4 +342,4 @@ class Sources:
                  "site": self._site(f["slug"]), "torrent": f["torrent"],
                  "rare": f["rare"], "rare_gb": None if f["rare_size"] is None else round(f["rare_size"] / GB, 1),
                  "enabled": f["slug"] in conf.approved, "blocked": f["slug"] in conf.blocked,
-                 "priority": by_source.get(f["slug"], "")} for f in rows]
+                 "priority": by_source.get(f["slug"], "")} for f in rows if not sites.never(f["slug"], f["title"])]

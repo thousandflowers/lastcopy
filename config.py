@@ -5,7 +5,7 @@ import os
 import re
 from dataclasses import dataclass
 
-VERSION = "0.9.1"  # the same as the tag and CHANGELOG.md
+VERSION = "0.9.2"  # the same as the tag and CHANGELOG.md
 GB = 10**9
 MIN_FREE_GB = 10  # GB: below this, the disk risks filling up
 
@@ -115,6 +115,8 @@ def read_conf(path):
         numbers = {k: c["space"].getfloat(k) for k in ("max_total", "max_per_torrent", "min_free")}
         schedule = {k: c["schedule"].getint(k) for k in
                     ("upload_day", "upload_night", "night_from", "night_to", "max_peers")}
+        if schedule["max_peers"] == 100:  # the starting value before 0.9.2, still written in the older files: it was too low
+            schedule["max_peers"] = 400
         for k, v in {**numbers, **schedule}.items():
             if v is None or not 0 <= v < 1e6:
                 raise ValueError(f"{k} is missing or not valid")

@@ -121,5 +121,6 @@ def build(brain, now, locked=False):
             "given_up": simple("given_up"),
             "rejected": simple("rejected"),
             "without_seeders": [_entry(t) for t in brain.without_seeders()],
+            "people": [_entry(t, people=brain.notice(which)) for t, which in brain.people()],
             "too_large": [_entry(t) for t in brain.too_large()],
         }

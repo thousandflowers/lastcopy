@@ -9,7 +9,7 @@ const G = b => b < GB / 10 ? inUnits(b / 1e6, 'MB') : inUnits(b / GB, 'GB'), who
 const sum = (v, f = t => t.size) => v.reduce((s, t) => s + f(t), 0);
 
 let S = null;                                   // the last state sent by the server
-const st = { tot: 0, free: 0, max: 0, saved: [0, 0, 0], sel: null, conf: null, hov: null, fromBar: false, rejectedList: false, hints: {}, wave: false, step: 0 };
+const st = { tot: 0, free: 0, max: 0, saved: [0, 0, 0], sel: null, conf: null, notice: null, hov: null, fromBar: false, rejectedList: false, hints: {}, wave: false, step: 0 };
 let live = false, dragging = false, toast = null, timer;
 
 /* ---------- sums ---------- */
@@ -538,6 +538,9 @@ function drawList(v) {
     setText($('#rejectedList'), rf.length ? `<button class="bq" data-rejected aria-expanded="${st.rejectedList}">${pl(rf.length, 'rejected', 'rejected')}</button>${st.rejectedList ? `<ul>${rf.map(t => `<li>${esc(t.name)}${makeButton('restore', t, T`Put back among the choices`, 'bq')}</li>`).join('')}</ul>` : ''}` : '');
   });
 }
+/* A dataset with recognizable people. What is inside, who withdrew it if somebody did, and where it is written: said once for each, then it is the user's choice. */
+const notice = (w, id) => `<p class="m">${!w.by ? '' : w.when ? T`Withdrawn by ${esc(w.by)} in ${w.when}.` : T`Withdrawn by ${esc(w.by)}.`} ${esc(w.why[Math.max(0, COLUMN + 1)])} <a href="${esc(w.source)}" target="_blank" rel="noreferrer">${T`Read the source`}</a></p><span class="mineActs"><button class="bq" data-unread>${T`Cancel`}</button><button class="b" data-read="${esc(id)}">${T`Choose it anyway`}</button></span>`;
+const peopleRow = t => `<li><a href="${esc(t.page)}" target="_blank" rel="noreferrer">${esc(t.name)}</a><span>${G(t.size)}${!t.seeders ? '' : st.notice === t.id ? '' : makeButton('take', t, T`Choose`, 'bq')}</span></li>${st.notice === t.id ? `<li class="notice">${notice(t.people, t.id)}</li>` : ''}`;
 function drawBelow() {
   const excluded = S.candidates.filter(t => t.seeders === 1 && t.size > maximum() * GB).length;
   const explain = { tot: T`The most it can use`, free: T`Below this, downloads stop`,
@@ -558,9 +561,9 @@ function drawBelow() {
   $('#let').textContent = S.next_reading ? T`One every ${S.preferences.reading_hours} hours, the next after ${clock(S.next_reading)}` : T`One every ${S.preferences.reading_hours} hours`;
   $('#letn').textContent = S.provisional ? T`${S.readings} of ${5}` : S.readings;
   const left = nextMove()?.left;
-  const groups = [[T`Waiting for space`, T`The next rare archive, too big for now`, left ? [left] : []], [T`No complete copies`, T`They cannot be downloaded`, S.without_seeders], [T`Too big`, T`A single copy, but over the limit you chose`, S.too_large],
-    [T`Released`, T`Safe by now`, S.released], [T`Given up`, T`Download stuck for ${pl(S.preferences.max_stall_days, 'day', 'days')} or bigger than expected`, S.given_up]];
-  setText($('#lists'), groups.filter(g => g[2].length).map(([name, below, l]) => `<details class="group"><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="val">${l.length}</span>${ARROW}</summary><ul>${l.map(t => `<li><a href="${esc(t.page)}" target="_blank" rel="noreferrer">${esc(t.name)}</a><span>${G(t.size)}${l === S.released || l === S.given_up ? makeButton('reconsider', t, T`Put back`, 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
+  const groups = [[T`Waiting for space`, T`The next rare archive, too big for now`, left ? [left] : []], [T`No complete copies`, T`They cannot be downloaded`, S.without_seeders], [T`Recognizable people`, T`Faces and videos of real people: never proposed, you can choose them`, S.people], [T`Too big`, T`A single copy, but over the limit you chose`, S.too_large],
+    [T`Released`, T`Proposed again if they become rare, except those you removed`, S.released], [T`Given up`, T`Download stuck for ${pl(S.preferences.max_stall_days, 'day', 'days')} or bigger than expected`, S.given_up]];
+  setText($('#lists'), groups.filter(g => g[2].length).map(([name, below, l]) => `<details class="group"${l === S.people && st.notice ? ' open' : ''}><summary class="field"><div><h2>${name}</h2><p class="m">${below}</p></div><span class="val">${l.length}</span>${ARROW}</summary><ul>${l.map(t => l === S.people ? peopleRow(t) : `<li><a href="${esc(t.page)}" target="_blank" rel="noreferrer">${esc(t.name)}</a><span>${G(t.size)}${l === S.released || l === S.given_up ? makeButton('reconsider', t, T`Put back`, 'bq') : ''}</span></li>`).join('')}</ul></details>`).join('')
     + (S.uploaded_total ? `<div class="field"><div><h2>${T`Uploaded`}</h2><p class="m">${T`Data given to others so far`}</p></div><span class="val">${G(S.uploaded_total)}</span></div>` : ''));
 }
 /* ---------- sources and modes ---------- */
@@ -920,7 +923,15 @@ D.addEventListener('click', e => {
     decide('reject', [d.no]);
   } else if (d.restore) { hush(); decide('undo', [d.restore]); if (!S.rejected.length) st.rejectedList = false; }
   else if (d.stop || d.start) { send({ action: d.stop ? 'stop' : 'start', id: d.stop || d.start }, say); return; }
-  else if (d.reconsider) { send({ action: 'reconsider', id: d.reconsider }, say); return; }
+  else if (d.take) {
+    if (S.people.find(t => t.id === d.take)?.people.told) { send({ action: 'take', id: d.take }, say); return; }
+    st.notice = d.take;
+  } else if ('unread' in d) st.notice = null;
+  else if (d.read) {
+    const t = S.people.find(t => t.id === d.read);
+    st.notice = null;
+    if (t) { send({ action: 'told', id: t.people.id }); send({ action: 'take', id: t.id }, say); }
+  } else if (d.reconsider) { send({ action: 'reconsider', id: d.reconsider }, say); return; }
   else if (d.conf) st.conf = d.conf;
   else if (d.noconf) st.conf = null;
   else if (d.gone) { st.conf = st.sel = null; send({ action: 'remove', id: d.gone }, say); }

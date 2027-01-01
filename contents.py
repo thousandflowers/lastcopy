@@ -85,6 +85,13 @@ def files(data):
         raise ValueError(f"unexpected .torrent file, {type(e).__name__}") from e
 
 
+def names(data):
+    """The name of the torrent and those of its files."""
+    found = [path for path, _ in files(data)]
+    info = dict(pairs(data, next(i for k, i in pairs(data, 0) if k == b"info")))
+    return [_text(data, info[b"name"])[0].decode("utf-8", "replace"), *found] if b"name" in info else found
+
+
 def summary(found):
     """What the page shows, None if there are no files."""
     kinds, n = Counter(), 0

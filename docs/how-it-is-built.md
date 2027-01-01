@@ -21,7 +21,8 @@ There are two separate services: `lastcopy` decides and shows the page, `lastcop
 | `sources.py`, `topics.py`, `topics.json` | Catalogue, preferences and topics |
 | `lists.py`, `recommended.json` | The lists that renew themselves once a day from the `main` branch, and the sources recommended to everyone |
 | `curated.json` | Archives chosen by hand because they are hard to make or to get again: where they are, their topics, and why |
-| `citations.json`, `count_citations.py` | Times cited, and the program that counts them again before a version |
+| `people.json` | Datasets with recognizable people: how to recognize them, what is inside, who withdrew them if somebody did, and the public source |
+| `citations.json`, `count_citations.py`, `checked.json` | Times cited, the program that counts them again before a version, and the publications checked by hand that it must keep |
 | `store.py` | History and choices, in SQLite |
 | `web.py`, `state.py` | The page's server and the data it shows |
 | `page.*`, `adopt.*` | The two pages |
