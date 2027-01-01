@@ -71,8 +71,7 @@ def build(brain, now, locked=False):
                                "missing", s["size"] if s["missing"] is None else s["missing"]),
                        speed=live.get(s["hash"], {}).get("speed", 0),
                        peer=live.get(s["hash"], {}).get("peer"),
-                       peer_history=[[r["ts"], r["peer"]] for r in
-                                     a.peers_by_hour(s["hash"], now - PEER_DAYS * DAY)],
+                       peer_history=a.peers_by_hour(s["hash"], now - PEER_DAYS * DAY),
                        network_history=[[int(r["ts"]), r["seeders"], r["waiting"]] for r in
                                         a.history(s["hash"], now - NETWORK_DAYS * DAY)],
                        stopped=bool(s["paused"]), verifying=bool(s["verifying"]),
@@ -83,7 +82,8 @@ def build(brain, now, locked=False):
                                   for s in a.choices(*states)]
         # All the possible ones, in the right order: the page fills the space with them while new values are tried.
         unlimited = replace(conf, max_per_torrent=float("inf"))
-        candidates = brain.candidates(now, unlimited, provisional=brain.short_history()) if brain.fresh_data(now) else []
+        allowed = brain.allowed()  # only once: it goes through every torrent of the lists
+        candidates = brain.candidates(now, unlimited, provisional=brain.short_history(), allowed=allowed) if brain.fresh_data(now) else []
         return {
             "updated": _iso(now),
             "locked": locked,
@@ -115,12 +115,12 @@ def build(brain, now, locked=False):
                         for v in simple("approved")],
             "candidates": [_entry(t) for t in candidates],
             "provisional": brain.short_history(),
-            "watched": len(brain.allowed()),
+            "watched": len(allowed),
             "suggested": simple("proposed"),
             "released": simple("released"),
             "given_up": simple("given_up"),
             "rejected": simple("rejected"),
-            "without_seeders": [_entry(t) for t in brain.without_seeders()],
+            "without_seeders": [_entry(t) for t in brain.without_seeders(allowed)],
             "people": [_entry(t, people=brain.notice(which)) for t, which in brain.people()],
-            "too_large": [_entry(t) for t in brain.too_large()],
+            "too_large": [_entry(t) for t in brain.too_large(allowed)],
         }

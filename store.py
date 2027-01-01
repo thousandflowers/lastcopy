@@ -32,6 +32,7 @@ class Store:
         # One at a time: a query that calls source() holds SQLite and waits for Python, while another
         # thread holds Python and waits for SQLite. Neither would ever finish.
         self.lock = threading.RLock()
+        self._peers = {}  # what peers_by_hour answered, until the next record_peers
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
@@ -109,12 +110,20 @@ class Store:
     def record_peers(self, ts, peer, keep_from):
         """How many people were connected to each torrent at this moment."""
         with self.lock, self.db:
+            self._peers.clear()
             self.db.executemany("INSERT OR REPLACE INTO connections VALUES(?,?,?)",
                                 [(h, int(ts), n) for h, n in peer.items()])
             self.db.execute("DELETE FROM connections WHERE ts<?", (keep_from,))
 
     def peers_by_hour(self, hash_, since):
-        """The highest number seen in each hour: whoever drops by briefly is not lost in an average."""
+        """[[hour, people]], the highest number seen in each hour: whoever drops by briefly is not lost in an average."""
+        hour = since // 3600
+        with self.lock:  # remembered: the page asks every few seconds, for every archive
+            if self._peers.get(hash_, (None,))[0] != hour:
+                self._peers[hash_] = hour, [[r["ts"], r["peer"]] for r in self._peers_by_hour(hash_, since)]
+            return self._peers[hash_][1]
+
+    def _peers_by_hour(self, hash_, since):
         return self.rows("SELECT ts/3600*3600 ts, MAX(peer) peer FROM connections WHERE hash=? AND ts>=? "
                          "GROUP BY ts/3600 ORDER BY ts/3600", hash_, since)
 

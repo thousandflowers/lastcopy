@@ -809,6 +809,17 @@ class People(Base):
             self.assertEqual((self.chosen(), sorted(self.listed(now))), ([], sorted(hashes)))
 
 
+class ManyArchives(Base):
+    def test_the_page_does_not_examine_every_name_again(self):
+        now = self.readings(*[[up(f"t{i}", 9, name=f"archive {i}") for i in range(300)]] * 5)
+        sites.listed.cache_clear()
+        state.build(self.brain, now)
+        examined = sites.listed.cache_info().misses
+        with unittest.mock.patch.object(self.brain, "allowed", wraps=self.brain.allowed) as allowed:
+            state.build(self.brain, now)
+        self.assertEqual((examined, sites.listed.cache_info().misses, allowed.call_count), (300, 300, 1))
+
+
 class Places(unittest.TestCase):
     """Who already has everything, and the calls nobody answers, must not take the places of whoever wants to download."""
     def test_the_old_starting_value_is_raised(self):

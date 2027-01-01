@@ -2,6 +2,11 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## 0.9.3
+
+- **The page is faster with many archives.** In 0.9.2 it took about twice as long to prepare, and on a Raspberry Pi 3 with hundreds of archives `lastcopy-update` gave up waiting and put the version before back. Now it takes less than in 0.9.1.
+- `lastcopy-update` waits for the page up to 20 seconds instead of 5.
+
 ## 0.9.2
 
 - **Whoever wants to download finds a place.** With many archives, all the connections were taken by people who already had everything and by calls nobody answered, so others were turned away. Lastcopy's own Transmission no longer calls those who already have everything (peer exchange, PEX, is off: people are still found through trackers and DHT), and the starting limit of connected people goes from 100 to 400. If `lastcopy.conf` still says 100, it counts as 400. To have fewer, choose the number on the page.
