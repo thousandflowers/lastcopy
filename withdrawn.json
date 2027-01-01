@@ -1,0 +1,32 @@
+{
+"ms-celeb-1m": {
+  "name": "MS-Celeb-1M",
+  "match": "(?<![a-z])ms[\\W_]*celeb(?![a-z])|(?<![a-z0-9])ms1m(?:v\\d)?(?![a-z0-9])|faces[\\W_]*emore",
+  "hashes": ["9e67eb7cc23c9417f39778a8e06cca5e26196a97"],
+  "by": "Microsoft", "when": "2019",
+  "why": ["After criticism on privacy: many people in the pictures did not know they were there. Microsoft said the site was meant for academic use.",
+          "Dopo critiche sulla privacy: molte persone nelle foto non sapevano di esserci. Microsoft ha detto che il sito era pensato per uso accademico.",
+          "因隐私方面的批评：照片中的许多人并不知道自己被收录。微软表示该网站原本用于学术用途。",
+          "После критики из-за приватности: многие люди на снимках не знали, что попали в набор. Microsoft сообщила, что сайт предназначался для научных целей."],
+  "source": "https://fortune.com/2019/06/07/microsoft-facial-recognition/"},
+"duke-mtmc": {
+  "name": "Duke MTMC",
+  "match": "(?<![a-z])duke[\\W_]*(?:mtmc|multi[\\W_]*t(?:arget|rack))",
+  "hashes": ["00099d85f6d8e8134b47b301b64349f469303990"],
+  "by": "Duke University", "when": "2019",
+  "why": ["After a report and a newspaper investigation into how these videos of people on the campus were being used.",
+          "Dopo un rapporto e un'inchiesta giornalistica su come venivano usati questi video di persone nel campus.",
+          "因一份报告和一项新闻调查揭示了这些校园人员视频的使用方式。",
+          "После доклада и журналистского расследования о том, как использовались эти видеозаписи людей в кампусе."],
+  "source": "https://exposing.ai/duke_mtmc/"},
+"tiny-images": {
+  "name": "80 Million Tiny Images",
+  "match": "80[\\W_]*m(?:illion)?[\\W_]*tiny|^tiny[\\W_]*images(?![\\w/\\\\.])|(?<![a-z])tiny[\\W_]*images(?:[\\W_]*data[\\W_]*set|\\.(?:bin|zip))|tinygist80m",
+  "hashes": ["bb3e9011d5839145c63757bf3188cd782162b1b5", "325fc900c2c7bb7a0cfcfd45851a65c2f5b5391d", "03b779ffefa8efc30c2153f3330bb495bdc3e034"],
+  "by": "Antonio Torralba, Rob Fergus, Bill Freeman", "when": "2020",
+  "why": ["It had racist, sexist and offensive labels and pictures. They asked everyone to stop using it and to delete their copies.",
+          "Conteneva etichette e immagini razziste, sessiste e offensive. Hanno chiesto a tutti di non usarlo più e di cancellare le copie.",
+          "其中含有种族主义、性别歧视和冒犯性的标签与图片。作者请求所有人停止使用并删除副本。",
+          "В нём были расистские, сексистские и оскорбительные метки и изображения. Авторы попросили всех прекратить использование и удалить копии."],
+  "source": "https://venturebeat.com/ai/mit-takes-down-80-million-tiny-images-data-set-due-to-racist-and-offensive-content"}
+}

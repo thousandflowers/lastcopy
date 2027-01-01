@@ -1,5 +1,6 @@
 /* Files you already have. Lastcopy looks in its own disks; for a disk of this computer the comparison happens here,
    in the browser: names and weights of the files are never sent. Only the archives you choose are. */
+let asking = null;  // the button pressed on a withdrawn dataset, while the reason is read
 let M = null, here = null, sending = null, asked = 0;
 const JUNK = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|\._[^/]*)$|(^|\/)\.pad\/|_____padding_file_/i;
 const box = $('#mineBody'), picker = $('#mineFolder');
@@ -8,6 +9,8 @@ const mineRow = (name, below, acts, cls = '') => `<div class="field ${cls}"><div
 const mineButton = (what, value, text, cls = 'b') => `<button class="${cls}" data-${what}="${esc(value)}">${text}</button>`;
 const part = (done, size) => Math.min(99, Math.floor(100 * done / size));
 
+const mineActs = (f, acts) => asking?.id === f.id ? '' : acts;
+const mineNotice = f => asking?.id === f.id ? `<div class="field wide notice">${notice(f.withdrawn, f.id)}</div>` : '';
 function jobText(j) {
   if (j.step === 'ok') return j.way === 'link' ? T`Checked and shared from your disk. Keep it connected.` : T`Copied and checked, file by file. If you want, you can delete the original.`;
   if (j.step === 'bad') return T`Not identical to the archive online, so it is not used. Your files are untouched.`;
@@ -33,12 +36,12 @@ function drawMine() {
   const disks = M.disks.map(d => mineRow(esc(d.path), busy && s.path === d.path ? T`Looking: ${pl(s.files, 'file', 'files')} so far` : G(d.size),
     busy ? (s.path === d.path ? mineButton('minestop', '1', T`Stop`, 'bq') : '') : mineButton('minelook', d.path, T`Search`)));
   const found = (s?.found ?? []).map(f => mineRow(esc(f.name), `${copiesText(f.seeders)} <span class="path">${esc(f.path)}</span>`,
-    `${sizeText(f.size)} ${mineButton('minelink', f.id, T`Use from here`)}${mineButton('minecopy', f.id, T`Copy to Lastcopy`)}`, 'wide'));
+    `${sizeText(f.size)} ${mineActs(f, mineButton('minelink', f.id, T`Use from here`) + mineButton('minecopy', f.id, T`Copy to Lastcopy`))}`, 'wide') + mineNotice(f));
   const nothing = s?.done && s.nothing ? `<p class="m">${T`Nothing rare in ${esc(s.path)}: ${pl(s.files, 'file', 'files')} compared.`}</p>` : '';
   const closed = s?.done && s.unreadable ? `<p class="m">${T`Folders or files Lastcopy has no permission to read: ${s.unreadable}`}</p>` : '';
   const mineHere = !here ? '' : here.wait ? `<p class="m">${T`Comparing ${pl(here.files, 'file', 'files')}`}</p>`
     : here.found.length ? here.found.filter(f => !M.jobs.some(j => j.id === f.id && j.step !== 'upload')).map(f => mineRow(esc(f.name), `${copiesText(f.seeders)} <span class="path">${esc(f.root)}</span>`,
-      `${sizeText(f.size)} ${sending ? '' : mineButton('minesend', f.id, T`Send to Lastcopy`)}`, 'wide')).join('')
+      `${sizeText(f.size)} ${sending ? '' : mineActs(f, mineButton('minesend', f.id, T`Send to Lastcopy`))}`, 'wide') + mineNotice(f)).join('')
     : `<p class="m">${here.problem ? T`Lastcopy is not responding` : T`Nothing rare in that folder: ${pl(here.files, 'file', 'files')} compared.`}</p>`;
   setText(box, jobs.join('') + found.join('') + (found.length ? `<p class="m">${T`Use from here: nothing is moved, the disk must stay connected. Copy: it takes space, then you can unplug the disk or delete the original.`}</p>` : '') + disks.join('') + nothing + closed);
   setText($('#mineHere'), mineHere);
@@ -120,8 +123,12 @@ addEventListener('beforeunload', e => { if (sending) e.preventDefault(); });
 $('#mineChoose').addEventListener('click', () => picker.click());
 picker.addEventListener('change', () => { if (picker.files.length) compare(picker.files); });
 $('#mine').addEventListener('click', e => {
-  const d = e.target.closest('button')?.dataset;
+  let d = e.target.closest('button')?.dataset;
   if (!d) return;
+  const id = d.minelink ?? d.minecopy ?? d.minesend, f = id && [...M?.search?.found ?? [], ...here?.found ?? []].find(f => f.id === id);
+  if (f?.withdrawn && !f.withdrawn.told) { asking = { id, d: { ...d }, f }; drawMine(); return; }
+  if ('unread' in d) { e.stopPropagation(); asking = null; drawMine(); return; }
+  if (d.read) { e.stopPropagation(); send({ action: 'told', id: asking.f.withdrawn.id }); asking.f.withdrawn.told = true; d = asking.d; asking = null; }
   if (d.minelook) command('mine_look', { path: d.minelook }, () => {});
   else if (d.minestop) command('mine_stop', {}, () => {});
   else if (d.minelink) command('mine_use', { id: d.minelink, way: 'link' }, () => {});

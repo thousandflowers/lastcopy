@@ -1,4 +1,12 @@
 {
+"Withdrawn": ["Ritirati", "已撤回", "Отозванные"],
+"Taken down by who published them: never proposed, you can choose them": ["Tolti da chi li aveva pubblicati: mai proposti, puoi sceglierli tu", "已被发布者撤下：不会推荐，但您可以自行选择", "Удалены теми, кто их опубликовал: не предлагаются, но вы можете выбрать сами"],
+"Withdrawn by {0} in {1}.": ["Ritirato da {0} nel {1}.", "由 {0} 于 {1} 年撤回。", "Отозван в {1} году: {0}."],
+"Read the source": ["Leggi la fonte", "阅读来源", "Читать источник"],
+"Choose it anyway": ["Scegli comunque", "仍然选择", "Всё равно выбрать"],
+"Chosen by you": ["Scelto da te", "由您选择", "Выбрано вами"],
+"It was withdrawn: read why first": ["È stato ritirato: prima leggi perché", "它已被撤回：请先阅读原因", "Он отозван: сначала прочтите почему"],
+"It does not fit in the space you chose": ["Non entra nello spazio che hai scelto", "超出您选择的空间", "Не помещается в выбранное место"],
 "Chosen by {0}": ["Scelto da {0}", "由 {0} 挑选", "Выбор: {0}"],
 "read the study": ["leggi lo studio", "阅读研究", "читать работу"],
 "Cited in other research: {0}": ["Citazioni in altre ricerche: {0}", "被其他研究引用次数：{0}", "Цитирований в других исследованиях: {0}"],

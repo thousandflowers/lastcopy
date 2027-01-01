@@ -585,47 +585,110 @@ class CommonVoice(Base):
 
 
 class Withdrawn(Base):
-    """Left out like Common Voice: by hash whatever the name, by name whatever the hash, and by the files inside."""
-    def left_out(self, hashes, names, inside, others):
-        self.assertEqual([n for n in (*names, *others) if sites.never(n)], list(names))
+    """Taken down by who published them: never proposed nor downloaded by itself, but the user can choose them after reading why."""
+    H = "9e67eb7cc23c9417f39778a8e06cca5e26196a97"
+    CASES = {
+        "ms-celeb-1m": (["MS-Celeb-1M: {A} Dataset and Benchmark", "msceleb1m", "MS1M-ArcFace", "ms1mv2", "faces_emore", "MS-Celeb-1M/data/aligned.tsv", "faces_emore/train.rec"],
+                        ["Celebrity Together", "CelebV-HQ", "Ms. Celebration", "films celeb", "latency 10ms 1M"]),
+        "duke-mtmc": (["Duke MTMC Dataset", "DukeMTMC-reID", "Duke Multi-Target Multi-Camera", "duke_mtmc4reid", "DukeMTMC-reID.zip"],
+                      ["Duke University lectures", "MTMC overview", "Duke Breast Cancer MRI"]),
+        "tiny-images": (["80 Million Tiny Images", "Tiny Images Dataset", "tiny-images", "80M_tiny", "data/tiny_images.bin", "TinyImages.zip", "data/tinygist80million.bin"],
+                        ["Tiny ImageNet", "tiny-imagenet-200.zip", "CIFAR-10", "Learning Multiple Layers of Features from Tiny Images", "site/tiny_images/logo.png", "tiny_images/a.png"])}
+
+    def ready(self, **other):
+        return self.readings(*[[up(self.H, 1, **other), up("good", 1)]] * 5)
+
+    def listed(self, now):
+        return [t["id"] for t in state.build(self.brain, now)["withdrawn"]]
+
+    def test_every_case_has_a_public_source(self):
+        self.assertEqual(set(sites.WITHDRAWN), set(self.CASES))
+        for k, w in sites.WITHDRAWN.items():
+            with self.subTest(k):
+                self.assertRegex(w["source"], r"^https://[^\s\"<>]+$")
+                self.assertRegex(w["when"], r"^\d{4}$")
+                self.assertTrue(w["by"] and w["name"])
+                self.assertEqual((len(w["why"]), all(w["why"])), (len(LANGUAGES), True))
+
+    def test_recognized_by_name_and_by_hash(self):
+        for k, (names, others) in self.CASES.items():
+            self.assertEqual({sites.withdrawn(x) for x in [*names, *sites.WITHDRAWN[k]["hashes"]]}, {k})
+            self.assertEqual({sites.withdrawn(x) for x in others}, {None})
+        self.assertFalse(any(sites.never(x) for names, _ in self.CASES.values() for x in names))
+
+    def test_never_proposed_from_any_source(self):
         for collection in (COLL, "academic/faces", *(s.prefix + "x" for s in sites.SITES)):
             with self.subTest(collection):
-                self.brain = self.new(self.m, replace(CONF, approved=frozenset({collection})))
-                bad = [up(h, 1, collection=collection, name="pictures") for h in hashes] + [up(f"bad{i}", 1, collection=collection, name=n) for i, n in enumerate(names)]
-                self.readings(*[[*bad, up("good", 1, collection=collection)]] * 5)
+                self.brain = self.new(self.m, replace(CONF, approved=frozenset({collection}), automatic=True))
+                now = self.readings(*[[up(self.H, 1, collection=collection), up("b", 1, collection=collection, name="Duke MTMC"), up("good", 1, collection=collection)]] * 5)
                 self.assertEqual(self.chosen(), ["good"])
-        for path in inside:
-            with self.subTest(path):
-                self.m = FakeEngine()
-                self.brain = self.new(self.m)
-                files = [{b"length": 5, b"path": [p.encode() for p in path.split("/")]}]
-                self.m.fetch = lambda s: bencode({b"info": {b"files": files, b"name": b"pictures"}})
-                now = self.readings(*[[up("a", 1)]] * 5)
-                self.brain.command("approve", "a", now)
-                with self.assertLogs("lastcopy", "WARNING"):
-                    self.brain.tick(now)
-                self.assertEqual((self.m.inside, self.chosen("rejected")), ({}, ["a"]))
+                self.brain.tick(now)
+                self.assertEqual((list(self.m.inside), sorted(self.listed(now))), (["good"], [self.H, "b"]))
+                self.m.inside.clear()
 
-    def test_ms_celeb_1m(self):
-        self.left_out(["9e67eb7cc23c9417f39778a8e06cca5e26196a97"], ["MS-Celeb-1M: {A} Dataset and Benchmark", "msceleb1m", "MS1M-ArcFace", "ms1mv2", "faces_emore"],
-                      ["MS-Celeb-1M/data/aligned.tsv", "faces_emore/train.rec"], ["Celebrity Together", "CelebV-HQ", "Ms. Celebration", "films celeb", "latency 10ms 1M"])
+    def test_the_notice_comes_first_and_only_once(self):
+        now = self.readings(*[[up(self.H, 1), up("again", 9, name="ms1m"), up("duke", 1, name="Duke MTMC")]] * 5)
+        self.assertIn("read", self.brain.command("take", self.H, now))
+        self.assertEqual(self.chosen("approved"), [])
+        self.assertEqual(self.brain.command("told", "ms-celeb-1m", now), "Saved")
+        for h in (self.H, "again"):  # the same dataset: it is not said twice
+            self.assertEqual(self.brain.command("take", h, now), "Approved")
+        self.assertIn("read", self.brain.command("take", "duke", now))
+        self.brain.tick(now)
+        self.assertEqual(sorted(self.chosen("kept")), sorted([self.H, "again"]))
+        self.assertEqual(self.listed(now), ["duke"])
+        self.assertEqual(self.brain.command("told", "never-heard", now), "choice not found or already changed")
 
-    def test_vggface2(self):
-        self.left_out(["535113b8395832f09121bc53ac85d7bc8ef6fa5b"], ["Vggface2: A dataset for recognising faces", "VGG-Face2", "vgg_face_2", "VGGFace2-HQ"],
-                      ["data/vggface2_train.tar.gz"], ["VGG Face", "VGGFace 2.6M images", "vgg-face 2015", "VGG16"])
+    def test_choosing_respects_space_and_copies(self):
+        now = self.readings(*[[up(self.H, 1, 81), up("b", 0, name="ms1m")]] * 5)
+        self.brain.command("told", "ms-celeb-1m", now)
+        self.assertIn("does not fit", self.brain.command("take", self.H, now))
+        self.assertEqual(self.brain.command("take", "b", now), "choice not found or already changed")
+        self.assertEqual(self.brain.command("take", "unknown", now), "choice not found or already changed")
+        self.assertEqual(self.chosen("approved"), [])
 
-    def test_duke_mtmc(self):
-        self.left_out(["00099d85f6d8e8134b47b301b64349f469303990"], ["Duke MTMC Dataset", "DukeMTMC-reID", "Duke Multi-Target Multi-Camera", "duke_mtmc4reid"],
-                      ["DukeMTMC-reID.zip"], ["Duke University lectures", "MTMC overview", "Duke Breast Cancer MRI"])
+    def test_who_changes_their_mind_is_not_offered_it_again(self):
+        now = self.ready()
+        self.brain.command("told", "ms-celeb-1m", now)
+        self.brain.command("take", self.H, now)
+        self.brain.command("undo", self.H, now)
+        self.assertEqual((self.chosen(), self.chosen("approved"), self.listed(now)), (["good"], [], [self.H]))
+        self.brain.command("take", self.H, now)
+        self.brain.tick(now)
+        self.brain.command("remove", self.H, now)
+        self.brain.command("reconsider", self.H, now)
+        self.assertEqual((self.chosen(), self.listed(now)), (["good"], [self.H]))
 
-    def test_tiny_images(self):
-        self.left_out(["bb3e9011d5839145c63757bf3188cd782162b1b5", "325fc900c2c7bb7a0cfcfd45851a65c2f5b5391d", "03b779ffefa8efc30c2153f3330bb495bdc3e034"],
-                      ["80 Million Tiny Images", "Tiny Images Dataset", "tiny-images", "80M_tiny"], ["data/tiny_images.bin", "TinyImages.zip", "data/tinygist80million.bin"],
-                      ["Tiny ImageNet", "tiny-imagenet-200.zip", "CIFAR-10", "Learning Multiple Layers of Features from Tiny Images", "site/tiny_images/logo.png", "tiny_images/a.png"])
+    def test_what_the_version_before_had_chosen_does_not_start(self):
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        self.brain.store.write("UPDATE torrent SET name='MS-Celeb-1M'")
+        self.brain.propose(now)
+        self.brain.tick(now)
+        self.assertEqual((self.m.inside, self.chosen("approved"), self.listed(now)), ({}, [], ["a"]))
 
-    def test_illinois_doc_faces(self):
-        self.left_out(["4b9b7e449aa732842aea1a7d4e6413f4507aea99"], ["Illinois DOC labeled faces dataset", "illinois_doc_dataset", "Illinois Dept. of Corrections mugshots"],
-                      ["illinois_doc_dataset/front.7z"], ["Illinois Department of Corrections annual reports", "University of Illinois documents", "Labeled Faces in the Wild"])
+    def test_found_inside_an_archive_with_another_name(self):
+        files = [{b"length": 5, b"path": [b"faces_emore", b"train.rec"]}]
+        self.m.fetch = lambda s: bencode({b"info": {b"files": files, b"name": b"pictures"}})
+        now = self.readings(*[[up("a", 1)]] * 5)
+        self.brain.command("approve", "a", now)
+        with self.assertLogs("lastcopy", "WARNING"):
+            self.brain.tick(now)
+        self.brain.propose(now)
+        self.assertEqual((self.m.inside, self.chosen(), self.chosen("approved"), self.listed(now)), ({}, [], [], ["a"]))
+        self.brain.command("told", "ms-celeb-1m", now)
+        self.brain.command("take", "a", now)
+        self.brain.tick(now)
+        self.assertEqual(self.chosen("kept"), ["a"])
+
+    def test_sharing_your_own_copy_asks_first_too(self):
+        now = self.ready()
+        m = mine.Mine(self.brain, tempfile.mkdtemp())
+        self.assertEqual({t["id"]: (t["withdrawn"] or {}).get("id") for t in m.rare()}, {self.H: "ms-celeb-1m", "good": None})
+        self.assertRaisesRegex(mine.MineError, "withdrawn", m.start_upload, self.H)
+        self.brain.command("told", "ms-celeb-1m", now)
+        m.start_upload(self.H)
+        self.assertIn(self.H, m.jobs())
 
 
 class Places(unittest.TestCase):

@@ -238,11 +238,52 @@ class Brain:
     def allowed(self):
         return list(filter(self._chooser(), self.store.current()))
 
-    def _chooser(self):
-        """t -> whether it can be chosen: its source is on, or it was chosen by hand and the mode wants those."""
+    def _in_sources(self):
+        """t -> whether its source is on, or it was chosen by hand and the mode wants those."""
         approved, curated = self.conf.approved, self.sources.curated(self.defaults.blocked)  # only once: conf is recomputed at every use
         return lambda t: (not sites.never(t["hash"], t["name"], t["label"], t["collection"], t["title"])
                           and (t["collection"] in approved or (t["collection"] in curated and self.sources.is_curated(t["hash"]))))
+
+    def _noted(self, what):
+        return {r["key"][len(what):]: r["value"] for r in self.store.rows("SELECT * FROM notes WHERE key LIKE ?", what + "%")}
+
+    def _withdrawal(self):
+        """t -> which withdrawn dataset it is, None for the others. Some were recognized only by the files inside."""
+        inside = self._noted("withdrawn:")
+        return lambda t: inside.get(t["hash"]) or sites.withdrawn(t["hash"], t["name"], t["label"], t["collection"], t["title"])
+
+    def _chooser(self):
+        """t -> whether it can be chosen. A withdrawn dataset only if the user took it."""
+        in_sources, withdrawal, taken = self._in_sources(), self._withdrawal(), self._noted("taken:")
+        return lambda t: in_sources(t) and (t["hash"] in taken or not withdrawal(t))
+
+    def withdrawn(self):
+        """[(torrent, which dataset)] of those the user can still take."""
+        in_sources, withdrawal, taken = self._in_sources(), self._withdrawal(), self._noted("taken:")
+        decided = {s["hash"] for s in self.store.choices("kept", "rejected", "released", "given_up")} | set(taken)
+        return [(t, which) for t in self.store.current() if t["hash"] not in decided and in_sources(t) and (which := withdrawal(t))]
+
+    def notice(self, which):
+        """What the page says before one is chosen. told: it has already been said for this dataset."""
+        w = sites.WITHDRAWN.get(which)
+        return w and {"id": which, **{k: w[k] for k in ("name", "by", "when", "why", "source")}, "told": self.store.note("told:" + which) == "yes"}
+
+    def _take(self, hash_, now):
+        t, which = next(((t, w) for t, w in self.withdrawn() if t["hash"] == hash_), (None, None))
+        if not t or not t["seeders"]:
+            return NOT_FOUND
+        if not self.notice(which)["told"]:
+            return "It was withdrawn: read why first"
+        if not self._fits(t["size"], self.conf, *self._commitments("approved", "kept")):
+            return "It does not fit in the space you chose"
+        self.store.set_note("taken:" + hash_, "yes")
+        self.store.write("INSERT OR REPLACE INTO choices(hash,state,position,reason,proposed_at,since,notified) VALUES(?,'approved',0,'Chosen by you',?,?,1)",
+                         hash_, now, now)
+        self.propose(now)
+        return "Approved" if self.engine_ready() else "Approved: it starts when downloads are on"
+
+    def _not_taken(self, hashes):
+        self.store.write_each("DELETE FROM notes WHERE key=?", [("taken:" + h,) for h in hashes])
 
     def short_history(self):
         """True until the readings cover 24 hours: nothing is proposed before that."""
@@ -281,6 +322,9 @@ class Brain:
     def propose(self, now):
         """Rebuilds the list of proposals. Those already decided by the user are not touched."""
         before = {s["hash"]: s for s in self.store.choices("proposed")}
+        # Approved by a version that did not know they were withdrawn: they go back to the list, for the user to choose.
+        withdrawn = {t["hash"] for t, _ in self.withdrawn()}
+        self.store.write_each("DELETE FROM choices WHERE hash=? AND state='approved'", [(h,) for h in withdrawn])
         # From a site with old data nothing new is searched: what was already proposed stays, if it fits.
         read_at, can_choose = self.store.read_at(), self._chooser()
         old = [s for s in before.values() if can_choose(s) and not self.is_fresh(read_at.get(sites.source(s["collection"])), now)]
@@ -399,6 +443,13 @@ class Brain:
                 if not ok:
                     return NOT_FOUND
                 return "Approved" if self.engine_ready() else "Approved: it starts when downloads are on"
+            if action == "told":  # the user has read why a dataset was withdrawn: it is not said again
+                if hash_ not in sites.WITHDRAWN:
+                    return NOT_FOUND
+                self.store.set_note("told:" + hash_, "yes")
+                return "Saved"
+            if action == "take":
+                return self._take(hash_, now)
             if action == "reject":
                 ok = self.store.write("UPDATE choices SET state='rejected', ended=? WHERE hash=? AND state='proposed'",
                                       now, hash_)
@@ -407,6 +458,7 @@ class Brain:
             if action == "undo":
                 ok = self.store.write_each("DELETE FROM choices WHERE hash=? AND state IN ('approved','rejected')",
                                            [(h,) for h in hash_.split()])
+                self._not_taken(hash_.split())
                 self.propose(now)
                 return "Undone" if ok else NOT_FOUND
             if action in ("release", "remove") and self.free() is None:
@@ -440,6 +492,7 @@ class Brain:
                 return "No longer shared, your files are untouched" if was_link else "Removed, the files are deleted"
             if action == "reconsider":
                 ok = self.store.write("DELETE FROM choices WHERE hash=? AND state IN ('released','given_up')", hash_)
+                self._not_taken([hash_])
                 self.propose(now)
                 return "Put back among the candidates" if ok else NOT_FOUND
             return "Unknown command"
@@ -707,9 +760,16 @@ class Brain:
 
     def _start(self, s, data, now):
         if s["state"] == "approved":
-            if self._never_inside(data):
+            names = self._names(data)
+            if sites.never(*names):
                 log.warning("left out, inside there is a dataset that is never kept: %s", s["hash"])
                 self.store.write("UPDATE choices SET state='rejected', ended=? WHERE hash=?", now, s["hash"])
+                return
+            which = sites.withdrawn(*names)
+            if which and not self.store.note("taken:" + s["hash"]):
+                log.warning("not started, inside there is a dataset that was withdrawn: %s", s["hash"])
+                self.store.set_note("withdrawn:" + s["hash"], which)
+                self.store.write("DELETE FROM choices WHERE hash=?", s["hash"])
                 return
             self.engine.add(s, data=data)
             self.store.write("UPDATE choices SET state='kept', since=? WHERE hash=?", now, s["hash"])
@@ -723,12 +783,12 @@ class Brain:
         log.warning("the torrent program had lost it, added again: %s", s["hash"])
 
     @staticmethod
-    def _never_inside(data):
+    def _names(data):
         """The lists only give the name of the archive: what is inside is known when its .torrent file arrives."""
         try:
-            return not isinstance(data, str) and sites.never(*contents.names(data))
+            return [] if isinstance(data, str) else list(contents.names(data))
         except (ValueError, IndexError):  # the torrent program will say what is wrong with it
-            return False
+            return []
 
     def _read_at(self, s):
         return self.store.read_at().get(sites.source(s["collection"]))

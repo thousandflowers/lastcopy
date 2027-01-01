@@ -44,7 +44,11 @@ If you want to choose every torrent yourself, a normal torrent program is enough
 
 It shows torrents with zero complete copies but does not take them: there is nobody to download them from in full.
 
-It never proposes Common Voice, some datasets withdrawn by the people who had published them, and one with the faces of prisoners. It recognizes them by their name, by their hash, or by the names of the files inside. **With magnet links there is a limit:** the files inside are not visible before the download, so a copy with both another name and another hash can get through.
+It never takes Common Voice, from any source.
+
+Datasets withdrawn by the people who had published them are never proposed and never downloaded by themselves. They have a list of their own on the page. The first time you choose one, Lastcopy tells you who withdrew it, when, why and where that is written. Then the choice is yours. Only cases with a public source are in [that list](withdrawn.json): today MS-Celeb-1M, Duke MTMC and 80 Million Tiny Images.
+
+It recognizes all of these by their name, by their hash, or by the names of the files inside. **With magnet links there is a limit:** the files inside are not visible before the download, so a copy with both another name and another hash can get through.
 
 It leaves out SciOp torrents made only for BitTorrent v2, because Transmission cannot open them. Those that are both v1 and v2 work.
 

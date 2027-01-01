@@ -145,12 +145,17 @@ class Mine:
         with self.brain.lock:
             kept = {s["hash"] for s in self.brain.store.choices("kept")} | {h for h, j in self.jobs().items() if j["step"] != "upload"}
             limit = self.brain.sources.preferences()["rare_up_to"]
-            return [t for t in self.brain.allowed() if t["hash"] not in kept and t["size"] and t["seeders"] is not None
+            return [t for t in [*self.brain.allowed(), *(t for t, _ in self.brain.withdrawn())] if t["hash"] not in kept and t["size"] and t["seeders"] is not None
                     and t["seeders"] <= limit and not getattr(sites.of(t["collection"]), "approximate_size", False)]
 
     def rare(self):
         """For the browser, which compares the weights by itself: the names of the user's files never leave the computer."""
-        return [{"id": t["hash"], "name": t["label"] or t["name"], "size": t["size"], "seeders": t["seeders"]} for t in self.wanted()]
+        rare = self.wanted()
+        return [{"id": t["hash"], "name": t["label"] or t["name"], "size": t["size"], "seeders": t["seeders"], "withdrawn": self._notice(t["hash"])} for t in rare]
+
+    def _notice(self, hash_):
+        with self.brain.lock:
+            return self.brain.notice(next((which for t, which in self.brain.withdrawn() if t["hash"] == hash_), None))
 
     # ---------- search ----------
     def look(self, path):
@@ -244,8 +249,12 @@ class Mine:
     def _layout(self, t):
         data = self._data(t)
         layout = Layout(data)
-        if sites.never(t["hash"], *contents.names(data)):
+        names = contents.names(data)
+        if sites.never(t["hash"], *names):
             raise ValueError("this dataset is always left out")
+        which = sites.withdrawn(t["hash"], *names)
+        if which:
+            self.brain.store.set_note("withdrawn:" + t["hash"], which)
         return layout
 
     # ---------- jobs: written in the history, so they go on after a restart ----------
@@ -271,6 +280,8 @@ class Mine:
         with self.brain.lock:
             if t["hash"] in {s["hash"] for s in self.brain.store.choices("kept")} or t["hash"] in self.jobs():
                 raise MineError("Lastcopy already has it")
+            if (self._notice(t["hash"]) or {"told": True})["told"] is False:
+                raise MineError("It was withdrawn: read why first")
             if way != "link":
                 self._room(t["size"])
             self._save(t["hash"], {"way": way, "step": step, "from": origin, "name": t["label"] or t["name"], "size": t["size"]})
@@ -440,5 +451,5 @@ class Mine:
     def state(self):
         s, jobs = self.search, self.jobs()
         return {"disks": [{"path": p, "size": b} for p, b in self.places()],
-                "search": s and {**s, "nothing": not s["found"], "found": [f for f in s["found"] if f["id"] not in jobs]},
+                "search": s and {**s, "nothing": not s["found"], "found": [{**f, "withdrawn": self._notice(f["id"])} for f in s["found"] if f["id"] not in jobs]},
                 "jobs": [{"id": h, **j, "done": self._progress.get(h, 0)} for h, j in jobs.items()]}
