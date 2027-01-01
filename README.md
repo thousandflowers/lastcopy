@@ -44,9 +44,9 @@ If you want to choose every torrent yourself, a normal torrent program is enough
 
 It shows torrents with zero complete copies but does not take them: there is nobody to download them from in full.
 
-It never takes Common Voice, nor MS-Celeb-1M, whose license [forbids giving it to others](https://arxiv.org/abs/2108.02922), from any source.
+It never takes Common Voice, from any source.
 
-Some datasets are made of faces and videos of people who can be recognized. Those in [this list](people.json) are never proposed and never downloaded by themselves: today VGGFace2, Illinois DOC labeled faces, Duke MTMC and 80 Million Tiny Images. They have a list of their own on the page. The first time you choose one, Lastcopy tells you what is inside, who withdrew it if somebody did, and where that is written. Then the choice is yours.
+Some datasets are made of faces and videos of people who can be recognized. Those in [this list](people.json) are never proposed and never downloaded by themselves: today MS-Celeb-1M, VGGFace2, Illinois DOC labeled faces, Duke MTMC and 80 Million Tiny Images. They have a list of their own on the page. The first time you choose one, Lastcopy tells you what is inside, who withdrew it if somebody did, and where that is written. Then the choice is yours.
 
 It recognizes all of these by their name, by their hash, or by the names of the files inside. **With magnet links there is a limit:** the files inside are not visible before the download, so a copy with both another name and another hash can get through.
 

@@ -637,13 +637,11 @@ class Rules(Base):
         self.assertEqual(self.alerts, ["Lastcopy: there is a choice to look at"])
 
 
-class AlwaysLeftOut(Base):
-    """Common Voice and MS-Celeb-1M: every version, from every site."""
+class CommonVoice(Base):
+    """Always left out: every version, from every site."""
     NAMES = ("Mozilla Common Voice 17.0", "common_voice_11_0", "mozilla-foundation/common_voice_1_0", "CommonVoice-it", "COMMON-VOICE",
-             "cv-corpus-21.0-delta-2025-03-14-en.tar.gz", "en_cv-corpus-5.1-2020-06-22", "cv_corpus_v1",
-             "MS-Celeb-1M: {A} Dataset and Benchmark", "msceleb1m", "MS1M-ArcFace", "ms1mv2", "faces_emore", "9e67eb7cc23c9417f39778a8e06cca5e26196a97")
-    OTHERS = ("Uncommon voices of the sea", "Common Crawl 2019", "voices.nmfs.noaa.gov", "Hindawi XML Corpus", "LibriVox", "cv-2020",
-              "Celebrity Together", "CelebV-HQ", "Ms. Celebration", "films celeb", "latency 10ms 1M")
+             "cv-corpus-21.0-delta-2025-03-14-en.tar.gz", "en_cv-corpus-5.1-2020-06-22", "cv_corpus_v1")
+    OTHERS = ("Uncommon voices of the sea", "Common Crawl 2019", "voices.nmfs.noaa.gov", "Hindawi XML Corpus", "LibriVox", "cv-2020", "MS-Celeb-1M")
 
     def test_the_names(self):
         self.assertEqual([n for n in (*self.NAMES, *self.OTHERS) if sites.never(n)], list(self.NAMES))
@@ -654,8 +652,7 @@ class AlwaysLeftOut(Base):
                 self.brain = self.new(self.m, replace(CONF, approved=frozenset({collection})))
                 bad = [up(f"bad{i}", 1, collection=collection, name=n) for i, n in enumerate(self.NAMES)]
                 labelled = up("label", 1, collection=collection, label="Common Voice 9")
-                self.readings(*[[*bad, labelled, up("big", 1, 900, collection=collection, name="cv-corpus-1"),
-                                 up("9e67eb7cc23c9417f39778a8e06cca5e26196a97", 1, collection=collection, name="pictures"), up("good", 1, collection=collection)]] * 5)
+                self.readings(*[[*bad, labelled, up("big", 1, 900, collection=collection, name="cv-corpus-1"), up("good", 1, collection=collection)]] * 5)
                 self.assertEqual((self.chosen(), self.brain.too_large()), (["good"], []))
 
     def test_a_collection_with_that_name(self):
@@ -673,8 +670,7 @@ class AlwaysLeftOut(Base):
 
     def test_inside_an_archive_with_another_name(self):
         plain = {b"length": 5, b"path": [b"a.txt"]}
-        for name, files in ((b"speech", [plain, {b"length": 5, b"path": [b"cv-corpus-6.1", b"it", b"clips.tar"]}]), (b"cv-corpus-6.1", [plain]),
-                            (b"pictures", [{b"length": 5, b"path": [b"faces_emore", b"train.rec"]}])):
+        for name, files in ((b"speech", [plain, {b"length": 5, b"path": [b"cv-corpus-6.1", b"it", b"clips.tar"]}]), (b"cv-corpus-6.1", [plain])):
             with self.subTest(name):
                 self.m = FakeEngine()
                 self.brain = self.new(self.m)
@@ -698,6 +694,8 @@ class People(Base):
     """Faces and videos of real people: never proposed nor downloaded by itself, but the user can choose them after reading the notice."""
     H = "535113b8395832f09121bc53ac85d7bc8ef6fa5b"
     CASES = {
+        "ms-celeb-1m": (["MS-Celeb-1M: {A} Dataset and Benchmark", "msceleb1m", "MS1M-ArcFace", "ms1mv2", "faces_emore", "MS-Celeb-1M/data/aligned.tsv", "faces_emore/train.rec"],
+                        ["Celebrity Together", "CelebV-HQ", "Ms. Celebration", "films celeb", "latency 10ms 1M"]),
         "vggface2": (["Vggface2: A dataset for recognising faces", "VGG-Face2", "vgg_face_2", "VGGFace2-HQ", "data/vggface2_train.tar.gz"],
                      ["VGG Face", "VGGFace 2.6M images", "vgg-face 2015", "VGG16"]),
         "illinois-doc": (["Illinois DOC labeled faces dataset", "illinois_doc_dataset", "Illinois Dept. of Corrections mugshots", "illinois_doc_dataset/front.7z"],
@@ -805,7 +803,7 @@ class People(Base):
     def test_every_copy_on_academic_torrents_is_covered(self):
         """The codes alone are enough, whatever the name: three torrents hold Tiny Images."""
         for k, hashes in {"tiny-images": ["bb3e9011d5839145c63757bf3188cd782162b1b5", "325fc900c2c7bb7a0cfcfd45851a65c2f5b5391d", "03b779ffefa8efc30c2153f3330bb495bdc3e034"],
-                          "vggface2": [self.H], "duke-mtmc": ["00099d85f6d8e8134b47b301b64349f469303990"], "illinois-doc": ["4b9b7e449aa732842aea1a7d4e6413f4507aea99"]}.items():
+                          "ms-celeb-1m": ["9e67eb7cc23c9417f39778a8e06cca5e26196a97"], "vggface2": [self.H], "duke-mtmc": ["00099d85f6d8e8134b47b301b64349f469303990"], "illinois-doc": ["4b9b7e449aa732842aea1a7d4e6413f4507aea99"]}.items():
             self.assertEqual(sites.PEOPLE[k]["hashes"], hashes)
             now = self.readings(*[[up(h, 1, name="pictures") for h in hashes]] * 5)
             self.assertEqual((self.chosen(), sorted(self.listed(now))), ([], sorted(hashes)))

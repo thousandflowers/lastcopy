@@ -25,12 +25,8 @@ LISTING_EVERY = 7 * 86400
 DELAY = 1.5
 UNITS = {"KB": 2**10, "MB": 2**20, "GB": 2**30, "TB": 2**40}
 log = logging.getLogger("lastcopy")
-# Never offered and never downloaded, from every site, by name, by the names of the files inside, or by hash.
-NEVER = re.compile("|".join((
-    r"(?<![a-z])(?:common[\W_]*voice|cv[\W_]*corpus)",  # Mozilla Common Voice, every version. cv-corpus is the name of its files
-    # MS-Celeb-1M and its cleaned copies: the license forbids giving it, or what is made from it, to others (arXiv 2108.02922, table 2 and appendix E)
-    r"(?<![a-z])ms[\W_]*celeb(?![a-z])|(?<![a-z0-9])ms1m(?:v\d)?(?![a-z0-9])|faces[\W_]*emore",
-    "9e67eb7cc23c9417f39778a8e06cca5e26196a97")), re.I)
+# Never offered and never downloaded, from every site: Mozilla Common Voice, every version. cv-corpus is the name of its files.
+NEVER = re.compile(r"(?<![a-z])(?:common[\W_]*voice|cv[\W_]*corpus)", re.I)
 # Faces and videos of real people: {id: {name, match, hashes, by, when, why, source}}. by and when: who withdrew it, empty if nobody did or the
 # source does not say. "why" in the order of LANGUAGES. Never proposed: the user can choose them, after reading what is inside and where it is written.
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "people.json"), encoding="utf-8") as _f:

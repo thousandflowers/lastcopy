@@ -5,8 +5,8 @@ Versions are the tags of this repository. This file mostly lists what changes in
 ## 0.9.2
 
 - **Whoever wants to download finds a place.** With many archives, all the connections were taken by people who already had everything and by calls nobody answered, so others were turned away. Lastcopy's own Transmission no longer calls those who already have everything (peer exchange, PEX, is off: people are still found through trackers and DHT), and the starting limit of connected people goes from 100 to 400. If `lastcopy.conf` still says 100, it counts as 400. To have fewer, choose the number on the page.
-- **Common Voice and MS-Celeb-1M are always left out**, in every version and from every source. The license of MS-Celeb-1M [forbids giving it to others](https://arxiv.org/abs/2108.02922). What you already keep stays.
-- **Four datasets with recognizable people are never proposed, but you can choose them:** VGGFace2, Illinois DOC labeled faces, Duke MTMC and 80 Million Tiny Images. The first time, the page says what is inside, who withdrew it if somebody did, and where it is written.
+- **Common Voice is always left out**, in every version and from every source. What you already keep stays.
+- **Five datasets with recognizable people are never proposed, but you can choose them:** MS-Celeb-1M, VGGFace2, Illinois DOC labeled faces, Duke MTMC and 80 Million Tiny Images. The first time, the page says what is inside, who withdrew it if somebody did, and where it is written.
 - **An archive let go can come back.** If it becomes rare again (1 to 3 copies for about a day), it is proposed again, or taken with **Run on its own**. Before, once let go it was never proposed again. It comes back only with fewer copies than when it left, so it does not come and go. What you removed or refused yourself stays out. Archives that an earlier version let go by itself, without asking you, stay out too: press Put back to have them considered again.
 - **qBittorrent 5.4**: its new limit on the number of seeds does not stop Lastcopy's archives.
 

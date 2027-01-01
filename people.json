@@ -1,4 +1,14 @@
 {
+"ms-celeb-1m": {
+  "name": "MS-Celeb-1M",
+  "match": "(?<![a-z])ms[\\W_]*celeb(?![a-z])|(?<![a-z0-9])ms1m(?:v\\d)?(?![a-z0-9])|faces[\\W_]*emore",
+  "hashes": ["9e67eb7cc23c9417f39778a8e06cca5e26196a97"],
+  "by": "Microsoft", "when": "2019",
+  "why": ["After criticism on privacy: many people in the pictures did not know they were there. Microsoft said the site was meant for academic use. Its license forbids giving it to others.",
+          "Dopo critiche sulla privacy: molte persone nelle foto non sapevano di esserci. Microsoft ha detto che il sito era pensato per uso accademico. La licenza vieta di darlo ad altri.",
+          "因隐私方面的批评：照片中的许多人并不知道自己被收录。微软表示该网站原本用于学术用途。其许可证禁止向他人分发。",
+          "После критики из-за приватности: многие люди на снимках не знали, что попали в набор. Microsoft сообщила, что сайт предназначался для научных целей. Лицензия запрещает передавать его другим."],
+  "source": "https://arxiv.org/abs/2108.02922"},
 "vggface2": {
   "name": "VGGFace2",
   "match": "vgg[\\W_]*face[\\W_]*2(?!\\d|\\.\\d)",
