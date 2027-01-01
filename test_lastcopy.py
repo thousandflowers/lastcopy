@@ -583,6 +583,50 @@ class CommonVoice(Base):
         self.brain.sources.enable("academic/speech", False, frozenset())  # turning it off is always possible
 
 
+class Withdrawn(Base):
+    """Left out like Common Voice: by hash whatever the name, by name whatever the hash, and by the files inside."""
+    def left_out(self, hashes, names, inside, others):
+        self.assertEqual([n for n in (*names, *others) if sites.never(n)], list(names))
+        for collection in (COLL, "academic/faces", *(s.prefix + "x" for s in sites.SITES)):
+            with self.subTest(collection):
+                self.brain = self.new(self.m, replace(CONF, approved=frozenset({collection})))
+                bad = [up(h, 1, collection=collection, name="pictures") for h in hashes] + [up(f"bad{i}", 1, collection=collection, name=n) for i, n in enumerate(names)]
+                self.readings(*[[*bad, up("good", 1, collection=collection)]] * 5)
+                self.assertEqual(self.chosen(), ["good"])
+        for path in inside:
+            with self.subTest(path):
+                self.m = FakeEngine()
+                self.brain = self.new(self.m)
+                files = [{b"length": 5, b"path": [p.encode() for p in path.split("/")]}]
+                self.m.fetch = lambda s: bencode({b"info": {b"files": files, b"name": b"pictures"}})
+                now = self.readings(*[[up("a", 1)]] * 5)
+                self.brain.command("approve", "a", now)
+                with self.assertLogs("lastcopy", "WARNING"):
+                    self.brain.tick(now)
+                self.assertEqual((self.m.inside, self.chosen("rejected")), ({}, ["a"]))
+
+    def test_ms_celeb_1m(self):
+        self.left_out(["9e67eb7cc23c9417f39778a8e06cca5e26196a97"], ["MS-Celeb-1M: {A} Dataset and Benchmark", "msceleb1m", "MS1M-ArcFace", "ms1mv2", "faces_emore"],
+                      ["MS-Celeb-1M/data/aligned.tsv", "faces_emore/train.rec"], ["Celebrity Together", "CelebV-HQ", "Ms. Celebration", "films celeb", "latency 10ms 1M"])
+
+    def test_vggface2(self):
+        self.left_out(["535113b8395832f09121bc53ac85d7bc8ef6fa5b"], ["Vggface2: A dataset for recognising faces", "VGG-Face2", "vgg_face_2", "VGGFace2-HQ"],
+                      ["data/vggface2_train.tar.gz"], ["VGG Face", "VGGFace 2.6M images", "vgg-face 2015", "VGG16"])
+
+    def test_duke_mtmc(self):
+        self.left_out(["00099d85f6d8e8134b47b301b64349f469303990"], ["Duke MTMC Dataset", "DukeMTMC-reID", "Duke Multi-Target Multi-Camera", "duke_mtmc4reid"],
+                      ["DukeMTMC-reID.zip"], ["Duke University lectures", "MTMC overview", "Duke Breast Cancer MRI"])
+
+    def test_tiny_images(self):
+        self.left_out(["bb3e9011d5839145c63757bf3188cd782162b1b5", "325fc900c2c7bb7a0cfcfd45851a65c2f5b5391d", "03b779ffefa8efc30c2153f3330bb495bdc3e034"],
+                      ["80 Million Tiny Images", "Tiny Images Dataset", "tiny-images", "80M_tiny"], ["data/tiny_images.bin", "TinyImages.zip", "data/tinygist80million.bin"],
+                      ["Tiny ImageNet", "tiny-imagenet-200.zip", "CIFAR-10", "Learning Multiple Layers of Features from Tiny Images", "site/tiny_images/logo.png", "tiny_images/a.png"])
+
+    def test_illinois_doc_faces(self):
+        self.left_out(["4b9b7e449aa732842aea1a7d4e6413f4507aea99"], ["Illinois DOC labeled faces dataset", "illinois_doc_dataset", "Illinois Dept. of Corrections mugshots"],
+                      ["illinois_doc_dataset/front.7z"], ["Illinois Department of Corrections annual reports", "University of Illinois documents", "Labeled Faces in the Wild"])
+
+
 class Places(unittest.TestCase):
     """Who already has everything, and the calls nobody answers, must not take the places of whoever wants to download."""
     def test_the_old_starting_value_is_raised(self):

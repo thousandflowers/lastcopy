@@ -44,6 +44,8 @@ Se vuoi scegliere ogni torrent a mano, basta un normale programma per torrent.
 
 I torrent con zero copie complete li mostra, ma non li prende: non c'è nessuno da cui scaricarli per intero.
 
+Non propone mai Common Voice, alcuni dataset ritirati da chi li aveva pubblicati e uno con volti di detenuti. Li riconosce dal nome, dal codice del torrent (hash) o dai nomi dei file dentro. **Con i link magnet c'è un limite:** i file dentro non si vedono prima del download, quindi una copia con un altro nome e un altro codice può passare.
+
 Lascia fuori i torrent di SciOp fatti solo per BitTorrent v2, perché Transmission non li apre. Quelli sia v1 sia v2 funzionano.
 
 ## Installazione

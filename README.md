@@ -44,6 +44,8 @@ If you want to choose every torrent yourself, a normal torrent program is enough
 
 It shows torrents with zero complete copies but does not take them: there is nobody to download them from in full.
 
+It never proposes Common Voice, some datasets withdrawn by the people who had published them, and one with the faces of prisoners. It recognizes them by their name, by their hash, or by the names of the files inside. **With magnet links there is a limit:** the files inside are not visible before the download, so a copy with both another name and another hash can get through.
+
 It leaves out SciOp torrents made only for BitTorrent v2, because Transmission cannot open them. Those that are both v1 and v2 work.
 
 ## Installation

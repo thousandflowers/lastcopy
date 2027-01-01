@@ -244,8 +244,8 @@ class Mine:
     def _layout(self, t):
         data = self._data(t)
         layout = Layout(data)
-        if sites.never(*contents.names(data)):
-            raise ValueError("Common Voice is always left out")
+        if sites.never(t["hash"], *contents.names(data)):
+            raise ValueError("this dataset is always left out")
         return layout
 
     # ---------- jobs: written in the history, so they go on after a restart ----------

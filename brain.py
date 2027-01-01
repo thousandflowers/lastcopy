@@ -241,7 +241,7 @@ class Brain:
     def _chooser(self):
         """t -> whether it can be chosen: its source is on, or it was chosen by hand and the mode wants those."""
         approved, curated = self.conf.approved, self.sources.curated(self.defaults.blocked)  # only once: conf is recomputed at every use
-        return lambda t: (not sites.never(t["name"], t["label"], t["collection"], t["title"])
+        return lambda t: (not sites.never(t["hash"], t["name"], t["label"], t["collection"], t["title"])
                           and (t["collection"] in approved or (t["collection"] in curated and self.sources.is_curated(t["hash"]))))
 
     def short_history(self):
@@ -708,7 +708,7 @@ class Brain:
     def _start(self, s, data, now):
         if s["state"] == "approved":
             if self._never_inside(data):
-                log.warning("left out, there is Common Voice inside: %s", s["hash"])
+                log.warning("left out, inside there is a dataset that is never kept: %s", s["hash"])
                 self.store.write("UPDATE choices SET state='rejected', ended=? WHERE hash=?", now, s["hash"])
                 return
             self.engine.add(s, data=data)

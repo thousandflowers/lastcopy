@@ -24,8 +24,22 @@ LISTING_EVERY = 7 * 86400
 DELAY = 1.5
 UNITS = {"KB": 2**10, "MB": 2**20, "GB": 2**30, "TB": 2**40}
 log = logging.getLogger("lastcopy")
-# Mozilla Common Voice, every version and from every site: never offered and never downloaded. cv-corpus is the name of its files.
-NEVER = re.compile(r"(?<![a-z])(?:common[\W_]*voice|cv[\W_]*corpus)", re.I)
+# Never offered and never downloaded, from every site. Found by name, by the names of the files inside, or by hash if the name says nothing.
+# All but the first were withdrawn by who made them, or are pictures of people who never agreed.
+NEVER = re.compile("|".join((
+    r"(?<![a-z])(?:common[\W_]*voice|cv[\W_]*corpus)",  # Mozilla Common Voice, every version. cv-corpus is the name of its files
+    r"(?<![a-z])ms[\W_]*celeb(?![a-z])|(?<![a-z0-9])ms1m(?:v\d)?(?![a-z0-9])|faces[\W_]*emore",  # MS-Celeb-1M, and its cleaned copies
+    "9e67eb7cc23c9417f39778a8e06cca5e26196a97",
+    r"vgg[\W_]*face[\W_]*2(?!\d|\.\d)",  # VGGFace2. Not the first VGGFace, of 2015 and with 2.6 million pictures
+    "535113b8395832f09121bc53ac85d7bc8ef6fa5b",
+    r"(?<![a-z])duke[\W_]*(?:mtmc|multi[\W_]*t(?:arget|rack))",  # Duke MTMC, also the one for re-identification
+    "00099d85f6d8e8134b47b301b64349f469303990",
+    # 80 Million Tiny Images. Not Tiny ImageNet, nor CIFAR, nor a folder of small pictures
+    r"80[\W_]*m(?:illion)?[\W_]*tiny|^tiny[\W_]*images(?![\w/\\.])|(?<![a-z])tiny[\W_]*images(?:[\W_]*data[\W_]*set|\.(?:bin|zip))|tinygist80m",
+    "bb3e9011d5839145c63757bf3188cd782162b1b5", "325fc900c2c7bb7a0cfcfd45851a65c2f5b5391d", "03b779ffefa8efc30c2153f3330bb495bdc3e034",
+    # the faces of the prisoners of Illinois. Not the other data of that department
+    r"illinois[\W_]*(?:doc|dep\w*[\W_]*of[\W_]*corrections)[\W_]*(?:labell?ed|face|mug|inmate|prisoner|photo|data[\W_]*set)",
+    "4b9b7e449aa732842aea1a7d4e6413f4507aea99")), re.I)
 
 
 def never(*texts):

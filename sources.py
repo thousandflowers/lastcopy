@@ -212,7 +212,7 @@ class Sources:
         if not self.exists(slug):
             raise ConfigError("unknown source")
         if enabled and sites.never(slug, self._title(slug)):
-            raise ConfigError("Common Voice is always left out")
+            raise ConfigError("this dataset is always left out")
         if enabled and slug in blocked:
             raise ConfigError("this source is forbidden in lastcopy.conf")
         self._change(slug, "enabled", int(enabled))
