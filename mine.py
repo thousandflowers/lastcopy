@@ -266,7 +266,10 @@ class Mine:
         with self.brain.lock:
             self.brain.store.set_note("job:" + hash_, json.dumps(job))
 
-    def _place(self, hash_, path):
+    def _place(self, hash_, path=()):
+        """The hash comes from a site: it must be one folder inside Lastcopy's, never a way out of it."""
+        if hash_ in ("", ".", "..") or "/" in hash_ or "\0" in hash_:
+            raise MineError("This archive is no longer in the lists")
         return os.path.join(self.folder, hash_, *path)
 
     def _room(self, size):
@@ -441,11 +444,15 @@ class Mine:
     def _clean(self, hash_):
         """Only links and copies made by Lastcopy, in the folder of this archive. rmtree does not follow links."""
         try:
+            place = self._place(hash_)
+        except MineError:  # nothing was ever made there
+            return
+        try:
             if hash_ in self.brain.engine.state():
                 self.brain.engine.remove(hash_)
         except (EngineError, OSError) as e:
             log.warning("not removed: %s", e)
-        shutil.rmtree(os.path.join(self.folder, hash_), ignore_errors=True)
+        shutil.rmtree(place, ignore_errors=True)
 
     # ---------- page ----------
     def state(self):

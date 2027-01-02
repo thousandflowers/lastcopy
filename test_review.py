@@ -7,6 +7,9 @@ import unittest
 from contextlib import suppress
 
 import config
+import contents
+import mine
+import sciop
 import sites
 from engine import EngineError, Transmission
 from sites import fingerprint
@@ -199,6 +202,43 @@ class TheWrongTorrent(unittest.TestCase):
     def test_if_the_program_says_another_one_the_files_stay(self):
         self.assertRaises(EngineError, self.engine.add, {"hash": fingerprint(FILE)[0]}, data=FILE)
         self.assertEqual(self.calls, [("torrent-add", None), ("torrent-remove", False)])
+
+
+class DataFromStrangers(Base):
+    """A site that is broken into, or a .torrent made on purpose: neither may reach other files or stop the others."""
+    def test_a_hash_that_is_not_one_is_left_out(self):
+        upload = lambda h: {"dataset": "x", "is_approved": True, "torrent": {"total_size": 5, "file_name": "x.torrent", "v1_infohash": h}}
+        for h in ("../photos", "..", "/srv/storage", "", "a" * 39, "a" * 41, "a" * 40 + "\n", "g" * 40):
+            with self.subTest(h):
+                self.assertIsNone(sciop.normalize(upload(h)))
+        self.assertEqual(sciop.normalize(upload("a" * 40))["hash"], "a" * 40)
+
+    def test_nothing_outside_its_own_folder_is_touched(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        folder, photos = d.name + "/lastcopy", d.name + "/photos"
+        m = mine.Mine(self.brain, folder, lambda: [])
+        for h in ("../photos", photos, "..", ".", ""):
+            with self.subTest(h):
+                for path in (folder + "/other", photos):
+                    os.makedirs(path, exist_ok=True)
+                self.readings([up(h, 1)])
+                m.start_upload(h)
+                m.dismiss(h)
+                self.assertTrue(os.path.isdir(photos) and os.path.isdir(folder + "/other"))
+                self.assertEqual(m.jobs(), {})
+                self.assertRaises(mine.MineError, m._place, h, ("f",))
+
+    def test_lists_nested_without_end_are_a_bad_torrent(self):
+        data = b"d4:infod1:x" + b"l" * 5000 + b"e" * 5000 + b"ee"
+        self.assertRaises(ValueError, fingerprint, data)
+        self.assertRaises(ValueError, mine.Layout, data)
+        self.assertRaises(ValueError, lambda: list(contents.files(data)))
+        self.assertRaises(EngineError, Transmission("/x", "/c").add, {"hash": "a" * 40}, data=data)
+
+    def test_folders_inside_folders_are_fine(self):
+        deep = b"d4:infod1:x" + b"l" * 50 + b"e" * 50 + b"ee"
+        self.assertEqual(len(fingerprint(deep)[0]), 40)
 
 
 class AsRoot(unittest.TestCase):

@@ -63,7 +63,8 @@ def normalize(u):
     """An upload from the API -> clean dictionary, or None if unusable."""
     t = u.get("torrent") or {}
     h = t.get("v1_infohash")  # Transmission cannot open a torrent that is only v2
-    if not isinstance(h, str) or not _int(t.get("total_size")) or not isinstance(u.get("dataset"), str):
+    # It becomes the name of a folder: anything else could lead out of Lastcopy's.
+    if not isinstance(h, str) or not re.fullmatch(r"[0-9a-f]{40}", h) or not _int(t.get("total_size")) or not isinstance(u.get("dataset"), str):
         return None
     name = str(t.get("file_name") or h).removesuffix(".torrent")
     return {"hash": h, "short": str(t.get("short_hash") or ""), "collection": u["dataset"],
