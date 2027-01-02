@@ -2,6 +2,11 @@
 
 Versions are the tags of this repository. This file mostly lists what changes in behaviour: rules, starting values, and what to do when you update.
 
+## Unreleased
+
+- **Fixed: a wrong hash from SciOp could lead out of Lastcopy's folder.** If SciOp had been broken into, cancelling the upload of your own files could delete another folder on the disk, above all with Docker. Now an entry whose hash is not a real one is left out.
+- **Fixed: one `.torrent` file made on purpose could stop the others.** Lists nested without end are now a bad file like any other: it is tried again after an hour, and the queue goes on.
+
 ## 0.9.3
 
 - **The page is faster with many archives.** In 0.9.2 it took about twice as long to prepare, and on a Raspberry Pi 3 with hundreds of archives `lastcopy-update` gave up waiting and put the version before back. Now it takes less than in 0.9.1.

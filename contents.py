@@ -5,19 +5,22 @@ import re
 from collections import Counter
 
 KINDS, BIGGEST = 3, 5
+DEEPEST = 200  # lists inside lists: a real .torrent file has a few, and without a limit Python gives up with another error
 PADDING = re.compile(r"(^|/)\.pad/|_____padding_file_")  # some programs put it between files: it does not count
 KIND = re.compile(r"[^/]\.([A-Za-z0-9]{1,8})$")
 
 
-def skip(data, i):
+def skip(data, i, depth=0):
     """Where the bencoded value that starts at i ends."""
+    if depth > DEEPEST:
+        raise ValueError("nested too deep")
     c = data[i:i + 1]
     if c == b"i":
         return data.index(b"e", i) + 1
     if c in (b"l", b"d"):
         i += 1
         while data[i:i + 1] != b"e":
-            i = skip(data, i)
+            i = skip(data, i, depth + 1)
         return i + 1
     colon = data.index(b":", i)
     end = colon + 1 + int(data[i:colon])
